@@ -1,16 +1,10 @@
-// OpenSky data source. To add another provider, return an object with the same
-// getAircraft / getTrack methods and the same aircraft shape.
+// OpenSky: covers areas of any size and has flight paths. Its live data is for research and
+// non-commercial use.
+import { createCache, createGate, SourceError, USER_AGENT } from './shared.js';
+
 const API = 'https://opensky-network.org/api';
 const TOKEN_URL =
   'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token';
-
-export class SourceError extends Error {
-  constructor(status, message, retryAfter) {
-    super(message);
-    this.status = status;
-    this.retryAfter = retryAfter;
-  }
-}
 
 const area = (b) => (b.north - b.south) * (b.east - b.west);
 
@@ -37,7 +31,8 @@ export function toAircraft(s) {
   return {
     id: s[0],
     callsign: (s[1] ?? '').trim(),
-    country: s[2],
+    registration: null,
+    type: null,
     positionTime: s[3],
     lastContact: s[4],
     lon: s[5],
@@ -54,15 +49,19 @@ export function toAircraft(s) {
 
 export function createOpenSky({ clientId, clientSecret, fetch = globalThis.fetch, now = Date.now } = {}) {
   const authed = Boolean(clientId && clientSecret);
-  const cache = new Map();
-  const blockedUntil = new Map(); // OpenSky counts states and tracks separately
+  const cached = createCache(now);
+  const gates = { states: createGate(now), tracks: createGate(now) }; // counted separately by OpenSky
   let token = null;
   let tokenRequest = null;
   let remaining = null;
 
-  async function send(url, options) {
+  async function send(url, { headers, ...options } = {}) {
     try {
-      return await fetch(url, { ...options, signal: AbortSignal.timeout(20_000) });
+      return await fetch(url, {
+        ...options,
+        headers: { 'User-Agent': USER_AGENT, ...headers },
+        signal: AbortSignal.timeout(20_000),
+      });
     } catch {
       throw new SourceError(502, 'OpenSky could not be reached.');
     }
@@ -88,9 +87,7 @@ export function createOpenSky({ clientId, clientSecret, fetch = globalThis.fetch
   }
 
   async function request(bucket, path) {
-    const wait = Math.ceil(((blockedUntil.get(bucket) ?? 0) - now()) / 1000);
-    if (wait > 0) throw new SourceError(429, "Today's OpenSky allowance is used up.", wait);
-
+    gates[bucket].check();
     const attempt = async () =>
       send(API + path, { headers: authed ? { Authorization: `Bearer ${await getToken()}` } : {} });
     let res = await attempt();
@@ -104,33 +101,10 @@ export function createOpenSky({ clientId, clientSecret, fetch = globalThis.fetch
     }
     if (res.status === 429) {
       const seconds = Number(res.headers.get('x-rate-limit-retry-after-seconds')) || 60;
-      blockedUntil.set(bucket, now() + seconds * 1000);
       if (bucket === 'states') remaining = 0;
-      throw new SourceError(429, "Today's OpenSky allowance is used up.", seconds);
+      throw gates[bucket].close(429, "Today's free flight data allowance is used up.", seconds);
     }
     return res;
-  }
-
-  /** Reuse fresh answers, and share one upstream call between simultaneous requests. */
-  function cached(key, ttl, load) {
-    const hit = cache.get(key);
-    if (hit && (hit.pending || hit.expires > now())) return hit.promise;
-    const entry = { pending: true, expires: 0 };
-    entry.promise = load().then(
-      (value) => {
-        entry.pending = false;
-        entry.expires = now() + ttl;
-        return value;
-      },
-      (error) => {
-        if (cache.get(key) === entry) cache.delete(key);
-        throw error;
-      },
-    );
-    cache.delete(key);
-    cache.set(key, entry);
-    if (cache.size > 100) cache.delete(cache.keys().next().value);
-    return entry.promise;
   }
 
   /** Slow down for costly views and when the daily allowance runs low. */
@@ -157,7 +131,7 @@ export function createOpenSky({ clientId, clientSecret, fetch = globalThis.fetch
           aircraft: (body.states ?? []).filter((s) => s[5] != null && s[6] != null).map(toAircraft),
         };
       });
-      return { ...data, bbox, creditsLeft: remaining, nextPoll: pollSeconds(cost) };
+      return { ...data, area: bbox, source: 'OpenSky', nextPoll: pollSeconds(cost) };
     },
 
     getTrack(id) {

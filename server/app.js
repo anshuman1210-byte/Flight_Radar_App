@@ -2,6 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { handleApi } from './api.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mounts = [
@@ -17,16 +18,6 @@ const types = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
 };
-
-export function parseBbox(params) {
-  const [south, west, north, east] = ['south', 'west', 'north', 'east'].map((k) =>
-    params.get(k) ? Number(params.get(k)) : NaN,
-  );
-  const ok =
-    [south, west, north, east].every(Number.isFinite) &&
-    south >= -90 && north <= 90 && west >= -180 && east <= 180 && south < north && west < east;
-  return ok ? { south, west, north, east } : null;
-}
 
 function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -52,31 +43,17 @@ async function serveFile(res, pathname) {
 
 export function createApp(source) {
   return http.createServer(async (req, res) => {
+    if (req.method !== 'GET') return json(res, 405, { error: 'Only GET is supported' });
+    let url;
+    let pathname;
     try {
-      const url = new URL(req.url, 'http://localhost');
-      const pathname = decodeURIComponent(url.pathname);
-      if (req.method !== 'GET') return json(res, 405, { error: 'Only GET is supported' });
-
-      if (pathname === '/api/aircraft') {
-        const bbox = parseBbox(url.searchParams);
-        if (!bbox) return json(res, 400, { error: 'Invalid map area' });
-        return json(res, 200, await source.getAircraft(bbox));
-      }
-      if (pathname === '/api/track') {
-        const id = url.searchParams.get('id') ?? '';
-        if (!/^[0-9a-f]{6}$/.test(id)) return json(res, 400, { error: 'Invalid aircraft id' });
-        return json(res, 200, await source.getTrack(id));
-      }
-      await serveFile(res, pathname);
-    } catch (error) {
-      if (error instanceof URIError || error.code === 'ERR_INVALID_URL') {
-        return json(res, 400, { error: 'Invalid address' });
-      }
-      if (!error.status) console.error(error);
-      json(res, error.status ?? 500, {
-        error: error.status ? error.message : 'Something went wrong on the server.',
-        retryAfter: error.retryAfter,
-      });
+      url = new URL(req.url, 'http://localhost');
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return json(res, 400, { error: 'Invalid address' });
     }
+    if (!pathname.startsWith('/api/')) return serveFile(res, pathname);
+    const { status, body } = await handleApi(source, url);
+    json(res, status, body);
   });
 }

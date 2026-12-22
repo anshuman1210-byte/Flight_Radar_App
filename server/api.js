@@ -1,0 +1,42 @@
+// The app's API, shared by the local Node server and the Cloudflare Worker.
+export function parseBbox(params) {
+  const [south, west, north, east] = ['south', 'west', 'north', 'east'].map((k) =>
+    params.get(k) ? Number(params.get(k)) : NaN,
+  );
+  const ok =
+    [south, west, north, east].every(Number.isFinite) &&
+    south >= -90 && north <= 90 && west >= -180 && east <= 180 && south < north && west < east;
+  return ok ? { south, west, north, east } : null;
+}
+
+const bad = (error) => ({ status: 400, body: { error } });
+
+async function route(source, { pathname, searchParams }) {
+  if (pathname === '/api/aircraft') {
+    const view = parseBbox(searchParams);
+    return view ? { status: 200, body: await source.getAircraft(view) } : bad('Invalid map area');
+  }
+  if (pathname === '/api/track') {
+    const id = searchParams.get('id') ?? '';
+    return /^[0-9a-f]{6}$/.test(id) ? { status: 200, body: await source.getTrack(id) } : bad('Invalid aircraft id');
+  }
+  if (pathname === '/api/search') {
+    const query = (searchParams.get('q') ?? '').replace(/\s+/g, '').toUpperCase();
+    return /^[A-Z0-9]{2,8}$/.test(query)
+      ? { status: 200, body: await source.search(query) }
+      : bad('Enter 2 to 8 letters or numbers from the callsign.');
+  }
+  return { status: 404, body: { error: 'Not found' } };
+}
+
+export async function handleApi(source, url) {
+  try {
+    return await route(source, url);
+  } catch (error) {
+    if (error.status) {
+      return { status: error.status, body: { error: error.message, retryAfter: error.retryAfter } };
+    }
+    console.error(error);
+    return { status: 500, body: { error: 'Something went wrong on the server.' } };
+  }
+}

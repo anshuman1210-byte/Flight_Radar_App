@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, parseBbox } from '../server/app.js';
+import { createApp } from '../server/app.js';
+import { parseBbox } from '../server/api.js';
+import { circleFor, createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
-import { altitudeText, band, climbText, project, searchAircraft } from '../public/flight.js';
+import { createSource } from '../server/source.js';
+import { SourceError } from '../server/shared.js';
+import { covers, distanceNm, greatCircle, reachNm, routeProgress } from '../public/geo.js';
+import { altitudeText, band, categoryText, climbText, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -103,4 +108,105 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   assert.equal(await status('/api/aircraft?south=x'), 400);
   assert.equal(await status('/api/track?id=../../x'), 400);
   assert.equal(await status('/api/track?id=4bc8d4'), 200);
+  assert.equal(await status('/api/search?q=%2e%2e%2fx'), 400);
+  assert.equal(await status('/api/nothing'), 404);
+});
+
+// ---- adsb.lol and combining providers ----
+
+const world = { south: -90, west: -180, north: 90, east: 180 };
+const plane = {
+  hex: '4d2414', flight: 'EWG3592 ', r: '9H-EWB', t: 'A320', alt_baro: 39000, gs: 487.6, track: 187.9,
+  baro_rate: 64, squawk: '1000', category: 'A3', lat: 47.2, lon: 6.3, seen_pos: 2, seen: 1,
+};
+
+test('adsb.lol aircraft are converted to the shared shape', () => {
+  const a = toAircraft(plane, 1000);
+  assert.equal(a.callsign, 'EWG3592');
+  assert.equal(altitudeText(a), '39,000 ft');
+  assert.equal(speedText(a), '488 kt');
+  assert.equal(categoryText(a), 'Large aircraft');
+  assert.deepEqual([a.positionTime, a.lastContact, a.registration, a.type], [998, 999, '9H-EWB', 'A320']);
+  const parked = toAircraft({ ...plane, alt_baro: 'ground', track: undefined, true_heading: 90, category: 'C0' }, 1000);
+  assert.deepEqual([parked.onGround, parked.altitude, parked.track, parked.category], [true, null, 90, 0]);
+  assert.equal(categoryText(toAircraft({ ...plane, category: 'A7' }, 0)), 'Helicopter');
+  assert.equal(categoryText(toAircraft({ ...plane, category: 'B1' }, 0)), 'Glider');
+  assert.equal(categoryText(toAircraft({ ...plane, category: 'C2' }, 0)), 'Service vehicle');
+});
+
+test('a circle always covers the view it was chosen for, unless it says otherwise', () => {
+  for (let lat = -80; lat <= 80; lat += 7) {
+    for (const size of [0.2, 0.9, 2, 4, 6]) {
+      const v = { south: lat - size / 2, north: lat + size / 2, west: 8.13 - size, east: 8.13 + size };
+      const circle = circleFor(v);
+      assert.equal(reachNm(circle, v) <= circle.radius, !circle.partial);
+      if (!circle.partial) assert.ok(covers(circle, v));
+    }
+  }
+  assert.equal(circleFor(world).partial, true);
+  assert.equal(circleFor(swiss).radius <= 250, true);
+});
+
+test('viewers of the same place share one adsb.lol call, and polling slows as the allowance runs low', async () => {
+  let calls = 0;
+  let clock = 0;
+  let left = 400;
+  const source = createAdsbLol({
+    now: () => clock,
+    fetch: async () => (calls++, reply({ now: 1_000_000, ac: [plane, { hex: 'abc' }] }, { headers: { 'x-ratelimit-remaining': String(left) } })),
+  });
+  const shifted = { ...swiss, west: swiss.west + 0.02, east: swiss.east + 0.02 };
+  const [a] = await Promise.all([source.getAircraft(swiss), source.getAircraft(shifted)]);
+  assert.deepEqual([calls, a.aircraft.length, a.time, a.nextPoll], [1, 1, 1000, 20]);
+  left = 30;
+  clock = 20_000;
+  assert.equal((await source.getAircraft(swiss)).nextPoll, 80);
+  clock = 60_000;
+  await source.getAircraft(swiss);
+  assert.equal(calls, 2);
+});
+
+test('OpenSky takes over when adsb.lol runs out, and adsb.lol is left alone until it resets', async () => {
+  let calls = 0;
+  const near = createAdsbLol({ now: () => 0, fetch: async () => (calls++, reply({}, { status: 429, headers: { 'Retry-After': '900' } })) });
+  const wide = { getAircraft: async () => ({ source: 'OpenSky' }) };
+  const source = createSource({ near, wide });
+  assert.equal((await source.getAircraft(swiss)).source, 'OpenSky');
+  assert.equal((await source.getAircraft(swiss)).source, 'OpenSky');
+  assert.equal(calls, 1);
+  await assert.rejects(createSource({ near }).getAircraft(swiss), { status: 429, retryAfter: 900 });
+});
+
+test('wide views use OpenSky first, or the middle of the view without it', async () => {
+  const near = { getAircraft: async () => ({ source: 'adsb.lol' }) };
+  const wide = { getAircraft: async () => ({ source: 'OpenSky' }) };
+  assert.equal((await createSource({ near, wide }).getAircraft(world)).source, 'OpenSky');
+  assert.equal((await createSource({ near, wide }).getAircraft(swiss)).source, 'adsb.lol');
+  assert.equal((await createSource({ near }).getAircraft(world)).source, 'adsb.lol');
+});
+
+test('when both providers fail, the soonest retry is reported', async () => {
+  const failing = (seconds) => ({ getAircraft: async () => { throw new SourceError(429, 'used up', seconds); } });
+  await assert.rejects(createSource({ near: failing(900), wide: failing(60) }).getAircraft(swiss), { retryAfter: 60 });
+});
+
+test('worldwide search tries the exact callsign, then partial matches', async () => {
+  const found = { callsign: 'QFA10', id: '7c0000' };
+  const near = { findCallsign: async (q) => (q === 'QFA10' ? [found] : []) };
+  const wide = { getAircraft: async () => ({ aircraft: [found, { callsign: 'DLH1', id: '3c0000' }] }) };
+  assert.deepEqual(await createSource({ near, wide }).search('QFA10'), { aircraft: [found] });
+  assert.deepEqual(await createSource({ near, wide }).search('QFA'), { aircraft: [found] });
+  assert.deepEqual(await createSource({ near }).search('QFA'), { aircraft: [], exactOnly: true });
+});
+
+test('distances, great circles and route checks', () => {
+  const zrh = { lat: 47.458, lon: 8.548 };
+  const krk = { lat: 50.078, lon: 19.785 };
+  const direct = distanceNm(zrh, krk);
+  assert.ok(direct > 460 && direct < 480, String(direct));
+  const path = greatCircle(zrh, krk);
+  assert.ok(distanceNm({ lon: path.at(-1)[0], lat: path.at(-1)[1] }, krk) < 0.01);
+  const half = routeProgress({ origin: zrh, destination: krk }, { lon: path[24][0], lat: path[24][1] });
+  assert.ok(Math.abs(half.fraction - 0.5) < 0.01);
+  assert.equal(routeProgress({ origin: zrh, destination: krk }, { lat: -33.9, lon: 151.2 }), null);
 });
