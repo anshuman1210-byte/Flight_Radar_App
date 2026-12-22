@@ -1,0 +1,34 @@
+import { BANDS } from './flight.js';
+
+export const SELECTED = '#b3126b';
+export const ALERT = '#c62828';
+
+const SHAPES = {
+  jet: 'M0-14 2-11V-3.5L13 4V6.6L2 3V9.5L5.4 12.2V14L0 12.6-5.4 14V12.2L-2 9.5V3L-13 6.6V4L-2-3.5V-11Z',
+  light: 'M0-11 1.8-8.5V-5H13V-1.2L1.8 .4 1.2 8 5 9.4V11.6L0 11-5 11.6V9.4L-1.2 8-1.8 .4-13-1.2V-5H-1.8V-8.5Z',
+  rotor: 'M0-7C3-7 3.6-3 3-.6L10 6.4 8.4 8 2 2 1 10H3.4V12.4H-3.4V10H-1L-2 2-8.4 8-10 6.4-3-.6-10-7.6-8.4-9.2-2.6-4.4C-2-6-1.2-7 0-7L2.6-4.4 8.4-9.2 10-7.6 3-.6Z',
+};
+
+/** Draw every shape in every colour once, with a white edge so planes stand out from the map. */
+export function addPlaneIcons(map) {
+  const ratio = 2;
+  const size = 34;
+  const colors = [...BANDS.map((b) => [b.id, b.color]), ['selected', SELECTED], ['alert', ALERT]];
+  for (const [name, d] of Object.entries(SHAPES)) {
+    for (const [id, color] of colors) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size * ratio;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.scale(ratio, ratio);
+      ctx.translate(size / 2, size / 2);
+      const path = new Path2D(d);
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke(path);
+      ctx.fillStyle = color;
+      ctx.fill(path);
+      map.addImage(`${name}-${id}`, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
+    }
+  }
+}

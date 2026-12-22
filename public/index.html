@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Flight radar</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/main.js"></script>
+  </head>
+  <body>
+    <main id="map" aria-label="Live flight map"></main>
+
+    <section class="finder" aria-label="Find a flight">
+      <h1>Flight radar</h1>
+      <form id="search" role="search">
+        <label class="visually-hidden" for="query">Callsign</label>
+        <input id="query" type="search" placeholder="Find a callsign, like SWR123" autocomplete="off" spellcheck="false" />
+      </form>
+      <div id="results" hidden></div>
+      <p id="status">Loading aircraft</p>
+    </section>
+
+    <section class="legend" aria-label="Map key">
+      <ul id="bands"></ul>
+      <label><input id="ground" type="checkbox" checked /> Show aircraft on the ground</label>
+    </section>
+
+    <section id="strip" class="strip" aria-label="Selected flight" hidden>
+      <div class="ident">
+        <h2 id="s-callsign"></h2>
+        <p id="s-about"></p>
+        <p id="s-trail"></p>
+        <p id="s-alert" class="alert" hidden></p>
+      </div>
+      <dl>
+        <div><dt>Altitude</dt><dd id="s-altitude"></dd></div>
+        <div><dt>Climb</dt><dd id="s-climb"></dd></div>
+        <div><dt>Speed</dt><dd id="s-speed"></dd></div>
+        <div><dt>Heading</dt><dd id="s-heading"></dd></div>
+        <div><dt>Squawk</dt><dd id="s-squawk"></dd></div>
+        <div><dt>Last signal</dt><dd id="s-seen"></dd></div>
+      </dl>
+      <div class="actions">
+        <button id="follow" type="button" aria-pressed="false">Follow</button>
+        <button id="close" type="button">Close</button>
+      </div>
+    </section>
+  </body>
+</html>

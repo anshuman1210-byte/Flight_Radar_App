@@ -1,0 +1,77 @@
+// Pure flight maths and formatting, shared by the page and the tests.
+const RAD = Math.PI / 180;
+const METRES_PER_DEGREE = 111_320;
+const MAX_COAST = 60; // seconds to keep moving a plane without a new position
+
+/** Where a plane should be at `time` (seconds), going by its last reported speed and heading. */
+export function project(a, time) {
+  const age = Math.min(MAX_COAST, Math.max(0, time - (a.positionTime ?? time)));
+  if (a.onGround || a.speed == null || a.track == null) return [a.lon, a.lat];
+  const distance = (a.speed * age) / METRES_PER_DEGREE;
+  const lat = a.lat + distance * Math.cos(a.track * RAD);
+  const lon = a.lon + (distance * Math.sin(a.track * RAD)) / Math.max(0.01, Math.cos(a.lat * RAD));
+  return [((lon + 540) % 360) - 180, Math.min(90, Math.max(-90, lat))];
+}
+
+export const feet = (m) => m * 3.28084;
+export const knots = (ms) => ms * 1.94384;
+const whole = (n) => Math.round(n).toLocaleString('en-US');
+
+export const BANDS = [
+  { id: 'ground', label: 'On the ground', color: '#77808a' },
+  { id: 'low', label: 'Below 10,000 ft', color: '#2f97b5', below: 10_000 },
+  { id: 'mid', label: '10,000 to 25,000 ft', color: '#1f64a8', below: 25_000 },
+  { id: 'high', label: 'Above 25,000 ft', color: '#1b2f6b', below: Infinity },
+];
+
+export function band(a) {
+  if (a.onGround) return 'ground';
+  if (a.altitude == null) return 'low';
+  return BANDS.find((b) => feet(a.altitude) < b.below).id;
+}
+
+export const altitudeText = (a) =>
+  a.onGround ? 'Ground' : a.altitude == null ? 'Unknown' : `${whole(feet(a.altitude))} ft`;
+export const speedText = (a) => (a.speed == null ? 'Unknown' : `${whole(knots(a.speed))} kt`);
+export const headingText = (a) =>
+  a.track == null ? 'Unknown' : `${String(Math.round(a.track) % 360).padStart(3, '0')}°`;
+
+export function climbText(a) {
+  if (a.onGround) return 'None';
+  if (a.climb == null) return 'Unknown';
+  const fpm = Math.round((feet(a.climb) * 60) / 50) * 50;
+  if (Math.abs(fpm) < 200) return 'Level';
+  return `${fpm > 0 ? 'Up' : 'Down'} ${whole(Math.abs(fpm))} ft/min`;
+}
+
+const CATEGORIES = {
+  2: 'Light aircraft', 3: 'Small aircraft', 4: 'Large aircraft', 5: 'Large aircraft',
+  6: 'Heavy aircraft', 7: 'High performance', 8: 'Helicopter', 9: 'Glider', 10: 'Balloon or airship',
+  11: 'Parachutist', 12: 'Ultralight', 14: 'Drone', 15: 'Space vehicle',
+  16: 'Emergency vehicle', 17: 'Service vehicle', 18: 'Obstacle', 19: 'Obstacle', 20: 'Obstacle',
+};
+export const categoryText = (a) => CATEGORIES[a.category] ?? null;
+
+export function shape(a) {
+  if (a.category === 8) return 'rotor';
+  return [2, 9, 12].includes(a.category) ? 'light' : 'jet';
+}
+
+export const emergencyText = (a) =>
+  ({ 7500: 'Hijack code (7500)', 7600: 'Radio failure code (7600)', 7700: 'Emergency code (7700)' })[a.squawk] ?? null;
+
+/** Best matches first: names that start with the query, then names that contain it. */
+export function searchAircraft(list, query) {
+  const q = query.replace(/\s+/g, '').toUpperCase();
+  if (!q) return [];
+  const rank = (a) => {
+    const c = a.callsign.toUpperCase();
+    if (c.startsWith(q) || a.id.toUpperCase() === q) return 0;
+    return c.includes(q) ? 1 : 2;
+  };
+  return list
+    .map((a) => [rank(a), a])
+    .filter(([r]) => r < 2)
+    .sort((x, y) => x[0] - y[0] || x[1].callsign.localeCompare(y[1].callsign))
+    .map(([, a]) => a);
+}
