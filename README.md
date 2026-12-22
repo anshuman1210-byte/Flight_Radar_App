@@ -35,10 +35,10 @@ There are two kinds of free key:
 - **Anonymous:** instant from https://www.adsb.lol/mmb with no account. 500 requests a day, lasts a month.
 - **Ad hoc:** ask at https://www.adsb.lol/request. 1,000 requests a day.
 
-Then run this and paste the key when asked:
+Then run this and paste the key when asked. It checks the key before saving it, and works for renewals too:
 
 ```bash
-npx wrangler secret put ADSBLOL_API_KEY
+npm run set-key
 ```
 
 The online version leaves OpenSky off unless you add `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` the
