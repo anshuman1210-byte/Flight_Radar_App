@@ -28,8 +28,14 @@ npx wrangler login
 npm run deploy
 ```
 
-Visitors share one copy of the live data, but Cloudflare's outgoing addresses are shared with other
-people's projects. Add your own free adsb.lol key so their use does not eat into your allowance:
+The online version needs its own free adsb.lol key. Without one, adsb.lol counts requests by address, and
+Cloudflare's outgoing addresses are shared with other projects that have usually used up the allowance.
+There are two kinds of free key:
+
+- **Anonymous:** instant from https://www.adsb.lol/mmb with no account. 500 requests a day, lasts a month.
+- **Ad hoc:** ask at https://www.adsb.lol/request. 1,000 requests a day.
+
+Then run this and paste the key when asked:
 
 ```bash
 npx wrangler secret put ADSBLOL_API_KEY
@@ -43,7 +49,7 @@ search needs the full callsign, and flight paths start from the moment you selec
 
 | Data | Source | Free allowance | Conditions |
 | --- | --- | --- | --- |
-| Live aircraft | [adsb.lol](https://www.adsb.lol/docs/open-data/api/) | 500 requests a day, 1,000 with a free key | ODbL 1.0, credit required |
+| Live aircraft | [adsb.lol](https://www.adsb.lol/docs/open-data/api/) | 500 requests a day, 1,000 with an ad hoc key | ODbL 1.0, credit required |
 | Wide views, paths, backup | [OpenSky](https://openskynetwork.github.io/opensky-api/rest.html) | 400 credits a day, 4,000 with a free account | Research and non-commercial use |
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
