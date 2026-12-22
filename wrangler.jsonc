@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flight-radar",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "build": { "command": "node scripts/build.js", "watch_dir": ["public", "server", "worker"] },
+  "assets": { "directory": "./dist" },
+  "durable_objects": { "bindings": [{ "name": "FLIGHTS", "class_name": "FlightData" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FlightData"] }]
+}

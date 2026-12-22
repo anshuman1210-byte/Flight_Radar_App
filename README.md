@@ -1,10 +1,15 @@
 # Flight radar
 
-A live flight map using data from [The OpenSky Network](https://opensky-network.org).
+A live flight map that costs nothing to run. It needs no accounts, API keys or paid services.
 
-## Run it
+- Live aircraft worldwide, moving smoothly between updates
+- Altitude, speed, heading, squawk, registration and aircraft model
+- Usual route with progress, the path flown so far, and a photo
+- Search by callsign, and a follow mode
 
-Needs Node 22.9 or newer.
+## Run it on your computer
+
+Needs Node 22.19 or newer.
 
 ```bash
 npm install
@@ -13,25 +18,48 @@ npm start
 
 Then open http://localhost:5178. Run `npm test` for the tests.
 
-## Raise the daily limit
+## Put it online for free
 
-OpenSky gives anonymous users 400 credits a day. Each refresh costs 1 to 4, depending on how much of the
-world is in view, so a map left open lasts roughly one to two hours. A free account gives 4,000 credits:
+The Cloudflare Worker version runs on Cloudflare's free plan, which stops serving at its daily limits
+instead of charging. Try it locally first with `npm run dev:cloud`. To publish it:
 
-1. Create an API client on your OpenSky account page.
-2. Copy `.env.example` to `.env` and fill in the client ID and secret.
-3. Restart the app.
+```bash
+npx wrangler login
+npm run deploy
+```
 
-`.env` is ignored by Git. The credentials stay on the server and never reach the browser.
+Visitors share one copy of the live data, but Cloudflare's outgoing addresses are shared with other
+people's projects. Add your own free adsb.lol key so their use does not eat into your allowance:
+
+```bash
+npx wrangler secret put ADSBLOL_API_KEY
+```
+
+The online version leaves OpenSky off unless you add `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` the
+same way. Without it, views wider than 250 nautical miles only show planes near the middle, worldwide
+search needs the full callsign, and flight paths start from the moment you select a plane.
+
+## Where the data comes from
+
+| Data | Source | Free allowance | Conditions |
+| --- | --- | --- | --- |
+| Live aircraft | [adsb.lol](https://www.adsb.lol/docs/open-data/api/) | 500 requests a day, 1,000 with a free key | ODbL 1.0, credit required |
+| Wide views, paths, backup | [OpenSky](https://openskynetwork.github.io/opensky-api/rest.html) | 400 credits a day, 4,000 with a free account | Research and non-commercial use |
+| Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
+| Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
+| Map | [OpenFreeMap](https://openfreemap.org) | Unlimited | Credit required |
+
+An open map asks for new data every 20 seconds, more slowly as the allowance runs low, and stops while
+the tab is hidden. Copy `.env.example` to `.env` to add free keys. They stay on the server.
 
 ## How it fits together
 
-- `server/opensky.js`: the data source, with sign-in, caching and limit handling. Another provider only needs the same `getAircraft` and `getTrack` methods.
-- `server/app.js`: the web server and its two endpoints, `/api/aircraft` and `/api/track`.
-- `public/flight.js`: position estimates, units and search.
-- `public/main.js`: the map and interface.
+- `server/source.js`: picks a provider for each request and falls back to the other
+- `server/adsblol.js` and `server/opensky.js`: the two providers, with caching and limit handling
+- `server/api.js`: the app's API, shared by both ways of running it
+- `server/app.js`: the local web server
+- `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
+- `public/`: the map, with `details.js` for routes, models and photos
 
-Between updates, planes move along their last reported heading and speed for up to a minute.
-Their positions are estimates. Do not use this app for navigation.
-
-OpenSky's live data has no routes or aircraft models. Check its terms before any commercial use.
+Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
+wrong. Do not use this app for navigation.

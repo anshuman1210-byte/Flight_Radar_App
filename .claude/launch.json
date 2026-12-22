@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "flight-radar", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 5178 }
+    { "name": "flight-radar", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 5178 },
+    { "name": "flight-radar-cloud", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:cloud", "--", "--port", "8787"], "port": 8787 }
   ]
 }
