@@ -158,13 +158,15 @@ test('an old weather report is checked again, and the newest one wins', async ()
   const now = () => 100_000_000;
   const [old, older, fresh] = [80_000, 70_000, 99_000].map((obsTime) => ({ obsTime }));
   const ask = async (...reports) => {
-    let calls = 0;
-    const getWeather = createWeather({ now, patience: [500, 500], fetch: async () => reply([reports[calls++]]) });
-    return [(await getWeather('VOMM')).weather.time, calls];
+    const dates = [];
+    const fetch = async (url) => reply([reports[dates.push(new URL(url).searchParams.get('date')) - 1]]);
+    const getWeather = createWeather({ now, patience: [500, 500], fetch });
+    return [(await getWeather('VOMM')).weather.time, dates];
   };
-  assert.deepEqual(await ask(fresh), [99_000, 1]);
-  assert.deepEqual(await ask(old, fresh), [99_000, 2]);
-  assert.deepEqual(await ask(old, older), [80_000, 2]);
+  const pastTheCache = [null, '1970-01-02T03:50:00Z']; // the next ten-minute mark
+  assert.deepEqual(await ask(fresh), [99_000, [null]]);
+  assert.deepEqual(await ask(old, fresh), [99_000, pastTheCache]);
+  assert.deepEqual(await ask(old, older), [80_000, pastTheCache]);
 });
 
 test('flights and airports can be saved, removed and linked to', () => {
