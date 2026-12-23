@@ -53,17 +53,25 @@ export function createAdsbLol({ apiKey, fetch = globalThis.fetch, now = Date.now
   const cached = createCache(now);
   const gate = createGate(now);
   let remaining = null;
+  let activeKey = apiKey;
 
   async function request(path) {
     gate.check();
+    const key = activeKey;
     let res;
     try {
       res = await fetch(API + path, {
-        headers: { 'User-Agent': USER_AGENT, ...(apiKey && { 'x-api-key': apiKey }) },
+        headers: { 'User-Agent': USER_AGENT, ...(key && { 'x-api-key': key }) },
         signal: AbortSignal.timeout(12_000),
       });
     } catch {
       throw gate.close(502, 'adsb.lol could not be reached.', 60);
+    }
+    if (res.status === 401 && key) {
+      // Free keys expire monthly. The keyless allowance is better than no planes at all.
+      console.warn('adsb.lol refused the API key, so carrying on without it. Run "npm run set-key" to replace it.');
+      activeKey = null;
+      return request(path);
     }
     const left = res.headers.get('x-ratelimit-remaining');
     if (left !== null) remaining = Number(left);

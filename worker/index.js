@@ -10,9 +10,8 @@ import { sourceFromEnv } from '../server/source.js';
 export class FlightData extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    // OpenSky limits its live data to research and non-commercial use, so a public site
-    // only uses it when the owner has added their own OpenSky credentials.
-    this.source = sourceFromEnv(env, { anonymousOpenSky: false });
+    // OpenSky does not answer requests from Cloudflare, so trying it would only add a long wait.
+    this.source = sourceFromEnv(env, { openSky: false });
   }
 
   async fetch(request) {

@@ -177,6 +177,25 @@ test('OpenSky takes over when adsb.lol runs out, and adsb.lol is left alone unti
   await assert.rejects(createSource({ near }).getAircraft(swiss), { status: 429, retryAfter: 900 });
 });
 
+test('a refused key is dropped and the keyless allowance is used instead', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const sent = [];
+  const source = createAdsbLol({
+    apiKey: 'expired',
+    now: () => 0,
+    fetch: async (url, { headers }) => {
+      sent.push(headers['x-api-key'] ?? null);
+      return headers['x-api-key'] ? new Response('invalid api key', { status: 401 }) : reply({ now: 1_000_000, ac: [plane] });
+    },
+  });
+  const london = { south: 51, west: -1, north: 52, east: 0.5 };
+  const [a, b] = await Promise.all([source.getAircraft(swiss), source.getAircraft(london)]);
+  assert.deepEqual([a.aircraft.length, b.aircraft.length], [1, 1]);
+  assert.deepEqual(sent, ['expired', 'expired', null, null]);
+  await source.findCallsign('EWG3592');
+  assert.equal(sent.at(-1), null);
+});
+
 test('wide views use OpenSky first, or the middle of the view without it', async () => {
   const near = { getAircraft: async () => ({ source: 'adsb.lol' }) };
   const wide = { getAircraft: async () => ({ source: 'OpenSky' }) };

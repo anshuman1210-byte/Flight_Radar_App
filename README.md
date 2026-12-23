@@ -28,22 +28,23 @@ npx wrangler login
 npm run deploy
 ```
 
-The online version needs its own free adsb.lol key. Without one, adsb.lol counts requests by address, and
-Cloudflare's outgoing addresses are shared with other projects that have usually used up the allowance.
-There are two kinds of free key:
+The online version works without a key, but adsb.lol then counts requests by address. Cloudflare's outgoing
+addresses are shared with other projects, so the allowance can run out, often later in the day (it resets
+at midnight UTC). A key of your own avoids that. There are two free kinds:
 
 - **Anonymous:** instant from https://www.adsb.lol/mmb with no account. 500 requests a day, lasts a month.
 - **Ad hoc:** ask at https://www.adsb.lol/request. 1,000 requests a day.
 
-Then run this and paste the key when asked. It checks the key before saving it, and works for renewals too:
+Then run this and paste the key when asked. It checks the key before saving it, and works for renewals
+too. If a key expires, the site carries on without it:
 
 ```bash
 npm run set-key
 ```
 
-The online version leaves OpenSky off unless you add `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` the
-same way. Without it, views wider than 250 nautical miles only show planes near the middle, worldwide
-search needs the full callsign, and flight paths start from the moment you select a plane.
+The online version cannot use OpenSky, which does not answer requests from Cloudflare. So online, views
+wider than 250 nautical miles only show planes near the middle, worldwide search needs the full
+callsign, and flight paths start from the moment you select a plane.
 
 ## Where the data comes from
 

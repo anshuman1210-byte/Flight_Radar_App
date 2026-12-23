@@ -49,10 +49,10 @@ export function createSource({ near, wide }) {
   };
 }
 
-export function sourceFromEnv(env, { anonymousOpenSky }) {
+export function sourceFromEnv(env, { openSky }) {
   const { ADSBLOL_API_KEY: apiKey, OPENSKY_CLIENT_ID: clientId, OPENSKY_CLIENT_SECRET: clientSecret } = env;
   return createSource({
     near: createAdsbLol({ apiKey }),
-    wide: anonymousOpenSky || (clientId && clientSecret) ? createOpenSky({ clientId, clientSecret }) : null,
+    wide: openSky ? createOpenSky({ clientId, clientSecret }) : null,
   });
 }
