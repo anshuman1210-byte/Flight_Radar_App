@@ -278,6 +278,7 @@ test('adsb.lol aircraft are converted to the shared shape', () => {
   assert.equal(speedText(a), '488 kt');
   assert.equal(categoryText(a), 'Large aircraft');
   assert.deepEqual([a.positionTime, a.lastContact, a.registration, a.type], [998, 999, '9H-EWB', 'A320']);
+  assert.equal(toAircraft({ ...plane, flight: '@@@@@@@@' }, 0).callsign, '');
   const parked = toAircraft({ ...plane, alt_baro: 'ground', track: undefined, true_heading: 90, category: 'C0' }, 1000);
   assert.deepEqual([parked.onGround, parked.altitude, parked.track, parked.category], [true, null, 90, 0]);
   assert.equal(categoryText(toAircraft({ ...plane, category: 'A7' }, 0)), 'Helicopter');
