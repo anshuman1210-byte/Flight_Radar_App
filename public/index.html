@@ -28,10 +28,22 @@
     </section>
 
     <section id="strip" class="strip" aria-label="Selected flight" hidden>
+      <div class="route">
+        <p id="s-from" class="place"></p>
+        <div class="progress">
+          <div class="line" id="s-line" hidden><i id="s-plane"></i></div>
+          <p id="s-route"></p>
+        </div>
+        <p id="s-to" class="place"></p>
+      </div>
+      <figure>
+        <img id="s-photo" alt="" hidden />
+        <figcaption id="s-credit"></figcaption>
+      </figure>
       <div class="ident">
         <h2 id="s-callsign"></h2>
         <p id="s-about"></p>
-        <p id="s-trail"></p>
+        <p id="s-airline"></p>
         <p id="s-alert" class="alert" hidden></p>
       </div>
       <dl>

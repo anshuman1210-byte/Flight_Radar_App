@@ -60,13 +60,13 @@ export function shape(a) {
 export const emergencyText = (a) =>
   ({ 7500: 'Hijack code (7500)', 7600: 'Radio failure code (7600)', 7700: 'Emergency code (7700)' })[a.squawk] ?? null;
 
-/** Best matches first: names that start with the query, then names that contain it. */
+/** Best matches first: callsigns that start with the query, then callsigns that contain it. */
 export function searchAircraft(list, query) {
   const q = query.replace(/\s+/g, '').toUpperCase();
   if (!q) return [];
   const rank = (a) => {
     const c = a.callsign.toUpperCase();
-    if (c.startsWith(q) || a.id.toUpperCase() === q) return 0;
+    if (c.startsWith(q) || a.id.toUpperCase() === q || a.registration?.replace('-', '') === q.replace('-', '')) return 0;
     return c.includes(q) ? 1 : 2;
   };
   return list

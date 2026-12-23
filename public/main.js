@@ -2,27 +2,30 @@ import { Map as MapView, NavigationControl, GeolocateControl, ScaleControl, setW
 import { addPlaneIcons, SELECTED } from './icons.js';
 import {
   BANDS, altitudeText, band, categoryText, climbText, emergencyText, headingText, project,
-  searchAircraft, shape, speedText,
+  knots, searchAircraft, shape, speedText,
 } from './flight.js';
+import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
+import { findAircraft, findPhoto, findRoute } from './details.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 
 const $ = (id) => document.getElementById(id);
-const WORLD = { south: -90, west: -180, north: 90, east: 180 };
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 let loadedArea = null;
-let clockOffset = 0; // OpenSky time minus this computer's time, in seconds
+let loadedFor = null; // the view it was loaded for
+let clockOffset = 0; // the provider's time minus this computer's time, in seconds
 let updatedAt = 0;
 let selectedId = null;
 let following = false;
-let trail = [];
+let trail = []; // where the selected plane has been
+let route = null; // where the selected plane is going, if known
 let problem = null;
 let pollTimer = null;
 let nextLoadAt = 0;
-let request = null;
+let request = null; // the load under way, and the view it is for
 
 const time = () => Date.now() / 1000 + clockOffset;
 
@@ -44,7 +47,10 @@ const map = new MapView({
   dragRotate: false,
   pitchWithRotate: false,
   attributionControl: {
-    customAttribution: 'Flight data from <a href="https://opensky-network.org">The OpenSky Network</a>',
+    customAttribution: [
+      'Flights: <a href="https://www.adsb.lol">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>), <a href="https://opensky-network.org">The OpenSky Network</a>',
+      'Routes: <a href="https://www.adsbdb.com">adsbdb</a>',
+    ],
   },
 });
 map.touchZoomRotate.disableRotation();
@@ -63,9 +69,6 @@ function view() {
   };
 }
 
-const contains = (outer, inner) =>
-  outer && outer.south <= inner.south && outer.north >= inner.north && outer.west <= inner.west && outer.east >= inner.east;
-
 async function api(path, params, signal) {
   let res;
   try {
@@ -75,7 +78,7 @@ async function api(path, params, signal) {
     throw new Error('The app server is not responding. Check that it is still running.');
   }
   const body = await res.json();
-  if (!res.ok) throw Object.assign(new Error(body.error), { retryAfter: body.retryAfter });
+  if (!res.ok) throw Object.assign(new Error(body.error), { status: res.status, retryAfter: body.retryAfter });
   return body;
 }
 
@@ -87,7 +90,14 @@ function displayed(plane, t = time(), ms = performance.now()) {
   return [lon + plane.ease.lon * k, lat + plane.ease.lat * k];
 }
 
-function receive(aircraft) {
+/** Planes just outside the new area, kept so that scrolling back does not show an empty map. */
+function beyond(plane, area) {
+  if (time() - plane.lastContact > 60) return false;
+  if (area.radius) return distanceNm(area, plane) > area.radius;
+  return plane.lat < area.south || plane.lat > area.north || plane.lon < area.west || plane.lon > area.east;
+}
+
+function receive(aircraft, area) {
   const ms = performance.now();
   const next = new Map();
   for (const plane of aircraft) {
@@ -100,9 +110,22 @@ function receive(aircraft) {
     }
     next.set(plane.id, plane);
   }
-  const selected = planes.get(selectedId);
-  if (selected && !next.has(selectedId)) next.set(selectedId, selected);
+  for (const plane of planes.values()) if (!next.has(plane.id) && beyond(plane, area)) next.set(plane.id, plane);
+  const known = planes.get(selectedId);
+  const latest = next.get(selectedId);
+  if (known && !latest) next.set(selectedId, known);
+  if (latest) {
+    // The two providers know different things, so keep what we already had.
+    latest.registration ??= known?.registration;
+    latest.type ??= known?.type;
+    extendTrail(latest);
+  }
   planes = next;
+}
+
+function extendTrail(plane) {
+  const last = trail.at(-1);
+  if (!last || plane.positionTime > last.time) trail.push({ time: plane.positionTime, lat: plane.lat, lon: plane.lon });
 }
 
 function schedule(seconds) {
@@ -114,23 +137,22 @@ function schedule(seconds) {
 
 async function load() {
   clearTimeout(pollTimer);
-  request?.abort();
-  const current = (request = new AbortController());
+  request?.stop.abort();
+  const current = (request = { stop: new AbortController(), view: view() });
   try {
-    const data = await api('/api/aircraft', view(), current.signal);
+    const data = await api('/api/aircraft', current.view, current.stop.signal);
     if (current !== request) return;
     clockOffset = data.time - Date.now() / 1000;
-    receive(data.aircraft);
-    loadedArea = data.bbox;
+    receive(data.aircraft, data.area);
+    loadedArea = data.area;
+    loadedFor = current.view;
     updatedAt = Date.now();
     problem = null;
     schedule(data.nextPoll);
   } catch (error) {
     if (error.name === 'AbortError' || current !== request) return;
     const wait = error.retryAfter ?? 30;
-    problem = error.retryAfter
-      ? `${error.message} It resets in ${waitText(wait)}. A free OpenSky account gives ten times more.`
-      : `${error.message} Trying again in ${wait} seconds.`;
+    problem = `${error.message} Trying again in ${waitText(wait)}.`;
     schedule(wait);
   }
   if (current === request) request = null;
@@ -140,19 +162,32 @@ async function load() {
 
 const waitText = (s) => (s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${Math.round(s / 3600)} hours`);
 
-let moveTimer;
-map.on('moveend', () => {
+// Check a few times a second while the map moves, so new planes load before they are needed.
+let moveTimer = null;
+function onMove() {
+  moveTimer ??= setTimeout(afterMove, 120);
+}
+map.on('move', onMove);
+map.on('moveend', onMove);
+
+function afterMove() {
+  moveTimer = null;
+  if (!map.getSource('planes')) return; // still starting up
+  const moving = map.isMoving();
+  const now = view();
+  // Once the map settles, a load under way is replaced if it is for the wrong place.
+  const needed = request
+    ? !moving && needsLoad(circleFor(request.view), now, request.view)
+    : needsLoad(loadedArea, now, loadedFor) && (!moving || hasRoom(now));
+  // After a limit error, wait it out.
+  if (needed && !(problem && Date.now() < nextLoadAt)) load();
+  if (moving) return;
   const c = map.getCenter();
   try {
     localStorage.setItem('view', JSON.stringify({ center: [c.lng, c.lat], zoom: map.getZoom() }));
   } catch {}
-  clearTimeout(moveTimer);
-  moveTimer = setTimeout(() => {
-    // Panning inside the loaded area costs nothing. After a limit error, wait it out.
-    if (!contains(loadedArea, view()) && !(problem && Date.now() < nextLoadAt)) load();
-  }, 600);
   showStatus();
-});
+}
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTimeout(pollTimer);
@@ -161,18 +196,36 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- Drawing ----
 
+const nameOf = (plane) => plane.callsign || plane.registration || plane.id.toUpperCase();
 const collection = (features) => ({ type: 'FeatureCollection', features });
 const visible = (plane) => plane.id === selectedId || !plane.onGround || $('ground').checked;
+
+/** A line, split where it crosses the date line so it does not streak across the map. */
+function lines(points) {
+  const parts = [[]];
+  points.forEach((p, i) => {
+    if (i && Math.abs(p[0] - points[i - 1][0]) > 180) parts.push([]);
+    parts.at(-1).push(p);
+  });
+  return collection(parts.filter((p) => p.length > 1).map((coordinates) => ({
+    type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates },
+  })));
+}
+
+let drawn = 0; // planes on or near the screen
+let pathDrawn = false;
 
 function draw() {
   const source = map.getSource('planes');
   if (!source) return;
+  const near = grow(view(), 0.5);
   const t = time();
   const ms = performance.now();
   const features = [];
   for (const plane of planes.values()) {
     if (!visible(plane)) continue;
     const chosen = plane.id === selectedId;
+    if (!chosen && (plane.lat < near.south || plane.lat > near.north || plane.lon < near.west || plane.lon > near.east)) continue;
     const color = chosen ? 'selected' : emergencyText(plane) ? 'alert' : band(plane);
     features.push({
       type: 'Feature',
@@ -181,34 +234,30 @@ function draw() {
         id: plane.id,
         icon: `${shape(plane)}-${color}`,
         track: plane.track ?? 0,
-        name: plane.callsign || plane.id.toUpperCase(),
+        name: nameOf(plane),
         chosen,
         ground: Boolean(plane.onGround),
       },
     });
   }
   source.setData(collection(features));
+  drawn = features.length;
 
   const selected = planes.get(selectedId);
   const here = selected && displayed(selected, t, ms);
-  const line = here ? [...trail.map((p) => [p.lon, p.lat]), here] : [];
-  // Split where the path crosses the date line, so it does not streak across the map.
-  const parts = [[]];
-  line.forEach((p, i) => {
-    if (i && Math.abs(p[0] - line[i - 1][0]) > 180) parts.push([]);
-    parts.at(-1).push(p);
-  });
-  map.getSource('trail').setData(
-    collection(parts.filter((p) => p.length > 1).map((coordinates) => ({
-      type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates },
-    }))),
-  );
-  if (following && here && !map.isMoving()) map.jumpTo({ center: here });
+  if (here || pathDrawn) {
+    pathDrawn = Boolean(here);
+    map.getSource('trail').setData(lines(here ? [...trail.map((p) => [p.lon, p.lat]), here] : []));
+    const ahead = here && route && !selected.onGround && routeProgress(route, { lon: here[0], lat: here[1] });
+    map.getSource('ahead').setData(lines(ahead ? greatCircle({ lon: here[0], lat: here[1] }, route.destination) : []));
+  }
+  if (following && here && !map.isMoving()) map.easeTo({ center: here, offset: clearOfPanel(), duration: 0 });
 }
 
 let lastDraw = 0;
 function frame(ms) {
-  const gap = calm.matches || planes.size > 2000 ? 1000 : planes.size > 500 ? 250 : 66;
+  // While the map is moving, leave the computer free to scroll it smoothly.
+  const gap = calm.matches || drawn > 2000 ? 1000 : drawn > 500 || map.isMoving() ? 250 : 66;
   if (ms - lastDraw >= gap) {
     lastDraw = ms;
     draw();
@@ -220,7 +269,12 @@ map.on('load', () => {
   if (map.getLayer('water')) map.setPaintProperty('water', 'fill-color', '#bcd6e6');
   addPlaneIcons(map);
   map.addSource('trail', { type: 'geojson', data: collection([]) });
+  map.addSource('ahead', { type: 'geojson', data: collection([]) });
   map.addSource('planes', { type: 'geojson', data: collection([]) });
+  map.addLayer({
+    id: 'ahead', type: 'line', source: 'ahead',
+    paint: { 'line-color': SELECTED, 'line-width': 1.5, 'line-dasharray': [2, 3] },
+  });
   map.addLayer({
     id: 'trail', type: 'line', source: 'trail',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -272,30 +326,128 @@ map.on('dragstart', () => follow(false));
 
 // ---- Selected flight ----
 
+/** On small screens the panel spans the map, so centre planes in the space above it. */
+const clearOfPanel = () => [0, innerWidth <= 960 ? -$('strip').offsetHeight / 2 : 0];
+
 function follow(on) {
   following = on;
   $('follow').setAttribute('aria-pressed', on);
   $('follow').textContent = on ? 'Following' : 'Follow';
 }
 
-async function select(id) {
+function select(id) {
   if (id === selectedId) return;
   selectedId = id;
   trail = [];
+  route = null;
   follow(false);
-  $('s-trail').textContent = id ? 'Loading the flight path' : '';
+  const plane = planes.get(id);
+  $('s-route').textContent = 'Looking up the route';
+  $('s-line').hidden = true;
+  $('s-from').replaceChildren();
+  $('s-to').replaceChildren();
+  $('s-airline').textContent = '';
+  $('s-photo').hidden = true;
+  $('s-credit').textContent = 'Looking for a photo';
+  if (plane) {
+    extendTrail(plane);
+    loadPath(id);
+    loadRoute(plane);
+    loadAircraft(plane);
+    loadPhoto(id);
+    // On small screens the open map credits would cover the panel. They stay one tap away.
+    if (innerWidth <= 560) {
+      const credits = document.querySelector('.maplibregl-ctrl-attrib');
+      credits?.classList.remove('maplibregl-compact-show');
+      credits?.removeAttribute('open');
+    }
+  }
   showStrip();
   draw();
-  if (!id) return;
+}
+
+/** Earlier positions, where OpenSky has them. Otherwise the path starts from now. */
+async function loadPath(id) {
+  if (!/^[0-9a-f]{6}$/.test(id)) return;
   try {
     const { path } = await api('/api/track', { id });
-    if (selectedId !== id) return;
-    trail = path;
-    $('s-trail').textContent = path.length ? '' : 'No flight path available';
-  } catch {
-    if (selectedId === id) $('s-trail').textContent = 'Flight path did not load';
-  }
+    if (selectedId !== id || !path.length) return;
+    trail = [...path, ...trail.filter((p) => p.time > path.at(-1).time)];
+  } catch {}
 }
+
+const place = (element, airport) => {
+  const code = document.createElement('b');
+  code.textContent = airport.code;
+  element.replaceChildren(code, airport.city);
+};
+
+async function loadRoute(plane) {
+  const found = await findRoute(plane.callsign);
+  if (selectedId !== plane.id) return;
+  const fits = found && routeProgress(found, planes.get(plane.id));
+  $('s-airline').textContent = found?.airline ?? '';
+  if (!fits) {
+    $('s-route').textContent = 'No known route for this callsign';
+    return;
+  }
+  route = found;
+  place($('s-from'), route.origin);
+  place($('s-to'), route.destination);
+  $('s-line').hidden = false;
+  showStrip();
+}
+
+async function loadAircraft(plane) {
+  const found = await findAircraft(plane.id);
+  const current = planes.get(plane.id);
+  if (!found || !current) return;
+  // Model names never change, so they can ride along with the plane.
+  models.set(plane.id, found.model);
+  current.registration ??= found.registration;
+  if (selectedId === plane.id) showStrip();
+}
+
+async function loadPhoto(id) {
+  const photo = await findPhoto(id);
+  if (selectedId !== id) return;
+  if (!photo) {
+    $('s-credit').textContent = 'No photo available';
+    return;
+  }
+  $('s-photo').src = photo.src;
+  $('s-photo').alt = `Aircraft ${planes.get(id)?.registration ?? id.toUpperCase()}`;
+  $('s-photo').hidden = false;
+  const link = document.createElement('a');
+  link.href = photo.link;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.textContent = `Photo: ${photo.photographer}`;
+  link.title = `${photo.photographer}, on Planespotters.net`;
+  $('s-credit').replaceChildren(link);
+}
+
+const models = new Map(); // id -> full model name
+
+function showRoute(plane) {
+  if (!route) return;
+  const [lon, lat] = displayed(plane);
+  const progress = routeProgress(route, { lon, lat });
+  $('s-line').hidden = !progress;
+  if (!progress) {
+    $('s-route').textContent = 'This flight has left its usual route';
+    return;
+  }
+  $('s-line').style.setProperty('--done', `${(progress.fraction * 100).toFixed(1)}%`);
+  const miles = `${Math.round(progress.left).toLocaleString('en-US')} nm to go`;
+  const minutes = plane.speed ? Math.round((progress.left / knots(plane.speed)) * 60) : null;
+  const text = plane.onGround
+    ? 'Usual route'
+    : `Usual route, ${miles}${minutes ? `, about ${durationText(minutes)}` : ''}`;
+  if ($('s-route').textContent !== text) $('s-route').textContent = text;
+}
+
+const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
 function showStrip() {
   const plane = planes.get(selectedId);
@@ -304,8 +456,9 @@ function showStrip() {
   const set = (id, text) => {
     if ($(id).textContent !== text) $(id).textContent = text;
   };
-  set('s-callsign', plane.callsign || plane.id.toUpperCase());
-  set('s-about', [categoryText(plane), `registered in ${plane.country}`].filter(Boolean).join(', ').replace(/^r/, 'R'));
+  set('s-callsign', nameOf(plane));
+  const kind = models.get(plane.id) ?? plane.type ?? categoryText(plane);
+  set('s-about', [kind, plane.registration].filter(Boolean).join(', ') || 'Aircraft type unknown');
   set('s-altitude', altitudeText(plane));
   set('s-climb', climbText(plane));
   set('s-speed', speedText(plane));
@@ -316,17 +469,20 @@ function showStrip() {
   const alert = emergencyText(plane) ?? (silent > 60 ? 'Signal lost, showing last known position' : null);
   $('s-alert').hidden = !alert;
   set('s-alert', alert ?? '');
+  showRoute(plane);
 }
 
 $('follow').addEventListener('click', () => {
   follow(!following);
-  if (following) map.easeTo({ center: displayed(planes.get(selectedId)), zoom: Math.max(map.getZoom(), 8) });
+  if (following) {
+    map.easeTo({ center: displayed(planes.get(selectedId)), offset: clearOfPanel(), zoom: Math.max(map.getZoom(), 8) });
+  }
 });
 $('close').addEventListener('click', () => select(null));
 
 // ---- Search ----
 
-function showResults(list, wide = false) {
+function showResults(list, wide = false, exactOnly = false) {
   const box = $('results');
   const query = $('query').value.trim();
   box.replaceChildren();
@@ -336,7 +492,7 @@ function showResults(list, wide = false) {
     const button = document.createElement('button');
     button.type = 'button';
     const name = document.createElement('b');
-    name.textContent = plane.callsign || plane.id.toUpperCase();
+    name.textContent = nameOf(plane);
     const detail = document.createElement('span');
     detail.textContent = altitudeText(plane);
     button.append(name, detail);
@@ -345,7 +501,11 @@ function showResults(list, wide = false) {
   }
   if (!list.length) {
     const note = document.createElement('p');
-    note.textContent = wide ? 'No aircraft in the air matches that callsign.' : 'No match in this area.';
+    note.textContent = !wide
+      ? 'No match in this area.'
+      : exactOnly
+        ? 'No aircraft found. Enter the full callsign to search worldwide.'
+        : 'No aircraft in the air matches that callsign.';
     box.append(note);
   }
   if (!wide) {
@@ -366,8 +526,8 @@ async function searchWorld() {
   note.textContent = 'Searching worldwide';
   $('results').replaceChildren(note);
   try {
-    const { aircraft } = await api('/api/aircraft', WORLD);
-    if ($('query').value === query) showResults(searchAircraft(aircraft, query), true);
+    const { aircraft, exactOnly } = await api('/api/search', { q: query });
+    if ($('query').value === query) showResults(aircraft, true, exactOnly);
   } catch (error) {
     note.textContent = error.message;
   }
@@ -378,7 +538,12 @@ function goTo(plane) {
   $('query').value = '';
   $('results').hidden = true;
   select(plane.id);
-  map.flyTo({ center: displayed(planes.get(plane.id)), zoom: Math.max(map.getZoom(), 8), animate: !calm.matches });
+  map.flyTo({
+    center: displayed(planes.get(plane.id)),
+    offset: clearOfPanel(),
+    zoom: Math.max(map.getZoom(), 8),
+    animate: !calm.matches,
+  });
 }
 
 $('query').addEventListener('input', searchHere);
@@ -402,6 +567,7 @@ function showStatus() {
       if (visible(p) && p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east) count++;
     }
     text = `${count.toLocaleString('en-US')} aircraft in view, updated ${Math.round((Date.now() - updatedAt) / 1000)} sec ago`;
+    if (loadedArea?.partial) text += '. Zoom in to see planes across the whole map.';
   }
   if (text && $('status').textContent !== text) $('status').textContent = text;
 }
