@@ -562,8 +562,8 @@ async function loadWeather(chosen) {
   }
   if (airport !== chosen) return;
   for (const [part, words] of Object.entries(WEATHER)) $(`a-${part}`).textContent = weather ? words(weather) : '';
-  const age = weather?.time && Math.max(0, Math.round((time() - weather.time) / 60));
-  $('a-report').textContent = weather ? (age == null ? '' : `Weather reported ${age} min ago`) : note;
+  const age = weather?.time && waitText(Math.max(60, Math.round(time() - weather.time)));
+  $('a-report').textContent = weather ? (age ? `Weather reported ${age} ago` : '') : note;
 }
 
 function closeAirport() {

@@ -127,7 +127,7 @@ test('a stalled weather request is tried again, and does not hold up other airpo
     calls++;
     const airport = new URL(url).searchParams.get('ids');
     if (airport === 'YSSY' || stalled.delete(airport)) return new Promise(() => {}); // never answers
-    return Promise.resolve(reply([{ temp: 20 }]));
+    return Promise.resolve(reply([{ temp: 20, obsTime: Date.now() / 1000 }]));
   };
   const getWeather = createWeather({ fetch, patience: [20, 20] });
   assert.equal((await getWeather('VOMM')).weather.temperature, 20);
@@ -149,6 +149,19 @@ test('the sun is overhead where it should be, and night is on the other side', (
   assert.equal(ring.at(-2)[1], 90); // the North Pole is dark in December
   close(ring.find(([lon]) => lon === 0)[1], 66.5, 0.5); // the Arctic Circle, at noon
   assert.ok(ring.every(([lon, lat]) => Math.abs(lon) <= 180 && Math.abs(lat) <= 90));
+});
+
+test('an old weather report is checked again, and the newest one wins', async () => {
+  const now = () => 100_000_000;
+  const [old, older, fresh] = [80_000, 70_000, 99_000].map((obsTime) => ({ obsTime }));
+  const ask = async (...reports) => {
+    let calls = 0;
+    const getWeather = createWeather({ now, patience: [500, 500], fetch: async () => reply([reports[calls++]]) });
+    return [(await getWeather('VOMM')).weather.time, calls];
+  };
+  assert.deepEqual(await ask(fresh), [99_000, 1]);
+  assert.deepEqual(await ask(old, fresh), [99_000, 2]);
+  assert.deepEqual(await ask(old, older), [80_000, 2]);
 });
 
 test('views grow to a grid, stay on the globe and are priced by area', () => {
