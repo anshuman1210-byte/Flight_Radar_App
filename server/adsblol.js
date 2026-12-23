@@ -57,9 +57,11 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
     } catch {
       throw gate.close(502, 'adsb.lol could not be reached.', 60);
     }
-    if (res.status === 401 && key) {
-      // Free keys expire monthly. The keyless allowance is better than no planes at all.
-      console.warn('adsb.lol refused the API key, so carrying on without it. Run "npm run set-key" to replace it.');
+    if ((res.status === 401 || res.status === 403) && key) {
+      // Keys expire, and adsb.lol refuses anonymous ones from Cloudflare. The keyless allowance is
+      // better than no planes at all.
+      const reason = (await res.text()).replaceAll(key, '(key)').slice(0, 200).trim();
+      console.warn(`adsb.lol refused the API key (${reason}), so carrying on without it. Run "npm run set-key" to replace it.`);
       activeKey = null;
       return request(path);
     }

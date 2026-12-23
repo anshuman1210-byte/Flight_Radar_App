@@ -23,8 +23,16 @@ fi
 echo "Received ${#key} characters. Checking the key with adsb.lol."
 
 # The key goes to curl through standard input so it does not show up in the list of running programs.
-status=$(printf 'header = "x-api-key: %s"\n' "$key" |
-  curl -s -m 20 -o /dev/null -w '%{http_code}' -K - https://api.adsb.lol/v2/point/47.2/8.4/40)
+reply=$(printf 'header = "x-api-key: %s"\n' "$key" |
+  curl -s -m 20 -o /dev/null -w '%{http_code} %header{x-ratelimit-limit}' -K - https://api.adsb.lol/v2/point/47.2/8.4/40)
+status=${reply%% *}
+
+# Anonymous keys have 500 requests a day. They work from this computer, but not from Cloudflare.
+if [[ $reply == *'500;w=86400'* ]]; then
+  echo 'This is an anonymous key, which adsb.lol does not allow on Cloudflare. Nothing was changed.'
+  echo 'Use the key you requested at https://www.adsb.lol/request instead.'
+  exit 1
+fi
 
 case $status in
   200 | 429) echo 'adsb.lol accepts this key. Saving it to the live site.' ;;

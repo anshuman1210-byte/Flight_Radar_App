@@ -30,13 +30,12 @@ npm run deploy
 
 The online version works without a key, but adsb.lol then counts requests by address. Cloudflare's outgoing
 addresses are shared with other projects, so the allowance can run out, often later in the day (it resets
-at midnight UTC). A key of your own avoids that. There are two free kinds:
-
-- **Anonymous:** instant from https://www.adsb.lol/mmb with no account. 500 requests a day, lasts a month.
-- **Ad hoc:** ask at https://www.adsb.lol/request. 1,000 requests a day.
+at midnight UTC). A key of your own avoids that: ask for one at https://www.adsb.lol/request. It is free and
+allows 1,000 requests a day. The instant anonymous keys do not help, because adsb.lol refuses them from
+Cloudflare.
 
 Then run this and paste the key when asked. It checks the key before saving it, and works for renewals
-too. If a key expires, the site carries on without it:
+too. If adsb.lol refuses a key, the site carries on without it:
 
 ```bash
 npm run set-key

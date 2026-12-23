@@ -212,7 +212,7 @@ test('on shared addresses a long wait is shortened, but a key of our own is resp
   await assert.rejects(wait({ sharedAddress: true, apiKey: 'mine' }), { retryAfter: 40000 });
 });
 
-test('a refused key is dropped and the keyless allowance is used instead', async (t) => {
+for (const status of [401, 403]) test(`a key refused with ${status} is dropped and the keyless allowance is used instead`, async (t) => {
   t.mock.method(console, 'warn', () => {});
   const sent = [];
   const source = createAdsbLol({
@@ -220,7 +220,7 @@ test('a refused key is dropped and the keyless allowance is used instead', async
     now: () => 0,
     fetch: async (url, { headers }) => {
       sent.push(headers['x-api-key'] ?? null);
-      return headers['x-api-key'] ? new Response('invalid api key', { status: 401 }) : reply({ now: 1_000_000, ac: [plane] });
+      return headers['x-api-key'] ? new Response('invalid api key', { status }) : reply({ now: 1_000_000, ac: [plane] });
     },
   });
   const london = { south: 51, west: -1, north: 52, east: 0.5 };
