@@ -29,6 +29,49 @@ export function covers(area, view) {
   return area.south <= view.south && area.north >= view.north && area.west <= view.west && area.east >= view.east;
 }
 
+/** The same view with extra room on every side, as a share of its size. */
+export function grow(v, share) {
+  const [dy, dx] = [(v.north - v.south) * share, (v.east - v.west) * share];
+  return {
+    south: Math.max(-90, v.south - dy), north: Math.min(90, v.north + dy),
+    west: Math.max(-180, v.west - dx), east: Math.min(180, v.east + dx),
+  };
+}
+
+// Radius in nautical miles, and the grid in degrees that circle centres snap to.
+const CIRCLES = [[40, 0.1], [80, 0.2], [150, 0.4], [250, 0.5]];
+const ROOM = 3; // how much bigger than the view a circle should be, so most scrolls need no loading
+
+/**
+ * The circle of live data to load for a view. Standard sizes and centres mean people looking at one
+ * place share an answer. Bigger circles cost no more, so leave room to scroll where possible.
+ */
+export function circleFor(view) {
+  const mid = centreOf(view);
+  let circle;
+  for (const [radius, grid] of CIRCLES) {
+    const snap = (v) => Number((Math.round(v / grid) * grid).toFixed(1));
+    circle = { lat: snap(mid.lat), lon: snap(mid.lon), radius };
+    if (reachNm(circle, view) * ROOM <= radius) return circle;
+  }
+  return reachNm(circle, view) <= circle.radius ? circle : { ...circle, partial: true };
+}
+
+/** Whether one circle reaches well past this view, so loading during a scroll will not be wasted. */
+export function hasRoom(view) {
+  const circle = circleFor(view);
+  return reachNm(circle, view) * 2 <= circle.radius;
+}
+
+/** Whether a view needs new data, given the area already loaded and the view it was loaded for. */
+export function needsLoad(area, view, loadedFor) {
+  if (!covers(area, view)) return true;
+  // Close to the edge of a circle, load the next one before the edge comes into view.
+  if (area.radius) return !area.partial && distanceNm(area, centreOf(view)) > area.radius / 4 && !covers(area, grow(view, 0.15));
+  // After zooming in from a very wide view, switch to the fresher close-up data.
+  return Boolean(circleFor(loadedFor).partial) && !circleFor(view).partial;
+}
+
 /** Points along the shortest path between two places. */
 export function greatCircle(a, b, steps = 48) {
   const angle = distanceNm(a, b) / EARTH_NM;

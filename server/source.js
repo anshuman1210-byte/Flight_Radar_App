@@ -1,7 +1,8 @@
 // Combines the free providers. adsb.lol answers views up to 250 nm around the centre; OpenSky,
 // when it is switched on, answers wider views and steps in when adsb.lol is unavailable.
 import { searchAircraft } from '../public/flight.js';
-import { circleFor, createAdsbLol } from './adsblol.js';
+import { circleFor } from '../public/geo.js';
+import { createAdsbLol } from './adsblol.js';
 import { createOpenSky } from './opensky.js';
 
 const WORLD = { south: -90, west: -180, north: 90, east: 180 };

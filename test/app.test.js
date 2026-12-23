@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
 import { parseBbox } from '../server/api.js';
-import { circleFor, createAdsbLol, toAircraft } from '../server/adsblol.js';
+import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { SourceError } from '../server/shared.js';
-import { covers, distanceNm, greatCircle, reachNm, routeProgress } from '../public/geo.js';
+import { circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { altitudeText, band, categoryText, climbText, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
@@ -145,6 +145,33 @@ test('a circle always covers the view it was chosen for, unless it says otherwis
   }
   assert.equal(circleFor(world).partial, true);
   assert.equal(circleFor(swiss).radius <= 250, true);
+});
+
+test('short scrolls need no loading, and long ones load before the edge shows', () => {
+  const around = (lat, lon, size = 0.8) => ({ south: lat - size / 2, north: lat + size / 2, west: lon - size, east: lon + size });
+  const start = around(47, 8);
+  const area = circleFor(start);
+  assert.equal(needsLoad(null, start, null), true);
+  assert.equal(needsLoad(area, around(47, 9), start), false);
+  assert.equal(needsLoad(area, around(47, 12), start), true);
+  let lon = 8;
+  while (!needsLoad(area, around(47, lon), start)) lon += 0.05;
+  assert.equal(covers(area, around(47, lon)), true);
+  // A new load always settles the matter, so the page cannot ask again and again.
+  for (let lat = -75; lat <= 75; lat += 5) {
+    for (let size = 0.1; size < 7; size *= 1.2) {
+      const v = around(lat + 0.13, 8.37, size);
+      assert.equal(needsLoad(circleFor(v), v, v), false, `${lat} ${size}`);
+    }
+  }
+});
+
+test('zooming in from the world switches to close-up data once', () => {
+  const box = snapBbox({ south: 20, west: -40, north: 60, east: 40 });
+  assert.deepEqual(box, world);
+  assert.equal(needsLoad(box, { south: 0, west: 0, north: 60, east: 80 }, world), false);
+  assert.equal(needsLoad(box, swiss, world), true);
+  assert.equal(needsLoad(snapBbox(swiss), swiss, swiss), false); // OpenSky standing in for adsb.lol
 });
 
 test('viewers of the same place share one adsb.lol call, and polling slows as the allowance runs low', async () => {

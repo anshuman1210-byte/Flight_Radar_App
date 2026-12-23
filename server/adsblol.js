@@ -1,24 +1,10 @@
 // adsb.lol: open community data under ODbL 1.0. One request covers a circle of up to 250 nm.
-import { centreOf, reachNm } from '../public/geo.js';
+import { circleFor } from '../public/geo.js';
 import { createCache, createGate, SourceError, USER_AGENT } from './shared.js';
 
 const API = 'https://api.adsb.lol/v2';
-// Radius in nautical miles, and the grid in degrees that circle centres snap to.
-const CIRCLES = [[40, 0.1], [80, 0.2], [150, 0.4], [250, 0.5]];
 const METRES_PER_FOOT = 0.3048;
 const MS_PER_KNOT = 0.514444;
-
-/** The smallest standard circle around a view, so people looking at one place share an answer. */
-export function circleFor(view) {
-  const mid = centreOf(view);
-  let circle;
-  for (const [radius, grid] of CIRCLES) {
-    const snap = (v) => Number((Math.round(v / grid) * grid).toFixed(1));
-    circle = { lat: snap(mid.lat), lon: snap(mid.lon), radius };
-    if (reachNm(circle, view) <= radius) return circle;
-  }
-  return { ...circle, partial: true };
-}
 
 /** adsb.lol uses codes like A3; the app uses OpenSky's numbers for the same list. */
 function category(code) {

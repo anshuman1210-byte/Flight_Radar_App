@@ -4,7 +4,7 @@ import {
   BANDS, altitudeText, band, categoryText, climbText, emergencyText, headingText, project,
   knots, searchAircraft, shape, speedText,
 } from './flight.js';
-import { covers, greatCircle, routeProgress } from './geo.js';
+import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
@@ -15,6 +15,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 let loadedArea = null;
+let loadedFor = null; // the view it was loaded for
 let clockOffset = 0; // the provider's time minus this computer's time, in seconds
 let updatedAt = 0;
 let selectedId = null;
@@ -24,7 +25,7 @@ let route = null; // where the selected plane is going, if known
 let problem = null;
 let pollTimer = null;
 let nextLoadAt = 0;
-let request = null;
+let request = null; // the load under way, and the view it is for
 
 const time = () => Date.now() / 1000 + clockOffset;
 
@@ -89,7 +90,14 @@ function displayed(plane, t = time(), ms = performance.now()) {
   return [lon + plane.ease.lon * k, lat + plane.ease.lat * k];
 }
 
-function receive(aircraft) {
+/** Planes just outside the new area, kept so that scrolling back does not show an empty map. */
+function beyond(plane, area) {
+  if (time() - plane.lastContact > 60) return false;
+  if (area.radius) return distanceNm(area, plane) > area.radius;
+  return plane.lat < area.south || plane.lat > area.north || plane.lon < area.west || plane.lon > area.east;
+}
+
+function receive(aircraft, area) {
   const ms = performance.now();
   const next = new Map();
   for (const plane of aircraft) {
@@ -102,6 +110,7 @@ function receive(aircraft) {
     }
     next.set(plane.id, plane);
   }
+  for (const plane of planes.values()) if (!next.has(plane.id) && beyond(plane, area)) next.set(plane.id, plane);
   const known = planes.get(selectedId);
   const latest = next.get(selectedId);
   if (known && !latest) next.set(selectedId, known);
@@ -128,14 +137,15 @@ function schedule(seconds) {
 
 async function load() {
   clearTimeout(pollTimer);
-  request?.abort();
-  const current = (request = new AbortController());
+  request?.stop.abort();
+  const current = (request = { stop: new AbortController(), view: view() });
   try {
-    const data = await api('/api/aircraft', view(), current.signal);
+    const data = await api('/api/aircraft', current.view, current.stop.signal);
     if (current !== request) return;
     clockOffset = data.time - Date.now() / 1000;
-    receive(data.aircraft);
+    receive(data.aircraft, data.area);
     loadedArea = data.area;
+    loadedFor = current.view;
     updatedAt = Date.now();
     problem = null;
     schedule(data.nextPoll);
@@ -152,19 +162,32 @@ async function load() {
 
 const waitText = (s) => (s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${Math.round(s / 3600)} hours`);
 
-let moveTimer;
-map.on('moveend', () => {
+// Check a few times a second while the map moves, so new planes load before they are needed.
+let moveTimer = null;
+function onMove() {
+  moveTimer ??= setTimeout(afterMove, 120);
+}
+map.on('move', onMove);
+map.on('moveend', onMove);
+
+function afterMove() {
+  moveTimer = null;
+  if (!map.getSource('planes')) return; // still starting up
+  const moving = map.isMoving();
+  const now = view();
+  // Once the map settles, a load under way is replaced if it is for the wrong place.
+  const needed = request
+    ? !moving && needsLoad(circleFor(request.view), now, request.view)
+    : needsLoad(loadedArea, now, loadedFor) && (!moving || hasRoom(now));
+  // After a limit error, wait it out.
+  if (needed && !(problem && Date.now() < nextLoadAt)) load();
+  if (moving) return;
   const c = map.getCenter();
   try {
     localStorage.setItem('view', JSON.stringify({ center: [c.lng, c.lat], zoom: map.getZoom() }));
   } catch {}
-  clearTimeout(moveTimer);
-  moveTimer = setTimeout(() => {
-    // Panning inside the loaded area costs nothing. After a limit error, wait it out.
-    if (!covers(loadedArea, view()) && !(problem && Date.now() < nextLoadAt)) load();
-  }, 600);
   showStatus();
-});
+}
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTimeout(pollTimer);
@@ -189,15 +212,20 @@ function lines(points) {
   })));
 }
 
+let drawn = 0; // planes on or near the screen
+let pathDrawn = false;
+
 function draw() {
   const source = map.getSource('planes');
   if (!source) return;
+  const near = grow(view(), 0.5);
   const t = time();
   const ms = performance.now();
   const features = [];
   for (const plane of planes.values()) {
     if (!visible(plane)) continue;
     const chosen = plane.id === selectedId;
+    if (!chosen && (plane.lat < near.south || plane.lat > near.north || plane.lon < near.west || plane.lon > near.east)) continue;
     const color = chosen ? 'selected' : emergencyText(plane) ? 'alert' : band(plane);
     features.push({
       type: 'Feature',
@@ -213,18 +241,23 @@ function draw() {
     });
   }
   source.setData(collection(features));
+  drawn = features.length;
 
   const selected = planes.get(selectedId);
   const here = selected && displayed(selected, t, ms);
-  map.getSource('trail').setData(lines(here ? [...trail.map((p) => [p.lon, p.lat]), here] : []));
-  const ahead = here && route && !selected.onGround && routeProgress(route, { lon: here[0], lat: here[1] });
-  map.getSource('ahead').setData(lines(ahead ? greatCircle({ lon: here[0], lat: here[1] }, route.destination) : []));
+  if (here || pathDrawn) {
+    pathDrawn = Boolean(here);
+    map.getSource('trail').setData(lines(here ? [...trail.map((p) => [p.lon, p.lat]), here] : []));
+    const ahead = here && route && !selected.onGround && routeProgress(route, { lon: here[0], lat: here[1] });
+    map.getSource('ahead').setData(lines(ahead ? greatCircle({ lon: here[0], lat: here[1] }, route.destination) : []));
+  }
   if (following && here && !map.isMoving()) map.easeTo({ center: here, offset: clearOfPanel(), duration: 0 });
 }
 
 let lastDraw = 0;
 function frame(ms) {
-  const gap = calm.matches || planes.size > 2000 ? 1000 : planes.size > 500 ? 250 : 66;
+  // While the map is moving, leave the computer free to scroll it smoothly.
+  const gap = calm.matches || drawn > 2000 ? 1000 : drawn > 500 || map.isMoving() ? 250 : 66;
   if (ms - lastDraw >= gap) {
     lastDraw = ms;
     draw();
