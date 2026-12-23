@@ -38,6 +38,8 @@ export function createWeather({ fetch = globalThis.fetch, now = Date.now, patien
   const cached = createCache(now);
   const gate = createGate(now);
 
+  const isOld = (weather) => now() / 1000 - weather.time > FRESH;
+
   async function request(airport) {
     gate.check();
     let newest;
@@ -59,11 +61,11 @@ export function createWeather({ fetch = globalThis.fetch, now = Date.now, patien
       const [report] = res.status === 204 ? [] : await res.json();
       const weather = report ? toWeather(report) : null;
       if (!newest || weather?.time > newest.time) newest = weather;
-      if (!weather || now() / 1000 - weather.time < FRESH) break;
+      if (!weather || !isOld(weather)) break;
     }
     if (newest === undefined) throw new SourceError(502, 'The weather service is not answering.', 15);
     return { weather: newest };
   }
 
-  return (airport) => cached(airport, KEEP, () => request(airport));
+  return (airport) => cached(airport, ({ weather }) => (weather && isOld(weather) ? 60_000 : KEEP), () => request(airport));
 }

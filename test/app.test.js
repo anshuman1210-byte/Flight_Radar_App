@@ -167,6 +167,15 @@ test('an old weather report is checked again, and the newest one wins', async ()
   assert.deepEqual(await ask(fresh), [99_000, [null]]);
   assert.deepEqual(await ask(old, fresh), [99_000, pastTheCache]);
   assert.deepEqual(await ask(old, older), [80_000, pastTheCache]);
+
+  // When no newer report can be had, the old one is only kept for a minute.
+  let clock = 100_000_000;
+  const reports = [old, old, fresh];
+  const getWeather = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => reply([reports.shift()]) });
+  assert.equal((await getWeather('VOMM')).weather.time, 80_000);
+  assert.equal((await getWeather('VOMM')).weather.time, 80_000);
+  clock += 61_000;
+  assert.equal((await getWeather('VOMM')).weather.time, 99_000);
 });
 
 test('flights and airports can be saved, removed and linked to', () => {

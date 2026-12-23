@@ -22,7 +22,7 @@ export function createCache(now) {
     entry.promise = load().then(
       (value) => {
         entry.pending = false;
-        entry.expires = now() + (typeof ttl === 'function' ? ttl() : ttl);
+        entry.expires = now() + (typeof ttl === 'function' ? ttl(value) : ttl);
         return value;
       },
       (error) => {
