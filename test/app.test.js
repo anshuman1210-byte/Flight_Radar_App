@@ -84,6 +84,8 @@ test('traffic near an airport is sorted into landing, leaving and parked', () =>
     plane('elsewhere', 0.3, 6000, -5, 0), // coming down, but going away
     plane('parked', 0.01, 0, 0, 0, true),
     plane('other airport', 0.4, 0, 0, 0, true),
+    { ...plane('fire engine', 0.01, 0, 0, 0, true), category: 17 },
+    { ...plane('tug', 0.01, 0, 0, 0, true), type: 'GND' },
   ]);
   const ids = Object.fromEntries(Object.entries(traffic).map(([k, list]) => [k, list.map((t) => t.plane.id)]));
   assert.deepEqual(ids, { arriving: ['final', 'level'], departed: ['leaving'], ground: ['parked'] });
