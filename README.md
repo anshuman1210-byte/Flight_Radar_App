@@ -8,6 +8,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Search by callsign or airport, and a follow mode
 - Airports with their weather, and the planes landing, leaving and on the ground
 - Rain radar, and shading where it is night
+- Save flights and airports, and copy a link that opens one
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 
 ## Run it on your computer

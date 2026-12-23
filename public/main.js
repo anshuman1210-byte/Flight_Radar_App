@@ -10,6 +10,7 @@ import {
   airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
 } from './airports.js';
 import { latestRain, nightRing } from './layers.js';
+import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
@@ -299,6 +300,7 @@ map.on('load', () => {
     map.getSource('airports').setData(collection(list.map(({ iata, icao, large, lon, lat }) => ({
       type: 'Feature', properties: { iata, icao, large }, geometry: { type: 'Point', coordinates: [lon, lat] },
     }))));
+    openLink();
   });
   map.addSource('trail', { type: 'geojson', data: collection([]) });
   map.addSource('ahead', { type: 'geojson', data: collection([]) });
@@ -401,13 +403,14 @@ function select(id) {
     loadPhoto(id);
     foldCredits();
   }
+  showOpened(plane && flightItem(plane), 'save', 'share');
   showStrip();
   draw();
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
 function foldCredits() {
-  if (innerWidth > 560) return;
+  if (innerWidth > 640) return; // wider maps keep their credits on one line
   const credits = document.querySelector('.maplibregl-ctrl-attrib');
   credits?.classList.remove('maplibregl-compact-show');
   credits?.removeAttribute('open');
@@ -546,6 +549,7 @@ async function openAirport(chosen) {
   $('a-report').textContent = 'Getting the weather report';
   for (const part of Object.keys(WEATHER)) $(`a-${part}`).textContent = '';
   $('airport').hidden = false;
+  showOpened(airportItem(chosen), 'a-save', 'a-share');
   foldCredits();
   showTraffic();
   loadWeather(chosen);
@@ -567,8 +571,10 @@ async function loadWeather(chosen) {
 }
 
 function closeAirport() {
+  if (!airport) return;
   airport = null;
   $('airport').hidden = true;
+  showOpened(null);
 }
 $('a-close').addEventListener('click', closeAirport);
 
@@ -611,6 +617,85 @@ function goToAirport(chosen) {
   map.flyTo({ center: [chosen.lon, chosen.lat], offset: clearOfPanel(), zoom: Math.max(map.getZoom(), 9), animate: !calm.matches });
 }
 
+// ---- Saving and sharing ----
+
+const flightItem = (plane) => ({ kind: 'flight', code: plane.callsign });
+const airportItem = (a) => ({ kind: 'airport', code: a.icao });
+let opened = null; // what the open panel shows, in a form that can be saved and shared
+let storage = null; // stays empty in browsers set to block it
+try {
+  storage = localStorage;
+} catch {}
+
+/** Puts what is open into the page's address, and sets the panel's buttons to match. */
+function showOpened(item, save, share) {
+  opened = item && itemFrom(linkTo(item)); // planes without a callsign cannot be found again later
+  if (item) {
+    $(save).hidden = $(share).hidden = !opened;
+    $(share).textContent = 'Copy link';
+    if (opened) showSaved(save, isSaved(storage, opened));
+  }
+  history.replaceState(null, '', opened ? linkTo(opened) : location.pathname + location.search);
+}
+
+function showSaved(id, saved) {
+  $(id).setAttribute('aria-pressed', saved);
+  $(id).textContent = saved ? 'Saved' : 'Save';
+}
+
+for (const [save, share] of [['save', 'share'], ['a-save', 'a-share']]) {
+  $(save).addEventListener('click', () => showSaved(save, toggleSaved(storage, opened)));
+  $(share).addEventListener('click', async () => {
+    const item = opened;
+    let text = 'Copied';
+    try {
+      await navigator.clipboard.writeText(location.href);
+    } catch {
+      text = 'Not copied';
+    }
+    if (opened !== item) return;
+    $(share).textContent = text;
+    setTimeout(() => ($(share).textContent = 'Copy link'), 2000);
+  });
+}
+
+/** Opens a saved or shared flight or airport. Flights are looked up worldwide if they are not nearby. */
+async function openItem({ kind, code }) {
+  if (kind === 'airport') {
+    const found = airports.find((a) => a.icao === code);
+    if (found) goToAirport(found);
+    return;
+  }
+  const nearby = [...planes.values()].find((p) => p.callsign === code);
+  if (nearby) return goTo(nearby);
+  $('query').value = code;
+  const found = await searchWorld();
+  const exact = found?.find((p) => p.callsign === code);
+  if (exact && $('query').value === code) goTo(exact);
+}
+
+function openLink() {
+  const item = itemFrom(location.hash);
+  if (item && !(opened && linkTo(opened) === linkTo(item))) openItem(item);
+}
+addEventListener('hashchange', openLink);
+
+/** With nothing typed, the search box offers what was saved. */
+function showSavedList() {
+  const box = $('results');
+  const rows = readSaved(storage).flatMap((item) => {
+    const place = item.kind === 'airport' && airports.find((a) => a.icao === item.code);
+    if (item.kind === 'airport' && !place) return [];
+    return [resultButton(place ? `${place.iata} ${place.city || place.name}` : item.code, place ? 'Saved airport' : 'Saved flight', () => openItem(item))];
+  });
+  box.replaceChildren(...rows);
+  box.hidden = !rows.length;
+}
+$('query').addEventListener('focus', () => $('query').value.trim() || showSavedList());
+document.addEventListener('pointerdown', (e) => {
+  if (!$('query').value.trim() && !e.target.closest('#search, #results')) $('results').hidden = true;
+});
+
 // ---- Search ----
 
 function resultButton(name, detail, go) {
@@ -635,7 +720,7 @@ function showResults(list, wide = false, exactOnly = false) {
   const query = $('query').value.trim();
   box.replaceChildren();
   box.hidden = !query;
-  if (!query) return;
+  if (!query) return showSavedList();
   const places = searchAirports(airports, query).slice(0, 5);
   const airportButton = (a) => resultButton(`${a.iata} ${a.city || a.name}`, 'Airport', () => goToAirport(a));
   box.append(
@@ -669,9 +754,11 @@ async function searchWorld() {
   const note = document.createElement('p');
   note.textContent = 'Searching worldwide';
   $('results').replaceChildren(note);
+  $('results').hidden = false;
   try {
     const { aircraft, exactOnly } = await api('/api/search', { q: query });
     if ($('query').value === query) showResults(aircraft, true, exactOnly);
+    return aircraft;
   } catch (error) {
     note.textContent = error.message;
   }

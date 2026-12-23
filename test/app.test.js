@@ -9,6 +9,7 @@ import { createSource } from '../server/source.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
 import { nightRing, sunAt } from '../public/layers.js';
+import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { altitudeText, band, categoryText, climbText, filterFrom, project, searchAircraft, speedText } from '../public/flight.js';
@@ -164,6 +165,26 @@ test('an old weather report is checked again, and the newest one wins', async ()
   assert.deepEqual(await ask(fresh), [99_000, 1]);
   assert.deepEqual(await ask(old, fresh), [99_000, 2]);
   assert.deepEqual(await ask(old, older), [80_000, 2]);
+});
+
+test('flights and airports can be saved, removed and linked to', () => {
+  const kept = new Map();
+  const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const [flight, airport] = [{ kind: 'flight', code: 'IGO6174' }, { kind: 'airport', code: 'VOMM' }];
+  assert.deepEqual(readSaved(storage), []);
+  assert.equal(toggleSaved(storage, flight), true);
+  assert.equal(toggleSaved(storage, airport), true);
+  assert.deepEqual(readSaved(storage), [airport, flight]);
+  assert.equal(toggleSaved(storage, flight), false);
+  assert.deepEqual([isSaved(storage, flight), isSaved(storage, airport)], [false, true]);
+  for (const junk of ['nonsense', '{}', '[null, {"kind":"toString","code":"X"}]']) {
+    storage.setItem('saved', junk);
+    assert.deepEqual(readSaved(storage), []);
+  }
+  assert.deepEqual([readSaved(null), toggleSaved(null, flight)], [[], false]); // storage is blocked
+  assert.equal(linkTo(flight), '#flight=IGO6174');
+  assert.deepEqual(itemFrom('#airport=vomm'), airport);
+  assert.deepEqual(['', '#flight=', '#flight=<b>', '#constructor=ABCD', '#airport=MAA'].map(itemFrom), [null, null, null, null, null]);
 });
 
 test('views grow to a grid, stay on the globe and are priced by area', () => {

@@ -21,7 +21,7 @@ button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--magenta); outline-offset: 2px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.finder { position: absolute; top: var(--edge); left: var(--edge); width: 320px; background: var(--paper); border: 1px solid var(--ink); border-radius: 4px; }
+.finder { z-index: 1; position: absolute; top: var(--edge); left: var(--edge); width: 320px; background: var(--paper); border: 1px solid var(--ink); border-radius: 4px; }
 .finder h1 { font-size: 18px; line-height: 1.2; padding: 12px 14px 8px; }
 .finder form { padding: 0 14px; }
 .finder input { width: 100%; height: 40px; padding: 0 10px; background: #eef3f7; border: 1px solid var(--line); border-radius: 3px; }
@@ -108,8 +108,11 @@ button { cursor: pointer; }
 }
 @media (max-width: 960px) {
   :root { --edge: 10px; }
+  .strip .actions { order: 1; grid-column: 1 / -1; grid-auto-flow: column; grid-auto-columns: 1fr; border-top: 1px solid var(--line); border-left: 0; }
+  .strip .actions button { width: auto; min-height: 44px; }
+  .strip .actions button + button { border-top: 0; border-left: 1px solid var(--line); }
   body:has(.strip:not([hidden])) .legend { display: none; }
-  .strip { right: var(--edge); grid-template-columns: 132px 1fr auto; }
+  .strip { right: var(--edge); grid-template-columns: 132px 1fr; }
   .strip img { height: 88px; }
   .strip figcaption { white-space: normal; line-height: 1.25; }
   .ident { min-height: 112px; padding: 9px 12px; }
@@ -117,7 +120,7 @@ button { cursor: pointer; }
   .strip dl { grid-column: 1 / -1; grid-row: 3; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
   .strip dl div { padding: 6px 8px; }
   .strip dl div:nth-child(3n + 1) { border-left: 0; }
-  .airport { grid-template-columns: 1fr auto; }
+  .airport { grid-template-columns: 1fr; }
   .airport dl { grid-row: 2; grid-template-columns: repeat(4, 1fr); }
   .airport dl div:nth-child(n) { border-top: 0; }
   .airport dl div:nth-child(4) { border-left: 1px solid var(--line); }
@@ -127,11 +130,11 @@ button { cursor: pointer; }
   .legend { top: auto; bottom: 66px; }
   .route { gap: 8px; padding: 6px 10px; }
   .place { font-size: 12px; }
-  .strip { grid-template-columns: 112px 1fr auto; }
+  .strip { grid-template-columns: 112px 1fr; }
   .strip img { height: 76px; }
   .strip dd { font-size: 13px; white-space: normal; }
-  .actions button { width: 78px; min-height: 44px; font-size: 13px; }
-  .airport { grid-template-columns: 1fr auto; }
+  .actions button { font-size: 13px; }
+  .airport { grid-template-columns: 1fr; }
   .airport .ident h2 { font-size: 17px; }
   .airport dl { grid-template-columns: 1fr 1fr; }
   .airport dl div:nth-child(3) { border-left: 0; }
