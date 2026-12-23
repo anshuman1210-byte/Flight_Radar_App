@@ -1,0 +1,111 @@
+// Airports: finding them, the traffic around them, and putting weather reports into words.
+import { feet } from './flight.js';
+import { bearing, distanceNm } from './geo.js';
+
+export const toAirport = ([iata, icao, name, city, country, lat, lon, elevation, large]) => ({
+  iata, icao, name, city, country, lat, lon, elevation, large: Boolean(large),
+});
+
+let loading;
+/** The airport list, loaded once. A failure is worth another try next time. */
+export function loadAirports() {
+  loading ??= fetch('/airports.json')
+    .then((res) => (res.ok ? res.json() : Promise.reject(new Error('No airport list'))))
+    .then((rows) => rows.map(toAirport))
+    .catch(() => {
+      loading = null;
+      return [];
+    });
+  return loading;
+}
+
+const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+export const isCode = (airport, query) => [airport.iata, airport.icao].includes(query.trim().toUpperCase());
+
+/** Best matches first: codes, then names and cities that start with the query, then any word that does. */
+export function searchAirports(list, query) {
+  const q = plain(query.trim());
+  if (q.length < 2) return [];
+  const rank = (a) => {
+    if (isCode(a, q)) return 0;
+    const names = [plain(a.city), plain(a.name)];
+    if (names.some((n) => n.startsWith(q))) return 1;
+    return q.length > 2 && names.some((n) => n.includes(` ${q}`)) ? 2 : 3;
+  };
+  return list
+    .map((a) => [rank(a), a])
+    .filter(([r]) => r < 3)
+    .sort((x, y) => x[0] - y[0] || y[1].large - x[1].large || x[1].iata.localeCompare(y[1].iata))
+    .map(([, a]) => a);
+}
+
+/**
+ * Which planes seem to be landing at, leaving or parked at an airport, nearest first. Free data has no
+ * timetables, so this goes by height, climb and direction, and can be wrong where airports are close.
+ */
+export function airportTraffic(airport, planes) {
+  const traffic = { arriving: [], departed: [], ground: [] };
+  for (const plane of planes) {
+    // Fire engines, tugs and control towers send positions too.
+    if (plane.category >= 16 || ['GND', 'TWR'].includes(plane.type)) continue;
+    if (Math.abs(plane.lat - airport.lat) > 0.7) continue; // skip the slower sums for faraway planes
+    const miles = distanceNm(airport, plane);
+    if (plane.onGround) {
+      if (miles < 3) traffic.ground.push({ plane, miles });
+      continue;
+    }
+    if (miles > 40 || plane.altitude == null || plane.track == null || plane.climb == null) continue;
+    const height = feet(plane.altitude) - airport.elevation;
+    const off = Math.abs(((plane.track - bearing(plane, airport) + 540) % 360) - 180); // 0 is straight towards it
+    // Landing planes come down about 320 ft for each nautical mile, often with a level stretch near the end.
+    const descending = plane.climb < -1 && height < 3000 + miles * 350 && off < 100;
+    const level = plane.climb < 1 && height < 5000 && miles < 20 && off < 60;
+    if (descending || level) traffic.arriving.push({ plane, miles });
+    else if (plane.climb > 1 && height < 4000 + miles * 900 && off > 80) traffic.departed.push({ plane, miles });
+  }
+  for (const list of Object.values(traffic)) list.sort((a, b) => a.miles - b.miles);
+  return traffic;
+}
+
+const CONDITIONS = {
+  TS: 'thunderstorm', RA: 'rain', DZ: 'drizzle', SN: 'snow', SG: 'snow grains', PL: 'ice pellets', GR: 'hail', GS: 'small hail',
+  FG: 'fog', BR: 'mist', HZ: 'haze', FU: 'smoke', DU: 'dust', SA: 'sand', SS: 'sandstorm', DS: 'dust storm', SQ: 'squalls',
+  VA: 'volcanic ash', FC: 'funnel cloud', UP: 'rain or snow',
+};
+const CLOUD = {
+  CLR: 'Clear', SKC: 'Clear', CAVOK: 'Clear', NSC: 'Clear', NCD: 'Clear', FEW: 'A few clouds', SCT: 'Scattered clouds',
+  BKN: 'Mostly cloudy', OVC: 'Overcast', OVX: 'Sky hidden',
+};
+
+/** Turns codes like "-SHRA BR" into "Light rain showers, mist". */
+export function conditionsText({ conditions, cloud }) {
+  const parts = (conditions ?? '').split(/\s+/).filter(Boolean).flatMap((code) => {
+    const [, strength, near, body] = /^([-+]?)(VC)?([A-Z]*)$/.exec(code) ?? [];
+    const kinds = (body?.match(/../g) ?? []).filter((k) => CONDITIONS[k]);
+    if (!kinds.length) return [];
+    let text = kinds.map((k) => CONDITIONS[k]).join(' and ');
+    if (body.startsWith('SH')) text += ' showers';
+    if (body.startsWith('FZ')) text = `freezing ${text}`;
+    return [`${{ '-': 'light ', '+': 'heavy ' }[strength] ?? ''}${text}${near ? ' nearby' : ''}`];
+  });
+  const text = parts.join(', ');
+  return text ? text[0].toUpperCase() + text.slice(1) : (CLOUD[cloud] ?? 'Not reported');
+}
+
+const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+export function windText({ windFrom, windSpeed, windGust }) {
+  if (windSpeed == null) return 'Not reported';
+  if (!windSpeed) return 'Calm';
+  const from = windFrom == null ? '' : ` from ${POINTS[Math.round(windFrom / 45) % 8]}`;
+  return `${windSpeed} kt${from}${windGust ? `, gusts ${windGust}` : ''}`;
+}
+
+export function visibilityText({ visibility }) {
+  if (visibility == null) return 'Not reported';
+  const km = parseFloat(visibility) * 1.609;
+  if (visibility.endsWith('+') || km >= 9.6) return '10 km or more';
+  return `${km < 5 ? Number(km.toFixed(1)) : Math.round(km)} km`;
+}
+
+export const temperatureText = ({ temperature }) => (temperature == null ? 'Not reported' : `${Math.round(temperature)} °C`);

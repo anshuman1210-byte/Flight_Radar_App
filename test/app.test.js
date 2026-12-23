@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createApp } from '../server/app.js';
-import { parseBbox } from '../server/api.js';
+import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
+import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
-import { circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
-import { altitudeText, band, categoryText, climbText, project, searchAircraft, speedText } from '../public/flight.js';
+import { nightRing, sunAt } from '../public/layers.js';
+import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
+import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
+import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { altitudeText, band, categoryText, climbText, filterFrom, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -36,6 +41,150 @@ test('search puts callsigns that start with the query first', () => {
   const list = ['ASWR1', 'SWR22', 'DLH1'].map((callsign, i) => ({ callsign, id: `00000${i}` }));
   assert.deepEqual(searchAircraft(list, 'swr').map((a) => a.callsign), ['SWR22', 'ASWR1']);
   assert.deepEqual(searchAircraft(list, ' '), []);
+});
+
+test('filters combine airline, type, kind, altitude and speed', () => {
+  const list = [
+    { callsign: 'IGO6E1', type: 'A20N', registration: 'VT-IZA', category: 4, altitude: 10_000, speed: 230 },
+    { callsign: 'AIC101', type: 'B788', registration: 'VT-ANB', category: 6, altitude: 3_000, speed: 150 },
+    { callsign: 'VTHEL', type: 'EC35', registration: 'VT-HEL', category: 8, altitude: null, speed: null },
+    { callsign: 'UAE5', type: 'A388', registration: 'A6-EDA', category: 6, onGround: true, altitude: null, speed: 0 },
+  ];
+  const shown = (filters) => list.filter(filterFrom(filters)).map((a) => a.callsign);
+  assert.equal(filterFrom({}), null);
+  assert.equal(filterFrom({ text: ' , ' }), null);
+  assert.deepEqual(shown({ text: 'indigo' }), ['IGO6E1']); // by name
+  assert.deepEqual(shown({ text: 'aic, a38' }), ['AIC101', 'UAE5']); // by code or type
+  assert.deepEqual(shown({ text: 'vt-' }), ['IGO6E1', 'AIC101', 'VTHEL']);
+  assert.deepEqual(shown({ kind: 'rotor' }), ['VTHEL']);
+  assert.deepEqual(shown({ lowest: 20_000 }), ['IGO6E1']); // unknown altitudes do not match
+  assert.deepEqual(shown({ highest: 12_000 }), ['AIC101', 'UAE5']); // the ground counts as zero
+  assert.deepEqual(shown({ text: 'vt-', slowest: 200, fastest: 400 }), ['AIC101']);
+});
+
+test('airports are found by code, city or name, whatever the accents', async () => {
+  const list = JSON.parse(await readFile(new URL('../public/airports.json', import.meta.url))).map(toAirport);
+  const codes = (query) => searchAirports(list, query).map((a) => a.iata);
+  assert.ok(list.length > 3000);
+  assert.equal(codes('maa')[0], 'MAA');
+  assert.equal(codes('EGLL')[0], 'LHR');
+  assert.equal(codes('zürich')[0], 'ZRH');
+  assert.ok(codes('sao paulo').includes('GRU'));
+  assert.ok(codes('kennedy').includes('JFK'));
+  assert.deepEqual(codes('z'), []);
+});
+
+test('traffic near an airport is sorted into landing, leaving and parked', () => {
+  const airport = { lat: 0, lon: 0, elevation: 0 };
+  const plane = (id, lat, feet, climb, track, onGround = false) => ({ id, lat, lon: 0, altitude: feet / 3.28084, climb, track, onGround });
+  const traffic = airportTraffic(airport, [
+    plane('final', 0.1, 1900, -4, 180), // 6 nm north, coming down towards it
+    plane('level', 0.2, 3000, 0, 170),
+    plane('leaving', -0.2, 7000, 10, 180),
+    plane('overhead', 0.05, 36_000, 0, 180),
+    plane('elsewhere', 0.3, 6000, -5, 0), // coming down, but going away
+    plane('parked', 0.01, 0, 0, 0, true),
+    plane('other airport', 0.4, 0, 0, 0, true),
+    { ...plane('fire engine', 0.01, 0, 0, 0, true), category: 17 },
+    { ...plane('tug', 0.01, 0, 0, 0, true), type: 'GND' },
+  ]);
+  const ids = Object.fromEntries(Object.entries(traffic).map(([k, list]) => [k, list.map((t) => t.plane.id)]));
+  assert.deepEqual(ids, { arriving: ['final', 'level'], departed: ['leaving'], ground: ['parked'] });
+  assert.ok(Math.abs(bearing({ lat: 0, lon: 0 }, { lat: 0, lon: 1 }) - 90) < 1e-9);
+});
+
+test('weather reports are put into words', () => {
+  assert.equal(conditionsText({ conditions: '-SHRA BR', cloud: 'BKN' }), 'Light rain showers, mist');
+  assert.equal(conditionsText({ conditions: '+TSRA' }), 'Heavy thunderstorm and rain');
+  assert.equal(conditionsText({ conditions: 'FZFG' }), 'Freezing fog');
+  assert.equal(conditionsText({ conditions: null, cloud: 'SCT' }), 'Scattered clouds');
+  assert.equal(windText({ windFrom: 240, windSpeed: 18, windGust: 30 }), '18 kt from SW, gusts 30');
+  assert.equal(windText({ windFrom: null, windSpeed: 3 }), '3 kt');
+  assert.equal(windText({ windSpeed: 0 }), 'Calm');
+  assert.deepEqual(['6+', '3.11', '0.25', null].map((visibility) => visibilityText({ visibility })), ['10 km or more', '5 km', '0.4 km', 'Not reported']);
+});
+
+test('airport weather is shared for ten minutes, and airports without reports are fine', async () => {
+  let calls = 0;
+  let clock = 0;
+  const answers = [reply([{ obsTime: 5, temp: 26, wdir: 'VRB', wspd: 4, visib: 3.11, wxString: 'BR', cover: 'SCT' }]), new Response(null, { status: 204 }), reply({}, { status: 503 }), reply({}, { status: 503 }), reply({}, { status: 429 })];
+  const getWeather = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => answers[calls++] });
+  const [a, b] = await Promise.all([getWeather('VOMM'), getWeather('VOMM')]);
+  assert.equal(calls, 1);
+  assert.deepEqual(a, b);
+  assert.deepEqual(a.weather, { time: 5, temperature: 26, windFrom: null, windSpeed: 4, windGust: null, visibility: '3.11', conditions: 'BR', cloud: 'SCT' });
+  assert.deepEqual(await getWeather('ZZZZ'), { weather: null });
+  clock = 11 * 60_000;
+  await assert.rejects(getWeather('VOMM'), { status: 502, retryAfter: 15 }); // tried twice
+  assert.equal(calls, 4);
+  await assert.rejects(getWeather('EGLL'), { status: 502, retryAfter: 60 });
+  await assert.rejects(getWeather('LSZH'), { status: 502, retryAfter: 60 }); // over the limit, so left alone
+  assert.equal(calls, 5);
+  assert.equal((await handleApi({ getWeather }, new URL('http://x/api/weather?airport=../a'))).status, 400);
+});
+
+test('a stalled weather request is tried again, and does not hold up other airports', async () => {
+  const stalled = new Set(['VOMM']);
+  let calls = 0;
+  const fetch = (url) => {
+    calls++;
+    const airport = new URL(url).searchParams.get('ids');
+    if (airport === 'YSSY' || stalled.delete(airport)) return new Promise(() => {}); // never answers
+    return Promise.resolve(reply([{ temp: 20, obsTime: Date.now() / 1000 }]));
+  };
+  const getWeather = createWeather({ fetch, patience: [20, 20] });
+  assert.equal((await getWeather('VOMM')).weather.temperature, 20);
+  assert.equal(calls, 2);
+  await assert.rejects(getWeather('YSSY'), { status: 502, retryAfter: 15 });
+  assert.equal((await getWeather('EGLL')).weather.temperature, 20);
+});
+
+test('the sun is overhead where it should be, and night is on the other side', () => {
+  const close = (a, b, by) => assert.ok(Math.abs(a - b) < by, `${a} is not close to ${b}`);
+  const solstice = sunAt(Date.UTC(2026, 11, 21, 12)); // almanac: 23.44 south, near Greenwich at noon
+  close(solstice.lat, -23.44, 0.05);
+  close(solstice.lon, -0.5, 0.3);
+  close(sunAt(Date.UTC(2026, 2, 20, 14, 46)).lat, 0, 0.05); // the March equinox
+  close(Math.abs(sunAt(Date.UTC(2026, 5, 21, 0)).lon), 180, 1.5); // midnight at Greenwich
+
+  const ring = nightRing(Date.UTC(2026, 11, 21, 12));
+  assert.deepEqual(ring[0], ring.at(-1));
+  assert.equal(ring.at(-2)[1], 90); // the North Pole is dark in December
+  close(ring.find(([lon]) => lon === 0)[1], 66.5, 0.5); // the Arctic Circle, at noon
+  assert.ok(ring.every(([lon, lat]) => Math.abs(lon) <= 180 && Math.abs(lat) <= 90));
+});
+
+test('an old weather report is checked again, and the newest one wins', async () => {
+  const now = () => 100_000_000;
+  const [old, older, fresh] = [80_000, 70_000, 99_000].map((obsTime) => ({ obsTime }));
+  const ask = async (...reports) => {
+    let calls = 0;
+    const getWeather = createWeather({ now, patience: [500, 500], fetch: async () => reply([reports[calls++]]) });
+    return [(await getWeather('VOMM')).weather.time, calls];
+  };
+  assert.deepEqual(await ask(fresh), [99_000, 1]);
+  assert.deepEqual(await ask(old, fresh), [99_000, 2]);
+  assert.deepEqual(await ask(old, older), [80_000, 2]);
+});
+
+test('flights and airports can be saved, removed and linked to', () => {
+  const kept = new Map();
+  const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const [flight, airport] = [{ kind: 'flight', code: 'IGO6174' }, { kind: 'airport', code: 'VOMM' }];
+  assert.deepEqual(readSaved(storage), []);
+  assert.equal(toggleSaved(storage, flight), true);
+  assert.equal(toggleSaved(storage, airport), true);
+  assert.deepEqual(readSaved(storage), [airport, flight]);
+  assert.equal(toggleSaved(storage, flight), false);
+  assert.deepEqual([isSaved(storage, flight), isSaved(storage, airport)], [false, true]);
+  for (const junk of ['nonsense', '{}', '[null, {"kind":"toString","code":"X"}]']) {
+    storage.setItem('saved', junk);
+    assert.deepEqual(readSaved(storage), []);
+  }
+  assert.deepEqual([readSaved(null), toggleSaved(null, flight)], [[], false]); // storage is blocked
+  assert.equal(linkTo(flight), '#flight=IGO6174');
+  assert.deepEqual(itemFrom('#airport=vomm'), airport);
+  assert.deepEqual(['', '#flight=', '#flight=<b>', '#constructor=ABCD', '#airport=MAA'].map(itemFrom), [null, null, null, null, null]);
 });
 
 test('views grow to a grid, stay on the globe and are priced by area', () => {

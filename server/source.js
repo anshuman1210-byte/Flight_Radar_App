@@ -4,6 +4,7 @@ import { searchAircraft } from '../public/flight.js';
 import { circleFor } from '../public/geo.js';
 import { createAdsbLol } from './adsblol.js';
 import { createOpenSky } from './opensky.js';
+import { createWeather } from './weather.js';
 
 const WORLD = { south: -90, west: -180, north: 90, east: 180 };
 
@@ -52,8 +53,11 @@ export function createSource({ near, wide }) {
 
 export function sourceFromEnv(env, { openSky, sharedAddress, fetch }) {
   const { ADSBLOL_API_KEY: apiKey, OPENSKY_CLIENT_ID: clientId, OPENSKY_CLIENT_SECRET: clientSecret } = env;
-  return createSource({
-    near: createAdsbLol({ apiKey, sharedAddress, fetch }),
-    wide: openSky ? createOpenSky({ clientId, clientSecret }) : null,
-  });
+  return {
+    ...createSource({
+      near: createAdsbLol({ apiKey, sharedAddress, fetch }),
+      wide: openSky ? createOpenSky({ clientId, clientSecret }) : null,
+    }),
+    getWeather: createWeather({ fetch }),
+  };
 }

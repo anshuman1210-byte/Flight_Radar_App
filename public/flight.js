@@ -1,4 +1,6 @@
 // Pure flight maths and formatting, shared by the page and the tests.
+import { airlineCodes } from './airlines.js';
+
 const RAD = Math.PI / 180;
 const METRES_PER_DEGREE = 111_320;
 const MAX_COAST = 60; // seconds to keep moving a plane without a new position
@@ -74,4 +76,22 @@ export function searchAircraft(list, query) {
     .filter(([r]) => r < 2)
     .sort((x, y) => x[0] - y[0] || x[1].callsign.localeCompare(y[1].callsign))
     .map(([, a]) => a);
+}
+
+const within = (value, from, to) =>
+  (from == null && to == null) || (value != null && value >= (from ?? -Infinity) && value <= (to ?? Infinity));
+
+/**
+ * A test for which planes to show. `text` takes airlines, aircraft types and registrations, separated
+ * by commas. Altitudes are in feet and speeds in knots. Returns null when nothing is filtered.
+ */
+export function filterFrom({ text = '', kind = '', lowest, highest, slowest, fastest }) {
+  const words = text.toUpperCase().split(',').map((w) => w.trim()).filter(Boolean);
+  const starts = words.flatMap((w) => [w, ...(w.length > 2 ? airlineCodes(w) : [])]);
+  if (!starts.length && !kind && [lowest, highest, slowest, fastest].every((v) => v == null)) return null;
+  return (a) =>
+    (!kind || shape(a) === kind) &&
+    within(a.onGround ? 0 : a.altitude == null ? null : feet(a.altitude), lowest, highest) &&
+    within(a.speed == null ? null : knots(a.speed), slowest, fastest) &&
+    (!starts.length || starts.some((w) => [a.callsign, a.type, a.registration].some((v) => v?.toUpperCase().startsWith(w))));
 }

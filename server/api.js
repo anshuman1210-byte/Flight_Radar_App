@@ -20,6 +20,12 @@ async function route(source, { pathname, searchParams }) {
     const id = searchParams.get('id') ?? '';
     return /^[0-9a-f]{6}$/.test(id) ? { status: 200, body: await source.getTrack(id) } : bad('Invalid aircraft id');
   }
+  if (pathname === '/api/weather') {
+    const airport = searchParams.get('airport') ?? '';
+    return /^[A-Z][A-Z0-9]{3}$/.test(airport)
+      ? { status: 200, body: await source.getWeather(airport) }
+      : bad('Invalid airport code');
+  }
   if (pathname === '/api/search') {
     const query = (searchParams.get('q') ?? '').replace(/\s+/g, '').toUpperCase();
     return /^[A-Z0-9]{2,8}$/.test(query)
