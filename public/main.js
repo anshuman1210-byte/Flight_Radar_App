@@ -9,6 +9,7 @@ import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProg
 import {
   airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
 } from './airports.js';
+import { latestRain, nightRing } from './layers.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
@@ -276,6 +277,8 @@ function frame(ms) {
 map.on('load', () => {
   if (map.getLayer('water')) map.setPaintProperty('water', 'fill-color', '#bcd6e6');
   addPlaneIcons(map);
+  map.addSource('night', { type: 'geojson', data: collection([]) });
+  map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1a3d', 'fill-opacity': 0.28, 'fill-antialias': false } });
   addAirportIcon(map);
   map.addSource('airports', { type: 'geojson', data: collection([]) });
   for (const [id, large, minzoom] of [['airports-small', false, 7.5], ['airports-large', true, 5]]) {
@@ -289,6 +292,8 @@ map.on('load', () => {
     });
   }
   showAirports();
+  showNight();
+  showRain();
   loadAirports().then((list) => {
     airports = list;
     map.getSource('airports').setData(collection(list.map(({ iata, icao, large, lon, lat }) => ({
@@ -712,6 +717,53 @@ function applyFilters() {
 $('filter-form').addEventListener('input', applyFilters);
 $('filter-form').addEventListener('reset', () => setTimeout(applyFilters)); // once the fields are empty
 $('filter-form').addEventListener('submit', (e) => e.preventDefault());
+
+// ---- Map layers ----
+
+const LAYERS = [...$('layers').querySelectorAll('input')];
+try {
+  const saved = JSON.parse(localStorage.getItem('layers')) ?? {};
+  for (const box of LAYERS) if (typeof saved[box.id] === 'boolean') box.checked = saved[box.id];
+} catch {}
+$('layers').addEventListener('change', () => {
+  try {
+    localStorage.setItem('layers', JSON.stringify(Object.fromEntries(LAYERS.map((box) => [box.id, box.checked]))));
+  } catch {}
+});
+
+function showNight() {
+  const on = $('show-night').checked;
+  const night = { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [nightRing(Date.now())] } };
+  map.getSource('night')?.setData(collection(on ? [night] : []));
+}
+$('show-night').addEventListener('change', showNight);
+
+async function showRain() {
+  const on = $('show-rain').checked;
+  if (map.getLayer('rain')) map.setLayoutProperty('rain', 'visibility', on ? 'visible' : 'none');
+  if (!on) {
+    $('rain-name').textContent = 'Rain and snow';
+    return;
+  }
+  try {
+    const tiles = [await latestRain()];
+    if (map.getSource('rain')) map.getSource('rain').setTiles(tiles);
+    else {
+      const attribution = 'Rain: <a href="https://www.rainviewer.com/">RainViewer</a>';
+      map.addSource('rain', { type: 'raster', tiles, tileSize: 512, maxzoom: 7, attribution });
+      map.addLayer({ id: 'rain', type: 'raster', source: 'rain', paint: { 'raster-opacity': 0.65 } }, 'night');
+    }
+    $('rain-name').textContent = 'Rain and snow';
+  } catch {
+    $('rain-name').textContent = 'Rain and snow (not available now)';
+  }
+}
+$('show-rain').addEventListener('change', showRain);
+setInterval(() => {
+  if (document.hidden || !map.getSource('night')) return;
+  showNight();
+  if ($('show-rain').checked) showRain();
+}, 5 * 60_000);
 
 // ---- Status and key ----
 

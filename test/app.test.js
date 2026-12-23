@@ -8,6 +8,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
+import { nightRing, sunAt } from '../public/layers.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { altitudeText, band, categoryText, climbText, filterFrom, project, searchAircraft, speedText } from '../public/flight.js';
@@ -133,6 +134,21 @@ test('a stalled weather request is tried again, and does not hold up other airpo
   assert.equal(calls, 2);
   await assert.rejects(getWeather('YSSY'), { status: 502, retryAfter: 15 });
   assert.equal((await getWeather('EGLL')).weather.temperature, 20);
+});
+
+test('the sun is overhead where it should be, and night is on the other side', () => {
+  const close = (a, b, by) => assert.ok(Math.abs(a - b) < by, `${a} is not close to ${b}`);
+  const solstice = sunAt(Date.UTC(2026, 11, 21, 12)); // almanac: 23.44 south, near Greenwich at noon
+  close(solstice.lat, -23.44, 0.05);
+  close(solstice.lon, -0.5, 0.3);
+  close(sunAt(Date.UTC(2026, 2, 20, 14, 46)).lat, 0, 0.05); // the March equinox
+  close(Math.abs(sunAt(Date.UTC(2026, 5, 21, 0)).lon), 180, 1.5); // midnight at Greenwich
+
+  const ring = nightRing(Date.UTC(2026, 11, 21, 12));
+  assert.deepEqual(ring[0], ring.at(-1));
+  assert.equal(ring.at(-2)[1], 90); // the North Pole is dark in December
+  close(ring.find(([lon]) => lon === 0)[1], 66.5, 0.5); // the Arctic Circle, at noon
+  assert.ok(ring.every(([lon, lat]) => Math.abs(lon) <= 180 && Math.abs(lat) <= 90));
 });
 
 test('views grow to a grid, stay on the globe and are priced by area', () => {

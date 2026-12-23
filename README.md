@@ -7,6 +7,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Usual route with progress, the path flown so far, and a photo
 - Search by callsign or airport, and a follow mode
 - Airports with their weather, and the planes landing, leaving and on the ground
+- Rain radar, and shading where it is night
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 
 ## Run it on your computer
@@ -61,6 +62,7 @@ callsign, and flight paths start from the moment you select a plane.
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
 | Airports | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json`. Refresh it with `node scripts/update-airports.js` | Public domain |
 | Airport weather | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
+| Rain radar | [RainViewer](https://www.rainviewer.com/api.html) | 100 pictures a minute per visitor | Personal and small community use, credit required |
 | Map | [OpenFreeMap](https://openfreemap.org) | Unlimited | Credit required |
 
 An open map asks for new data every 20 seconds, more slowly as the allowance runs low, and stops while

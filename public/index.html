@@ -46,8 +46,13 @@
 
     <section class="legend" aria-label="Map key">
       <ul id="bands"></ul>
-      <label><input id="ground" type="checkbox" checked /> Show aircraft on the ground</label>
-      <label><input id="show-airports" type="checkbox" checked /> Show airports</label>
+      <fieldset id="layers">
+        <legend>Show on the map</legend>
+        <label><input id="ground" type="checkbox" checked /> Aircraft on the ground</label>
+        <label><input id="show-airports" type="checkbox" checked /> Airports</label>
+        <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
+        <label><input id="show-night" type="checkbox" /> Night</label>
+      </fieldset>
     </section>
 
     <section id="strip" class="strip" aria-label="Selected flight" hidden>
