@@ -2,10 +2,20 @@
 # Checks an adsb.lol key, then saves it to the live site. The key is never shown or written to disk.
 cd "$(dirname "$0")/.." || exit 1
 
-printf 'Paste your adsb.lol key and press Enter (nothing will appear as you paste): '
-read -rs key
-echo
+if [ "$1" = '--copied' ]; then
+  key=$(pbpaste)
+else
+  printf 'Paste your adsb.lol key and press Enter (nothing will appear as you paste): '
+  read -rs key
+  echo
+fi
 key=$(printf '%s' "$key" | tr -d "[:space:]\"'\\\\")
+# The clipboard could hold anything, such as a password, so never send it anywhere unless it looks like a key.
+if [ "$1" = '--copied' ] && ! [[ $key =~ ^sk-lol-[A-Za-z0-9_-]{20,}$ ]]; then
+  echo 'What you last copied is not a full adsb.lol key, which starts with sk-lol-. Nothing was changed.'
+  echo 'Copy the whole key, then run this command again.'
+  exit 1
+fi
 if [ -z "$key" ]; then
   echo 'No key was entered. Nothing was changed.'
   exit 1
