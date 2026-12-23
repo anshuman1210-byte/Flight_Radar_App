@@ -9,6 +9,14 @@ export function distanceNm(a, b) {
   return 2 * EARTH_NM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** Direction from one point towards another, in degrees clockwise from north. */
+export function bearing(from, to) {
+  const turn = (to.lon - from.lon) * RAD;
+  const y = Math.sin(turn) * Math.cos(to.lat * RAD);
+  const x = Math.cos(from.lat * RAD) * Math.sin(to.lat * RAD) - Math.sin(from.lat * RAD) * Math.cos(to.lat * RAD) * Math.cos(turn);
+  return (Math.atan2(y, x) / RAD + 360) % 360;
+}
+
 export const centreOf = (v) => ({ lat: (v.south + v.north) / 2, lon: (v.west + v.east) / 2 });
 
 /** Distance from a point to the farthest part of a view's edge. */

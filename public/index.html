@@ -15,8 +15,8 @@
     <section class="finder" aria-label="Find a flight">
       <h1>Flight radar</h1>
       <form id="search" role="search">
-        <label class="visually-hidden" for="query">Callsign</label>
-        <input id="query" type="search" placeholder="Find a callsign, like SWR123" autocomplete="off" spellcheck="false" />
+        <label class="visually-hidden" for="query">Flight or airport</label>
+        <input id="query" type="search" placeholder="Find a flight or airport" autocomplete="off" spellcheck="false" />
       </form>
       <div id="results" hidden></div>
       <details id="filters">
@@ -47,6 +47,7 @@
     <section class="legend" aria-label="Map key">
       <ul id="bands"></ul>
       <label><input id="ground" type="checkbox" checked /> Show aircraft on the ground</label>
+      <label><input id="show-airports" type="checkbox" checked /> Show airports</label>
     </section>
 
     <section id="strip" class="strip" aria-label="Selected flight" hidden>
@@ -80,6 +81,29 @@
         <button id="follow" type="button" aria-pressed="false">Follow</button>
         <button id="close" type="button">Close</button>
       </div>
+    </section>
+
+    <section id="airport" class="strip airport" aria-label="Selected airport" hidden>
+      <div class="ident">
+        <h2 id="a-name"></h2>
+        <p id="a-place"></p>
+        <p id="a-report"></p>
+      </div>
+      <dl>
+        <div><dt>Weather</dt><dd id="a-conditions"></dd></div>
+        <div><dt>Temperature</dt><dd id="a-temperature"></dd></div>
+        <div><dt>Wind</dt><dd id="a-wind"></dd></div>
+        <div><dt>Visibility</dt><dd id="a-visibility"></dd></div>
+      </dl>
+      <div class="actions">
+        <button id="a-close" type="button">Close</button>
+      </div>
+      <div class="boards">
+        <div><h3 id="a-arriving-title"></h3><ul id="a-arriving"></ul></div>
+        <div><h3 id="a-departed-title"></h3><ul id="a-departed"></ul></div>
+        <div><h3 id="a-ground-title"></h3><ul id="a-ground"></ul></div>
+      </div>
+      <p class="note">Worked out from live positions, not airline timetables.</p>
     </section>
   </body>
 </html>

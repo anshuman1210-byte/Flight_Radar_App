@@ -9,6 +9,21 @@ const SHAPES = {
   rotor: 'M0-7C3-7 3.6-3 3-.6L10 6.4 8.4 8 2 2 1 10H3.4V12.4H-3.4V10H-1L-2 2-8.4 8-10 6.4-3-.6-10-7.6-8.4-9.2-2.6-4.4C-2-6-1.2-7 0-7L2.6-4.4 8.4-9.2 10-7.6 3-.6Z',
 };
 
+/** A small ring for airports. */
+export function addAirportIcon(map) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 28;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.scale(2, 2);
+  ctx.arc(7, 7, 4.5, 0, 2 * Math.PI);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#52607f';
+  ctx.stroke();
+  map.addImage('airport-ring', ctx.getImageData(0, 0, 28, 28), { pixelRatio: 2 });
+}
+
 /** Draw every shape in every colour once, with a white edge so planes stand out from the map. */
 export function addPlaneIcons(map) {
   const ratio = 2;

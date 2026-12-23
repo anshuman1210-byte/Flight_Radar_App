@@ -15,7 +15,7 @@
 html, body { height: 100%; margin: 0; }
 body { font: 14px/1.4 B612, 'Trebuchet MS', sans-serif; color: var(--ink); background: #cbdde8; overflow: hidden; }
 #map { position: absolute; inset: 0; }
-h1, h2, p, dl, dd, ul { margin: 0; padding: 0; }
+h1, h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--magenta); outline-offset: 2px; }
@@ -85,12 +85,28 @@ button { cursor: pointer; }
 .actions button:hover { background: #eef3f7; }
 .actions button[aria-pressed='true'] { background: var(--magenta); color: #fff; }
 
+.airport { grid-template-columns: 300px auto auto; border-left-color: var(--ink); }
+.airport .ident { min-height: 0; }
+.airport .ident h2 { font-size: 21px; }
+.airport dl { grid-template-columns: 168px 168px; }
+.airport dl div:nth-child(n + 3) { border-top: 1px solid var(--line); }
+.airport dd { white-space: normal; line-height: 1.25; }
+.boards { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
+.boards > div { min-width: 0; padding: 8px 4px 6px; }
+.boards > div + div { border-left: 1px solid var(--line); }
+.boards h3 { padding: 0 8px 2px; font-size: 13px; }
+.boards ul { min-height: 104px; list-style: none; }
+.boards button { display: flex; justify-content: space-between; gap: 8px; width: 100%; min-height: 26px; padding: 3px 8px; font-size: 13px; background: none; border: 0; text-align: left; }
+.boards button:hover { background: #eef3f7; }
+.boards span { color: var(--ink-soft); white-space: nowrap; }
+.airport .note { grid-column: 1 / -1; padding: 0 12px 7px; font-size: 12px; color: var(--ink-soft); }
+
 @media (max-width: 1160px) {
   .legend { top: calc(var(--edge) + 134px); right: 10px; bottom: auto; }
 }
 @media (max-width: 960px) {
   :root { --edge: 10px; }
-  body:has(#strip:not([hidden])) .legend { display: none; }
+  body:has(.strip:not([hidden])) .legend { display: none; }
   .strip { right: var(--edge); grid-template-columns: 132px 1fr auto; }
   .strip img { height: 88px; }
   .strip figcaption { white-space: normal; line-height: 1.25; }
@@ -99,6 +115,10 @@ button { cursor: pointer; }
   .strip dl { grid-column: 1 / -1; grid-row: 3; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
   .strip dl div { padding: 6px 8px; }
   .strip dl div:nth-child(3n + 1) { border-left: 0; }
+  .airport { grid-template-columns: 1fr auto; }
+  .airport dl { grid-row: 2; grid-template-columns: repeat(4, 1fr); }
+  .airport dl div:nth-child(n) { border-top: 0; }
+  .airport dl div:nth-child(4) { border-left: 1px solid var(--line); }
 }
 @media (max-width: 560px) {
   .finder { right: 58px; width: auto; }
@@ -109,4 +129,12 @@ button { cursor: pointer; }
   .strip img { height: 76px; }
   .strip dd { font-size: 13px; white-space: normal; }
   .actions button { width: 78px; min-height: 44px; font-size: 13px; }
+  .airport { grid-template-columns: 1fr auto; }
+  .airport .ident h2 { font-size: 17px; }
+  .airport dl { grid-template-columns: 1fr 1fr; }
+  .airport dl div:nth-child(3) { border-left: 0; }
+  .airport dl div:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .boards button { flex-direction: column; gap: 0; min-height: 40px; }
+  .boards ul { min-height: 80px; }
+  .boards li:nth-child(n + 3) { display: none; }
 }

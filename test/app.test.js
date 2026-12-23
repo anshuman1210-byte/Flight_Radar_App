@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createApp } from '../server/app.js';
-import { parseBbox } from '../server/api.js';
+import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
+import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
-import { circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
+import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
+import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { altitudeText, band, categoryText, climbText, filterFrom, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
@@ -55,6 +58,81 @@ test('filters combine airline, type, kind, altitude and speed', () => {
   assert.deepEqual(shown({ lowest: 20_000 }), ['IGO6E1']); // unknown altitudes do not match
   assert.deepEqual(shown({ highest: 12_000 }), ['AIC101', 'UAE5']); // the ground counts as zero
   assert.deepEqual(shown({ text: 'vt-', slowest: 200, fastest: 400 }), ['AIC101']);
+});
+
+test('airports are found by code, city or name, whatever the accents', async () => {
+  const list = JSON.parse(await readFile(new URL('../public/airports.json', import.meta.url))).map(toAirport);
+  const codes = (query) => searchAirports(list, query).map((a) => a.iata);
+  assert.ok(list.length > 3000);
+  assert.equal(codes('maa')[0], 'MAA');
+  assert.equal(codes('EGLL')[0], 'LHR');
+  assert.equal(codes('zürich')[0], 'ZRH');
+  assert.ok(codes('sao paulo').includes('GRU'));
+  assert.ok(codes('kennedy').includes('JFK'));
+  assert.deepEqual(codes('z'), []);
+});
+
+test('traffic near an airport is sorted into landing, leaving and parked', () => {
+  const airport = { lat: 0, lon: 0, elevation: 0 };
+  const plane = (id, lat, feet, climb, track, onGround = false) => ({ id, lat, lon: 0, altitude: feet / 3.28084, climb, track, onGround });
+  const traffic = airportTraffic(airport, [
+    plane('final', 0.1, 1900, -4, 180), // 6 nm north, coming down towards it
+    plane('level', 0.2, 3000, 0, 170),
+    plane('leaving', -0.2, 7000, 10, 180),
+    plane('overhead', 0.05, 36_000, 0, 180),
+    plane('elsewhere', 0.3, 6000, -5, 0), // coming down, but going away
+    plane('parked', 0.01, 0, 0, 0, true),
+    plane('other airport', 0.4, 0, 0, 0, true),
+  ]);
+  const ids = Object.fromEntries(Object.entries(traffic).map(([k, list]) => [k, list.map((t) => t.plane.id)]));
+  assert.deepEqual(ids, { arriving: ['final', 'level'], departed: ['leaving'], ground: ['parked'] });
+  assert.ok(Math.abs(bearing({ lat: 0, lon: 0 }, { lat: 0, lon: 1 }) - 90) < 1e-9);
+});
+
+test('weather reports are put into words', () => {
+  assert.equal(conditionsText({ conditions: '-SHRA BR', cloud: 'BKN' }), 'Light rain showers, mist');
+  assert.equal(conditionsText({ conditions: '+TSRA' }), 'Heavy thunderstorm and rain');
+  assert.equal(conditionsText({ conditions: 'FZFG' }), 'Freezing fog');
+  assert.equal(conditionsText({ conditions: null, cloud: 'SCT' }), 'Scattered clouds');
+  assert.equal(windText({ windFrom: 240, windSpeed: 18, windGust: 30 }), '18 kt from SW, gusts 30');
+  assert.equal(windText({ windFrom: null, windSpeed: 3 }), '3 kt');
+  assert.equal(windText({ windSpeed: 0 }), 'Calm');
+  assert.deepEqual(['6+', '3.11', '0.25', null].map((visibility) => visibilityText({ visibility })), ['10 km or more', '5 km', '0.4 km', 'Not reported']);
+});
+
+test('airport weather is shared for ten minutes, and airports without reports are fine', async () => {
+  let calls = 0;
+  let clock = 0;
+  const answers = [reply([{ obsTime: 5, temp: 26, wdir: 'VRB', wspd: 4, visib: 3.11, wxString: 'BR', cover: 'SCT' }]), new Response(null, { status: 204 }), reply({}, { status: 503 }), reply({}, { status: 503 }), reply({}, { status: 429 })];
+  const getWeather = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => answers[calls++] });
+  const [a, b] = await Promise.all([getWeather('VOMM'), getWeather('VOMM')]);
+  assert.equal(calls, 1);
+  assert.deepEqual(a, b);
+  assert.deepEqual(a.weather, { time: 5, temperature: 26, windFrom: null, windSpeed: 4, windGust: null, visibility: '3.11', conditions: 'BR', cloud: 'SCT' });
+  assert.deepEqual(await getWeather('ZZZZ'), { weather: null });
+  clock = 11 * 60_000;
+  await assert.rejects(getWeather('VOMM'), { status: 502, retryAfter: 15 }); // tried twice
+  assert.equal(calls, 4);
+  await assert.rejects(getWeather('EGLL'), { status: 502, retryAfter: 60 });
+  await assert.rejects(getWeather('LSZH'), { status: 502, retryAfter: 60 }); // over the limit, so left alone
+  assert.equal(calls, 5);
+  assert.equal((await handleApi({ getWeather }, new URL('http://x/api/weather?airport=../a'))).status, 400);
+});
+
+test('a stalled weather request is tried again, and does not hold up other airports', async () => {
+  const stalled = new Set(['VOMM']);
+  let calls = 0;
+  const fetch = (url) => {
+    calls++;
+    const airport = new URL(url).searchParams.get('ids');
+    if (airport === 'YSSY' || stalled.delete(airport)) return new Promise(() => {}); // never answers
+    return Promise.resolve(reply([{ temp: 20 }]));
+  };
+  const getWeather = createWeather({ fetch, patience: [20, 20] });
+  assert.equal((await getWeather('VOMM')).weather.temperature, 20);
+  assert.equal(calls, 2);
+  await assert.rejects(getWeather('YSSY'), { status: 502, retryAfter: 15 });
+  assert.equal((await getWeather('EGLL')).weather.temperature, 20);
 });
 
 test('views grow to a grid, stay on the globe and are priced by area', () => {
