@@ -19,6 +19,28 @@
         <input id="query" type="search" placeholder="Find a callsign, like SWR123" autocomplete="off" spellcheck="false" />
       </form>
       <div id="results" hidden></div>
+      <details id="filters">
+        <summary>Filters</summary>
+        <form id="filter-form">
+          <label class="wide">Airline, aircraft type or registration
+            <input name="text" list="airlines" placeholder="Like IndiGo, A320 or VT-" autocomplete="off" spellcheck="false" />
+          </label>
+          <datalist id="airlines"></datalist>
+          <label class="wide">Kind of aircraft
+            <select name="kind">
+              <option value="">All</option>
+              <option value="jet">Airliners and jets</option>
+              <option value="light">Light aircraft</option>
+              <option value="rotor">Helicopters</option>
+            </select>
+          </label>
+          <label>Lowest, ft <input name="lowest" type="number" min="0" step="1000" inputmode="numeric" /></label>
+          <label>Highest, ft <input name="highest" type="number" min="0" step="1000" inputmode="numeric" /></label>
+          <label>Slowest, kt <input name="slowest" type="number" min="0" step="10" inputmode="numeric" /></label>
+          <label>Fastest, kt <input name="fastest" type="number" min="0" step="10" inputmode="numeric" /></label>
+          <button class="wide" type="reset">Clear filters</button>
+        </form>
+      </details>
       <p id="status">Loading aircraft</p>
     </section>
 

@@ -6,6 +6,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Altitude, speed, heading, squawk, registration and aircraft model
 - Usual route with progress, the path flown so far, and a photo
 - Search by callsign, and a follow mode
+- Filters for airline, aircraft type, registration, kind, altitude and speed
 
 ## Run it on your computer
 

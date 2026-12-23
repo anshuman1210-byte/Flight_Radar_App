@@ -7,7 +7,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { SourceError } from '../server/shared.js';
 import { circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
-import { altitudeText, band, categoryText, climbText, project, searchAircraft, speedText } from '../public/flight.js';
+import { altitudeText, band, categoryText, climbText, filterFrom, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -36,6 +36,25 @@ test('search puts callsigns that start with the query first', () => {
   const list = ['ASWR1', 'SWR22', 'DLH1'].map((callsign, i) => ({ callsign, id: `00000${i}` }));
   assert.deepEqual(searchAircraft(list, 'swr').map((a) => a.callsign), ['SWR22', 'ASWR1']);
   assert.deepEqual(searchAircraft(list, ' '), []);
+});
+
+test('filters combine airline, type, kind, altitude and speed', () => {
+  const list = [
+    { callsign: 'IGO6E1', type: 'A20N', registration: 'VT-IZA', category: 4, altitude: 10_000, speed: 230 },
+    { callsign: 'AIC101', type: 'B788', registration: 'VT-ANB', category: 6, altitude: 3_000, speed: 150 },
+    { callsign: 'VTHEL', type: 'EC35', registration: 'VT-HEL', category: 8, altitude: null, speed: null },
+    { callsign: 'UAE5', type: 'A388', registration: 'A6-EDA', category: 6, onGround: true, altitude: null, speed: 0 },
+  ];
+  const shown = (filters) => list.filter(filterFrom(filters)).map((a) => a.callsign);
+  assert.equal(filterFrom({}), null);
+  assert.equal(filterFrom({ text: ' , ' }), null);
+  assert.deepEqual(shown({ text: 'indigo' }), ['IGO6E1']); // by name
+  assert.deepEqual(shown({ text: 'aic, a38' }), ['AIC101', 'UAE5']); // by code or type
+  assert.deepEqual(shown({ text: 'vt-' }), ['IGO6E1', 'AIC101', 'VTHEL']);
+  assert.deepEqual(shown({ kind: 'rotor' }), ['VTHEL']);
+  assert.deepEqual(shown({ lowest: 20_000 }), ['IGO6E1']); // unknown altitudes do not match
+  assert.deepEqual(shown({ highest: 12_000 }), ['AIC101', 'UAE5']); // the ground counts as zero
+  assert.deepEqual(shown({ text: 'vt-', slowest: 200, fastest: 400 }), ['AIC101']);
 });
 
 test('views grow to a grid, stay on the globe and are priced by area', () => {

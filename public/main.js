@@ -1,7 +1,8 @@
 import { Map as MapView, NavigationControl, GeolocateControl, ScaleControl, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
 import { addPlaneIcons, SELECTED } from './icons.js';
+import { AIRLINES } from './airlines.js';
 import {
-  BANDS, altitudeText, band, categoryText, climbText, emergencyText, headingText, project,
+  BANDS, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, project,
   knots, searchAircraft, shape, speedText,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
@@ -22,6 +23,7 @@ let selectedId = null;
 let following = false;
 let trail = []; // where the selected plane has been
 let route = null; // where the selected plane is going, if known
+let passes = null; // the filter, when one is set
 let problem = null;
 let pollTimer = null;
 let nextLoadAt = 0;
@@ -198,7 +200,8 @@ document.addEventListener('visibilitychange', () => {
 
 const nameOf = (plane) => plane.callsign || plane.registration || plane.id.toUpperCase();
 const collection = (features) => ({ type: 'FeatureCollection', features });
-const visible = (plane) => plane.id === selectedId || !plane.onGround || $('ground').checked;
+const visible = (plane) =>
+  plane.id === selectedId || ((!plane.onGround || $('ground').checked) && (!passes || passes(plane)));
 
 /** A line, split where it crosses the date line so it does not streak across the map. */
 function lines(points) {
@@ -555,6 +558,23 @@ $('search').addEventListener('submit', (e) => {
   else searchWorld();
 });
 
+// ---- Filters ----
+
+for (const [code, name] of Object.entries(AIRLINES)) $('airlines').append(new Option(code, name));
+
+function applyFilters() {
+  const values = Object.fromEntries(new FormData($('filter-form')));
+  for (const key of ['lowest', 'highest', 'slowest', 'fastest']) values[key] = values[key] === '' ? null : Number(values[key]);
+  passes = filterFrom(values);
+  $('filters').classList.toggle('on', Boolean(passes));
+  $('filters').firstElementChild.textContent = passes ? 'Filters are on' : 'Filters';
+  draw();
+  showStatus();
+}
+$('filter-form').addEventListener('input', applyFilters);
+$('filter-form').addEventListener('reset', () => setTimeout(applyFilters)); // once the fields are empty
+$('filter-form').addEventListener('submit', (e) => e.preventDefault());
+
 // ---- Status and key ----
 
 function showStatus() {
@@ -563,10 +583,14 @@ function showStatus() {
   if (!text && updatedAt) {
     const area = view();
     let count = 0;
+    let all = 0;
     for (const p of planes.values()) {
-      if (visible(p) && p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east) count++;
+      if (p.lat < area.south || p.lat > area.north || p.lon < area.west || p.lon > area.east) continue;
+      all++;
+      if (visible(p)) count++;
     }
-    text = `${count.toLocaleString('en-US')} aircraft in view, updated ${Math.round((Date.now() - updatedAt) / 1000)} sec ago`;
+    const total = passes ? ` of ${all.toLocaleString('en-US')}` : '';
+    text = `${count.toLocaleString('en-US')}${total} aircraft in view, updated ${Math.round((Date.now() - updatedAt) / 1000)} sec ago`;
     if (loadedArea?.partial) text += '. Zoom in to see planes across the whole map.';
   }
   if (text && $('status').textContent !== text) $('status').textContent = text;
