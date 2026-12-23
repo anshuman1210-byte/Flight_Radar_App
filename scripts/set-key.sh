@@ -3,19 +3,24 @@
 cd "$(dirname "$0")/.." || exit 1
 
 if [ "$1" = '--copied' ]; then
-  key=$(pbpaste)
+  # The clipboard could hold anything, such as a password, so take only what looks like a key. This also
+  # lets you copy a whole line of the example that adsb.lol shows with your key in it.
+  key=$(pbpaste | grep -oE 'sk-lol-[A-Za-z0-9_-]{20,}' | sort -u)
+  if [ -z "$key" ]; then
+    echo 'What you last copied has no full adsb.lol key in it, which starts with sk-lol-. Nothing was changed.'
+    echo 'Copy the key, then run this command again.'
+    exit 1
+  fi
+  if [[ $key == *$'\n'* ]]; then
+    echo 'What you last copied has more than one key in it. Nothing was changed. Copy only the one to use.'
+    exit 1
+  fi
 else
   printf 'Paste your adsb.lol key and press Enter (nothing will appear as you paste): '
   read -rs key
   echo
 fi
 key=$(printf '%s' "$key" | tr -d "[:space:]\"'\\\\")
-# The clipboard could hold anything, such as a password, so never send it anywhere unless it looks like a key.
-if [ "$1" = '--copied' ] && ! [[ $key =~ ^sk-lol-[A-Za-z0-9_-]{20,}$ ]]; then
-  echo 'What you last copied is not a full adsb.lol key, which starts with sk-lol-. Nothing was changed.'
-  echo 'Copy the whole key, then run this command again.'
-  exit 1
-fi
 if [ -z "$key" ]; then
   echo 'No key was entered. Nothing was changed.'
   exit 1
