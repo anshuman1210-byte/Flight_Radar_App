@@ -2,27 +2,37 @@
 # Checks an adsb.lol key, then saves it to the live site. The key is never shown or written to disk.
 cd "$(dirname "$0")/.." || exit 1
 
+find_key() { printf '%s' "$text" | grep -oE 'sk-lol-[A-Za-z0-9_-]{20,}' | sort -u; }
+
 if [ "$1" = '--copied' ]; then
-  # The clipboard could hold anything, such as a password, so take only what looks like a key. This also
-  # lets you copy a whole line of the example that adsb.lol shows with your key in it.
-  key=$(pbpaste | grep -oE 'sk-lol-[A-Za-z0-9_-]{20,}' | sort -u)
-  if [ -z "$key" ]; then
-    echo 'What you last copied has no full adsb.lol key in it, which starts with sk-lol-. Nothing was changed.'
-    echo 'Copy the key, then run this command again.'
-    exit 1
-  fi
-  if [[ $key == *$'\n'* ]]; then
-    echo 'What you last copied has more than one key in it. Nothing was changed. Copy only the one to use.'
-    exit 1
-  fi
+  text=$(pbpaste)
 else
+  # Hide typing for the whole paste, not only line by line, so that no part of a key appears.
+  if [ -t 0 ]; then
+    screen=$(stty -g)
+    trap 'stty "$screen"' EXIT
+    stty -echo
+  fi
   printf 'Paste your adsb.lol key and press Enter (nothing will appear as you paste): '
-  read -rs key
+  IFS= read -rs text
+  # A pasted example has several lines. Take them all, so that none are left over for the shell to run.
+  while [ -n "$text" ] && IFS= read -rs -t "$([ -n "$(find_key)" ] && echo 1 || echo 4)" line; do
+    text+=$'\n'$line
+  done
   echo
+  if [ -t 0 ]; then stty "$screen"; fi
 fi
-key=$(printf '%s' "$key" | tr -d "[:space:]\"'\\\\")
+
+# The text could be anything, such as a password, so take only what looks like a key. This also lets you
+# copy a whole line of the example that adsb.lol shows with your key in it.
+key=$(find_key)
 if [ -z "$key" ]; then
-  echo 'No key was entered. Nothing was changed.'
+  echo 'There is no full adsb.lol key in that text. A key starts with sk-lol-. Nothing was changed.'
+  echo 'Copy the key, then run this command again.'
+  exit 1
+fi
+if [[ $key == *$'\n'* ]]; then
+  echo 'There is more than one key in that text. Nothing was changed. Copy only the one to use.'
   exit 1
 fi
 echo "Received ${#key} characters. Checking the key with adsb.lol."

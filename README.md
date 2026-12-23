@@ -43,7 +43,7 @@ npm run set-key
 
 On a Mac, you can copy the key and run `npm run set-key -- --copied` instead of pasting it. adsb.lol shows
 the whole key only in the examples under "how to use it" on https://www.adsb.lol/portal. Copying a whole
-example is fine, because the command finds the key in it.
+example is fine either way, because the command finds the key in it.
 
 The online version cannot use OpenSky, which does not answer requests from Cloudflare. So online, views
 wider than 250 nautical miles only show planes near the middle, worldwide search needs the full
