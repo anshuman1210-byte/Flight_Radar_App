@@ -20,7 +20,12 @@ else
     text+=$'\n'$line
   done
   echo
-  if [ -t 0 ]; then stty "$screen"; fi
+  if [ -t 0 ]; then
+    # The last line of a pasted example may have no Enter after it. Throw it away, or the shell would run it.
+    stty -icanon min 0 time 5
+    cat > /dev/null
+    stty "$screen"
+  fi
 fi
 
 # The text could be anything, such as a password, so take only what looks like a key. This also lets you
