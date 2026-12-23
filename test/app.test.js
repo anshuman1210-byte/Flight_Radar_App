@@ -177,6 +177,14 @@ test('OpenSky takes over when adsb.lol runs out, and adsb.lol is left alone unti
   await assert.rejects(createSource({ near }).getAircraft(swiss), { status: 429, retryAfter: 900 });
 });
 
+test('on shared addresses a long wait is shortened, but a key of our own is respected', async () => {
+  const limited = async () => reply({}, { status: 429, headers: { 'Retry-After': '40000' } });
+  const wait = (options) => createAdsbLol({ now: () => 0, fetch: limited, ...options }).getAircraft(swiss);
+  await assert.rejects(wait({}), { retryAfter: 40000 });
+  await assert.rejects(wait({ sharedAddress: true }), { retryAfter: 300 });
+  await assert.rejects(wait({ sharedAddress: true, apiKey: 'mine' }), { retryAfter: 40000 });
+});
+
 test('a refused key is dropped and the keyless allowance is used instead', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const sent = [];

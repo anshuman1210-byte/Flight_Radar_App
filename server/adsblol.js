@@ -49,7 +49,11 @@ export function toAircraft(a, now) {
   };
 }
 
-export function createAdsbLol({ apiKey, fetch = globalThis.fetch, now = Date.now } = {}) {
+/**
+ * Set `sharedAddress` when requests leave from addresses used by other people too. One address being
+ * over its limit then says little about the next, so check back sooner than the daily reset.
+ */
+export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThis.fetch, now = Date.now } = {}) {
   const cached = createCache(now);
   const gate = createGate(now);
   let remaining = null;
@@ -78,7 +82,8 @@ export function createAdsbLol({ apiKey, fetch = globalThis.fetch, now = Date.now
     if (res.status === 429) {
       remaining = 0;
       const seconds = Number(res.headers.get('retry-after')) || 60;
-      throw gate.close(429, "Today's free flight data allowance is used up.", seconds);
+      const wait = sharedAddress && !key ? Math.min(seconds, 300) : seconds;
+      throw gate.close(429, 'The free flight data allowance is used up for now.', wait);
     }
     if (res.status >= 500) throw gate.close(502, `adsb.lol returned an error (${res.status}).`, 60);
     if (!res.ok) throw new SourceError(502, `adsb.lol returned an error (${res.status}).`);

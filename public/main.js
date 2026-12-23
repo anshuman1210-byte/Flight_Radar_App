@@ -142,7 +142,7 @@ async function load() {
   } catch (error) {
     if (error.name === 'AbortError' || current !== request) return;
     const wait = error.retryAfter ?? 30;
-    problem = `${error.message} ${error.status === 429 ? 'It resets in' : 'Trying again in'} ${waitText(wait)}.`;
+    problem = `${error.message} Trying again in ${waitText(wait)}.`;
     schedule(wait);
   }
   if (current === request) request = null;

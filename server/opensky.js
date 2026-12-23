@@ -102,7 +102,7 @@ export function createOpenSky({ clientId, clientSecret, fetch = globalThis.fetch
     if (res.status === 429) {
       const seconds = Number(res.headers.get('x-rate-limit-retry-after-seconds')) || 60;
       if (bucket === 'states') remaining = 0;
-      throw gates[bucket].close(429, "Today's free flight data allowance is used up.", seconds);
+      throw gates[bucket].close(429, 'The free flight data allowance is used up for now.', seconds);
     }
     return res;
   }
