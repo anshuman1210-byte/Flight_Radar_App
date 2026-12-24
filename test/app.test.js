@@ -13,7 +13,7 @@ import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
-import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText } from '../public/flight.js';
@@ -274,6 +274,24 @@ test('heights, speeds and distances follow the chosen units', () => {
   } finally {
     useUnits('aviation');
   }
+});
+
+test('the wind picks the runways that point into it', async () => {
+  const delhi = [['11R', '29L', 14_534, 103], ['10', '28', 12_510, 104], ['09', '27', 9239, 91]];
+  assert.equal(runwaysText(delhi.slice(1)), 'Runways 10/28 (12,510 ft), 09/27 (9,240 ft)');
+  assert.match(runwaysText([...delhi, ...delhi]), /^Runways .* and 2 more$/);
+  assert.equal(runwaysText([['01', '19', 0, 10]]), 'Runway 01/19');
+  assert.deepEqual(intoWind(delhi, { windFrom: 280, windSpeed: 12 }), ['29L', '28', '27']);
+  assert.equal(runwayWindText(delhi, { windFrom: 100, windSpeed: 12 }), 'Wind favours 11R, 10, 09');
+  assert.equal(runwayWindText(delhi, { windFrom: 100, windSpeed: 3 }), 'Too little steady wind to favour one');
+  assert.equal(runwayWindText(delhi, { windFrom: null, windSpeed: 9 }), 'Too little steady wind to favour one');
+  assert.equal(runwayWindText(delhi, null), '');
+  const francisco = [['10L', '28R', 11_870, 118], ['1R', '19L', 8660, 28]]; // crossing runways
+  assert.deepEqual(intoWind(francisco, { windFrom: 290, windSpeed: 15 }), ['28R']);
+
+  const all = JSON.parse(await readFile(new URL('../public/runways.json', import.meta.url)));
+  assert.ok(Object.keys(all).length > 3000);
+  assert.ok(Object.values(all).flat().every(([one, other, length, heading]) => one && other && length >= 0 && heading >= 0 && heading < 360));
 });
 
 test('the wind at a plane is worked out between two heights', () => {

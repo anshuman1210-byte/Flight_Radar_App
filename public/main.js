@@ -7,7 +7,8 @@ import {
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
 import {
-  airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
+  airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayWindText, runwaysText, searchAirports, temperatureText,
+  visibilityText, windText,
 } from './airports.js';
 import { openCockpit } from './cockpit.js';
 import { createHistory } from './history.js';
@@ -711,11 +712,13 @@ $('show-airports').addEventListener('change', showAirports);
 const WEATHER = { conditions: conditionsText, temperature: temperatureText, wind: windText, visibility: visibilityText };
 
 let weather = null; // the open airport's report
+let runways = []; // and its runways
 
 async function openAirport(chosen) {
   select(null);
   airport = chosen;
   weather = null;
+  runways = [];
   $('a-name').textContent = chosen.name;
   $('a-place').textContent = [`${chosen.iata} / ${chosen.icao}`, chosen.city].filter(Boolean).join(', ');
   $('a-report').textContent = 'Getting the weather report';
@@ -725,6 +728,10 @@ async function openAirport(chosen) {
   foldCredits();
   showTraffic();
   loadWeather(chosen);
+  const found = await loadRunways(chosen.icao);
+  if (airport !== chosen) return;
+  runways = found;
+  showWeather();
 }
 
 async function loadWeather(chosen) {
@@ -745,6 +752,9 @@ async function loadWeather(chosen) {
 
 function showWeather() {
   for (const [part, words] of Object.entries(WEATHER)) $(`a-${part}`).textContent = weather ? words(weather) : '';
+  $('a-runways').hidden = !runways.length;
+  $('a-runway-list').textContent = runwaysText(runways);
+  $('a-runway-wind').textContent = runwayWindText(runways, weather);
 }
 
 function closeAirport() {

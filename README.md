@@ -7,7 +7,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Usual route with progress, the path flown so far, and a photo
 - Wind and temperature around a flight, and how much the wind helps or slows it
 - Search by callsign or airport, and a follow mode
-- Airports with their weather, and the planes landing, leaving and on the ground
+- Airports with their weather, runways and which way the wind has planes landing, and the planes landing, leaving and on the ground
 - 3D view from a plane, over real mountains and satellite photos
 - Graphs of a flight's height and speed
 - Replay of the last hour this page has seen
@@ -67,7 +67,7 @@ callsign, and flight paths start from the moment you select a plane.
 | Wide views, paths, backup | [OpenSky](https://openskynetwork.github.io/opensky-api/rest.html) | 400 credits a day, 4,000 with a free account | Research and non-commercial use |
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
-| Airports | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json`. Refresh it with `node scripts/update-airports.js` | Public domain |
+| Airports and runways | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json` and `public/runways.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
 | Airport weather and warnings | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
 | Wind at a flight | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor | Non-commercial use, CC BY 4.0 |
 | Satellite photos | [EOxCloudless 2016](https://cloudless.eox.at) | Shared fairly between everyone | CC BY 4.0 |
