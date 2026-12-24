@@ -7,6 +7,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Usual route with progress, the path flown so far, and a photo
 - Search by callsign or airport, and a follow mode
 - Airports with their weather, and the planes landing, leaving and on the ground
+- Graphs of a flight's height and speed
 - Replay of the last hour this page has seen
 - Satellite photos, rain radar, weather warnings for pilots, and shading where it is night
 - Save flights and airports, and copy a link that opens one

@@ -8,6 +8,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
+import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
 import { createHistory } from '../public/history.js';
 import { nightRing, sunAt, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
@@ -229,6 +230,25 @@ test('traffic seen earlier can be replayed', () => {
   const small = createHistory({ limit: 100 });
   for (let t = 0; t <= 600; t += 20) small.add(Array.from({ length: 10 }, (_, i) => plane(`p${i}`, t, 1)), t);
   assert.ok(small.start > 300 && small.start < 600, `starts at ${small.start}`);
+});
+
+test('height and speed graphs follow the reports', () => {
+  const path = [
+    { time: 0, lat: 0, lon: 0, altitude: null, onGround: true, speed: null },
+    { time: 60, lat: 0, lon: 0.1, altitude: 500, speed: 50 },
+    { time: 240, lat: 0, lon: 0.4, altitude: 1000, speed: null },
+  ];
+  const height = graphOf(path, heightOf);
+  assert.equal(height.line, 'M0.0 40.0L75.0 20.0L300.0 0.0');
+  assert.equal(height.area, 'M0.0 40.0L75.0 20.0L300.0 0.0L300.0 40L0.0 40Z');
+  assert.equal(height.top, 1000);
+  assert.equal(reportAt(height, 0.3).value, 500);
+  assert.equal(graphOf(path, speedOf), null); // one speed is not a line
+  const speeds = withSpeeds(path).map((p) => p.speed);
+  assert.ok(Math.abs(speeds[0] - 185.3) < 0.5); // 6 nm in a minute
+  assert.deepEqual(speeds.slice(1), [50, null]);
+  assert.equal(graphOf(path.slice(0, 2), heightOf), null); // only a minute long
+  assert.ok(graphOf(path.map((p) => ({ ...p, onGround: true })), heightOf).line.endsWith('300.0 40.0')); // never left the ground
 });
 
 test('flights and airports can be saved, removed and linked to', () => {

@@ -2,7 +2,7 @@ import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleContro
 import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import {
-  BANDS, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, project,
+  BANDS, altitudeText, band, categoryText, climbText, emergencyText, feet, filterFrom, headingText, project,
   knots, searchAircraft, shape, speedText,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
@@ -10,6 +10,7 @@ import {
   airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
 } from './airports.js';
 import { createHistory } from './history.js';
+import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import { PHOTOS, PHOTO_SEA, latestRain, nightRing, warningHeights, warningShapes, warningTitle } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
@@ -143,8 +144,8 @@ function receive(aircraft, area) {
 
 function extendTrail(plane) {
   const last = trail.at(-1);
-  const { positionTime, lat, lon, altitude, speed } = plane;
-  if (!last || positionTime > last.time) trail.push({ time: positionTime, lat, lon, altitude, speed });
+  const { positionTime, lat, lon, altitude, speed, onGround } = plane;
+  if (!last || positionTime > last.time) trail.push({ time: positionTime, lat, lon, altitude, speed, onGround });
 }
 
 function schedule(seconds) {
@@ -179,6 +180,8 @@ async function load() {
   showStatus();
 }
 
+const clockText = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+const clockAt = (seconds) => clockText.format((seconds - clockOffset) * 1000);
 const waitText = (s) => (s < 90 ? `${Math.round(s)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${Math.round(s / 3600)} hours`);
 
 // Check a few times a second while the map moves, so new planes load before they are needed.
@@ -397,8 +400,12 @@ map.on('dragstart', () => follow(false));
 
 // ---- Selected flight ----
 
-/** On small screens the panel spans the map, so centre planes in the space above it. */
-const clearOfPanel = () => [0, innerWidth <= 960 ? -($('strip').offsetHeight || $('airport').offsetHeight) / 2 : 0];
+/** Where the open panel reaches the middle of the map, centre planes in the space above it. */
+function clearOfPanel() {
+  const panel = $('strip').hidden ? $('airport') : $('strip');
+  const { right, height } = panel.getBoundingClientRect();
+  return [0, right > innerWidth / 2 ? -height / 2 : 0];
+}
 
 function follow(on) {
   following = on;
@@ -448,7 +455,7 @@ async function loadPath(id) {
     const { path } = await api('/api/track', { id });
     if (selectedId !== id || !path.length) return;
     const known = (p) => trail.some((q) => Math.abs(q.time - p.time) < 15);
-    trail = [...path.filter((p) => !known(p)), ...trail].sort((a, b) => a.time - b.time);
+    trail = [...withSpeeds(path).filter((p) => !known(p)), ...trail].sort((a, b) => a.time - b.time);
   } catch {}
 }
 
@@ -546,6 +553,61 @@ function showStrip() {
   $('s-alert').hidden = !alert;
   set('s-alert', alert ?? '');
   showRoute(plane);
+  showGraphs();
+}
+
+// ---- Height and speed graphs ----
+
+const GRAPHS = {
+  height: { measure: heightOf, words: (metres) => `${(Math.round(feet(metres) / 100) * 100).toLocaleString('en-US')} ft` },
+  speed: { measure: speedOf, words: (speed) => speedText({ speed }) },
+};
+let pointedAt = null; // how far along the graphs the reader is pointing, from 0 to 1
+
+function showGraphs() {
+  const path = flown();
+  const graphs = Object.entries(GRAPHS).map(([id, { measure }]) => [id, graphOf(path, measure)]);
+  $('graphs').hidden = graphs.some(([, graph]) => !graph);
+  if ($('graphs').hidden) return;
+  for (const [id, graph] of graphs) {
+    const { words } = GRAPHS[id];
+    const svg = $(`g-${id}`);
+    const [area, line, mark] = svg.children;
+    area.setAttribute('d', graph.area);
+    line.setAttribute('d', graph.line);
+    const whole = `up to ${words(graph.top)} in ${waitText(graph.span)}`;
+    svg.setAttribute('aria-label', `${id === 'height' ? 'Height' : 'Speed'}, ${whole}. Use the arrow keys to read it.`);
+    const report = pointedAt === null ? null : reportAt(graph, pointedAt);
+    mark.style.visibility = report ? 'visible' : 'hidden';
+    if (report) {
+      const x = ((report.time - graph.from) / graph.span) * GRAPH.width;
+      mark.setAttribute('x1', x);
+      mark.setAttribute('x2', x);
+    }
+    $(`g-${id}-text`).textContent = report ? `${words(report.value)} at ${clockAt(report.time)}` : whole;
+  }
+}
+
+function pointAt(fraction) {
+  pointedAt = fraction === null ? null : Math.min(1, Math.max(0, fraction));
+  showGraphs();
+}
+for (const id of Object.keys(GRAPHS)) {
+  const svg = $(`g-${id}`);
+  const toPointer = (e) => {
+    const box = svg.getBoundingClientRect();
+    pointAt((e.clientX - box.left) / box.width);
+  };
+  svg.addEventListener('pointermove', toPointer);
+  svg.addEventListener('pointerdown', toPointer);
+  svg.addEventListener('pointerleave', () => pointAt(null));
+  svg.addEventListener('blur', () => pointAt(null));
+  svg.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: -0.05, ArrowRight: 0.05 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    pointAt((pointedAt ?? 1) + step);
+  });
 }
 
 $('follow').addEventListener('click', () => {
@@ -838,7 +900,6 @@ $('filter-form').addEventListener('submit', (e) => e.preventDefault());
 // ---- Replay ----
 
 const REPLAY_SPEED = 30;
-const clockText = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
 
 /** Shows the map as it was at a moment, in seconds, or live again with null. */
 function replay(at) {
@@ -872,7 +933,7 @@ function showReplay() {
     ? 'Keep this page open for a minute, then replay what it saw.'
     : replayAt === null
       ? `Live now. Goes back ${waitText(length)}.`
-      : `${clockText.format((replayAt - clockOffset) * 1000)}, ${waitText(Math.max(1, Math.round(time() - replayAt)))} ago`;
+      : `${clockAt(replayAt)}, ${waitText(Math.max(1, Math.round(time() - replayAt)))} ago`;
   if ($('r-clock').textContent !== text) $('r-clock').textContent = text;
   slider.setAttribute('aria-valuetext', text);
 }
@@ -972,7 +1033,7 @@ function openWarnings({ point, lngLat }) {
     const item = document.createElement('li');
     const title = document.createElement('b');
     title.textContent = warningTitle(warning);
-    item.append(title, `${warningHeights(warning)}, until ${clockText.format(warning.until * 1000)}`);
+    item.append(title, `${warningHeights(warning)}, until ${clockAt(warning.until)}`);
     list.append(item);
   }
   new Popup({ maxWidth: '260px', className: 'warnings' }).setLngLat(lngLat).setDOMContent(list).addTo(map);
