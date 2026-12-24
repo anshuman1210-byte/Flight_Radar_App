@@ -2,7 +2,7 @@ import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleContro
 import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import {
-  BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, feet, filterFrom, headingText, project,
+  BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, project,
   minutesLeft, searchAircraft, shape, speedText,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
@@ -17,6 +17,7 @@ import {
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
+import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 addProtocol('clouds', cloudTile);
@@ -24,6 +25,11 @@ addProtocol('clouds', cloudTile);
 const $ = (id) => document.getElementById(id);
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+try {
+  $('units').value = localStorage.getItem('units') ?? 'aviation';
+} catch {}
+useUnits($('units').value);
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 const memory = createHistory();
@@ -77,7 +83,8 @@ const map = new MapView({
 map.touchZoomRotate.disableRotation();
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 8 } }), 'top-right');
-map.addControl(new ScaleControl({ unit: 'nautical' }), 'bottom-left');
+const scale = new ScaleControl({ unit: unitsNow().scale });
+map.addControl(scale, 'bottom-left');
 
 /** Keeps the scale and panels above the credits where those run the width of the map. */
 function clearOfCredits() {
@@ -545,7 +552,7 @@ function showRoute(plane) {
     return;
   }
   $('s-line').style.setProperty('--done', `${(progress.fraction * 100).toFixed(1)}%`);
-  const miles = `${Math.round(progress.left).toLocaleString('en-US')} nm to go`;
+  const miles = `${distanceText(progress.left)} to go`;
   const minutes = minutesLeft(progress.left, plane.speed);
   const text = plane.onGround
     ? 'Usual route'
@@ -583,7 +590,7 @@ function showStrip() {
 // ---- Height and speed graphs ----
 
 const GRAPHS = {
-  height: { measure: heightOf, words: (metres) => `${(Math.round(feet(metres) / 100) * 100).toLocaleString('en-US')} ft` },
+  height: { measure: heightOf, words: (metres) => heightText(metres, unitsNow().height === 'ft' ? 100 : 50) },
   speed: { measure: speedOf, words: (speed) => speedText({ speed }) },
 };
 let pointedAt = null; // how far along the graphs the reader is pointing, from 0 to 1
@@ -680,13 +687,16 @@ $('show-airports').addEventListener('change', showAirports);
 
 const WEATHER = { conditions: conditionsText, temperature: temperatureText, wind: windText, visibility: visibilityText };
 
+let weather = null; // the open airport's report
+
 async function openAirport(chosen) {
   select(null);
   airport = chosen;
+  weather = null;
   $('a-name').textContent = chosen.name;
   $('a-place').textContent = [`${chosen.iata} / ${chosen.icao}`, chosen.city].filter(Boolean).join(', ');
   $('a-report').textContent = 'Getting the weather report';
-  for (const part of Object.keys(WEATHER)) $(`a-${part}`).textContent = '';
+  showWeather();
   $('airport').hidden = false;
   showOpened(airportItem(chosen), 'a-save', 'a-share');
   foldCredits();
@@ -695,18 +705,23 @@ async function openAirport(chosen) {
 }
 
 async function loadWeather(chosen) {
-  let weather = null;
+  let report = null;
   let note = 'No weather report from this airport';
   try {
-    ({ weather } = await api('/api/weather', { airport: chosen.icao }));
+    ({ weather: report } = await api('/api/weather', { airport: chosen.icao }));
   } catch (error) {
     note = `${error.message} Trying again soon.`;
     setTimeout(() => airport === chosen && loadWeather(chosen), (error.retryAfter ?? 30) * 1000);
   }
   if (airport !== chosen) return;
-  for (const [part, words] of Object.entries(WEATHER)) $(`a-${part}`).textContent = weather ? words(weather) : '';
+  weather = report;
+  showWeather();
   const age = weather?.time && waitText(Math.max(60, Math.round(time() - weather.time)));
   $('a-report').textContent = weather ? (age ? `Weather reported ${age} ago` : '') : note;
+}
+
+function showWeather() {
+  for (const [part, words] of Object.entries(WEATHER)) $(`a-${part}`).textContent = weather ? words(weather) : '';
 }
 
 function closeAirport() {
@@ -717,7 +732,7 @@ function closeAirport() {
 }
 $('a-close').addEventListener('click', closeAirport);
 
-const inTheAir = ({ plane, miles }) => `${Math.round(miles)} nm, ${altitudeText(plane)}`;
+const inTheAir = ({ plane, miles }) => `${distanceText(miles)}, ${altitudeText(plane)}`;
 const BOARDS = {
   arriving: ['Landing soon', inTheAir],
   departed: ['Just left', inTheAir],
@@ -936,6 +951,8 @@ for (const [code, name] of Object.entries(AIRLINES)) $('airlines').append(new Op
 function applyFilters() {
   const values = Object.fromEntries(new FormData($('filter-form')));
   for (const key of ['lowest', 'highest', 'slowest', 'fastest']) values[key] = values[key] === '' ? null : Number(values[key]);
+  for (const key of ['lowest', 'highest']) values[key] = typedFeet(values[key]);
+  for (const key of ['slowest', 'fastest']) values[key] = typedKnots(values[key]);
   passes = filterFrom(values);
   $('filters').classList.toggle('on', Boolean(passes));
   $('filters').firstElementChild.textContent = passes ? 'Filters are on' : 'Filters';
@@ -1167,13 +1184,37 @@ function showStatus() {
   if (text && $('status').textContent !== text) $('status').textContent = text;
 }
 
-for (const { label, color } of BANDS) {
-  const item = document.createElement('li');
-  const swatch = document.createElement('i');
-  swatch.style.background = color;
-  item.append(swatch, label);
-  $('bands').append(item);
+function showUnits() {
+  $('bands').replaceChildren(...BANDS.map(({ label, color }) => {
+    const item = document.createElement('li');
+    const swatch = document.createElement('i');
+    swatch.style.background = color;
+    item.append(swatch, label());
+    return item;
+  }));
+  for (const mark of $('filter-form').querySelectorAll('[data-unit]')) mark.textContent = unitsNow()[mark.dataset.unit];
 }
+showUnits();
+
+$('units').addEventListener('change', () => {
+  const before = unitsNow();
+  const now = useUnits($('units').value);
+  try {
+    localStorage.setItem('units', $('units').value);
+  } catch {}
+  // Numbers already typed into the filters keep their meaning.
+  for (const [names, factor] of [[['lowest', 'highest'], now.perMetre / before.perMetre], [['slowest', 'fastest'], now.perMs / before.perMs]]) {
+    for (const name of names) {
+      const field = $('filter-form').elements[name];
+      if (field.value !== '') field.value = Math.round(field.value * factor);
+    }
+  }
+  scale.setUnit(now.scale);
+  showUnits();
+  showWeather();
+  applyFilters();
+  showAll();
+});
 $('ground').addEventListener('change', () => {
   draw();
   showStatus();

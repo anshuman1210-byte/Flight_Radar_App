@@ -14,7 +14,8 @@ import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, 
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
-import { alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText } from '../public/flight.js';
+import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
+import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -257,6 +258,21 @@ test('cold cloud tops are drawn and warm ground is left clear', () => {
   assert.deepEqual(alphas, [0, 128, 255, 0]); // ground, thin cloud, thick cloud, outside the picture
   assert.deepEqual([...pixels.slice(4, 7)], [1, 2, 3]);
   assert.match(cloudTiles('2026-12-24T03:00:00Z', 'dark'), /^clouds:\/\/dark\/https:.*time=2026-12-24T03:00:00Z&bbox=\{bbox-epsg-3857\}$/);
+});
+
+test('heights, speeds and distances follow the chosen units', () => {
+  const plane = { altitude: 10_668, speed: 231.5, climb: -5.08 };
+  const words = () => [altitudeText(plane), speedText(plane), climbText(plane), distanceText(100), BANDS[2].label(), windText({ windFrom: 90, windSpeed: 10, windGust: 20 })];
+  try {
+    assert.deepEqual(words(), ['35,000 ft', '450 kt', 'Down 1,000 ft/min', '100 nm', '10,000 to 25,000 ft', '10 kt from E, gusts 20']);
+    useUnits('metric');
+    assert.deepEqual(words(), ['10,668 m', '833 km/h', 'Down 5.1 m/s', '185 km', '3,000 to 7,600 m', '19 km/h from E, gusts 37']);
+    assert.equal(Math.round(typedFeet(3048)), 10_000); // filters work in feet and knots
+    assert.equal(Math.round(typedKnots(1852)), 1000);
+    assert.equal(typedFeet(null), null);
+  } finally {
+    useUnits('aviation');
+  }
 });
 
 test('emergencies come before saved flights in the alerts', () => {

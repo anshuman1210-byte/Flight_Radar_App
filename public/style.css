@@ -63,6 +63,8 @@ button { cursor: pointer; }
 .legend label { cursor: pointer; }
 .legend fieldset { min-width: 0; margin: 8px 0 0; padding: 0; border: 0; }
 .legend legend { margin-bottom: 2px; padding: 0; color: var(--ink-soft); }
+.legend .units { margin-top: 8px; cursor: default; color: var(--ink-soft); }
+.legend select { min-width: 0; height: 26px; padding: 0 4px; font: inherit; color: var(--ink); background: #eef3f7; border: 1px solid var(--line); border-radius: 3px; }
 .legend .badge { width: 16px; height: 16px; fill: var(--ink); }
 .legend .badge path { fill: #fff; }
 .legend input { width: 14px; height: 14px; margin: 0; accent-color: var(--ink); }

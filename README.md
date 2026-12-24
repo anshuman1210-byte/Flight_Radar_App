@@ -14,6 +14,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Save flights and airports, and copy a link that opens one
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air
 - Filters for airline, aircraft type, registration, kind, altitude and speed
+- Feet and knots, or metres and km/h
 
 ## Run it on your computer
 

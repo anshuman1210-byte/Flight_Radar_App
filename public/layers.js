@@ -1,4 +1,6 @@
 // Extra map layers: satellite photos, clouds, rain radar, weather warnings, and the side of the Earth where it is night.
+import { feetText } from './units.js';
+
 const RAD = Math.PI / 180;
 
 /** Cloudless photos of the whole Earth. The 2017 set only covers Europe, and later ones are not for commercial use. */
@@ -103,9 +105,8 @@ export const warningTitle = ({ hazard, volcano }) =>
   (HAZARDS[hazard] ?? 'Dangerous weather') + (volcano ? ` from ${properName(volcano)}` : '');
 
 export function warningHeights({ low, high }) {
-  const feet = (n) => `${n.toLocaleString('en-US')} ft`;
-  if (high == null) return low ? `Above ${feet(low)}` : 'Height not given';
-  return low ? `${feet(low)} to ${feet(high)}` : `Up to ${feet(high)}`;
+  if (high == null) return low ? `Above ${feetText(low)}` : 'Height not given';
+  return low ? `${feetText(low)} to ${feetText(high)}` : `Up to ${feetText(high)}`;
 }
 
 /** Warnings as map shapes. `index` leads back to the warning. */

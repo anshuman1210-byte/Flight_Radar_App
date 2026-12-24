@@ -1,5 +1,6 @@
 // Pure flight maths and formatting, shared by the page and the tests.
 import { airlineCodes } from './airlines.js';
+import { feetText, heightText, pace, rateText } from './units.js';
 
 const RAD = Math.PI / 180;
 const METRES_PER_DEGREE = 111_320;
@@ -17,13 +18,12 @@ export function project(a, time) {
 
 export const feet = (m) => m * 3.28084;
 export const knots = (ms) => ms * 1.94384;
-const whole = (n) => Math.round(n).toLocaleString('en-US');
 
 export const BANDS = [
-  { id: 'ground', label: 'On the ground', color: '#77808a' },
-  { id: 'low', label: 'Below 10,000 ft', color: '#2f97b5', below: 10_000 },
-  { id: 'mid', label: '10,000 to 25,000 ft', color: '#1f64a8', below: 25_000 },
-  { id: 'high', label: 'Above 25,000 ft', color: '#1b2f6b', below: Infinity },
+  { id: 'ground', label: () => 'On the ground', color: '#77808a' },
+  { id: 'low', label: () => `Below ${feetText(10_000)}`, color: '#2f97b5', below: 10_000 },
+  { id: 'mid', label: () => `${feetText(10_000).split(' ')[0]} to ${feetText(25_000)}`, color: '#1f64a8', below: 25_000 },
+  { id: 'high', label: () => `Above ${feetText(25_000)}`, color: '#1b2f6b', below: Infinity },
 ];
 
 export function band(a) {
@@ -34,7 +34,7 @@ export function band(a) {
 
 // Altitudes assume standard air pressure, so close to the ground they can come out below zero.
 export const altitudeText = (a) =>
-  a.onGround ? 'Ground' : a.altitude == null ? 'Unknown' : `${whole(Math.max(0, feet(a.altitude)))} ft`;
+  a.onGround ? 'Ground' : a.altitude == null ? 'Unknown' : heightText(Math.max(0, a.altitude));
 
 const CLIMBING_OUT = 250; // knots; planes this slow and far from landing are about to speed up
 
@@ -43,16 +43,14 @@ export function minutesLeft(miles, speed) {
   const now = speed == null ? 0 : knots(speed);
   return now > CLIMBING_OUT || (now > 0 && miles < 100) ? Math.round((miles / now) * 60) : null;
 }
-export const speedText = (a) => (a.speed == null ? 'Unknown' : `${whole(knots(a.speed))} kt`);
+export const speedText = (a) => (a.speed == null ? 'Unknown' : pace(a.speed));
 export const headingText = (a) =>
   a.track == null ? 'Unknown' : `${String(Math.round(a.track) % 360).padStart(3, '0')}°`;
 
 export function climbText(a) {
   if (a.onGround) return 'None';
   if (a.climb == null) return 'Unknown';
-  const fpm = Math.round((feet(a.climb) * 60) / 50) * 50;
-  if (Math.abs(fpm) < 200) return 'Level';
-  return `${fpm > 0 ? 'Up' : 'Down'} ${whole(Math.abs(fpm))} ft/min`;
+  return rateText(a.climb) ?? 'Level';
 }
 
 const CATEGORIES = {

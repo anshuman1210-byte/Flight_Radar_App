@@ -34,10 +34,10 @@
               <option value="rotor">Helicopters</option>
             </select>
           </label>
-          <label>Lowest, ft <input name="lowest" type="number" min="0" step="1000" inputmode="numeric" /></label>
-          <label>Highest, ft <input name="highest" type="number" min="0" step="1000" inputmode="numeric" /></label>
-          <label>Slowest, kt <input name="slowest" type="number" min="0" step="10" inputmode="numeric" /></label>
-          <label>Fastest, kt <input name="fastest" type="number" min="0" step="10" inputmode="numeric" /></label>
+          <label>Lowest, <span data-unit="height"></span> <input name="lowest" type="number" min="0" step="any" inputmode="numeric" /></label>
+          <label>Highest, <span data-unit="height"></span> <input name="highest" type="number" min="0" step="any" inputmode="numeric" /></label>
+          <label>Slowest, <span data-unit="speed"></span> <input name="slowest" type="number" min="0" step="any" inputmode="numeric" /></label>
+          <label>Fastest, <span data-unit="speed"></span> <input name="fastest" type="number" min="0" step="any" inputmode="numeric" /></label>
           <button class="wide" type="reset">Clear filters</button>
         </form>
       </details>
@@ -66,6 +66,12 @@
         <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
         <label><input id="show-night" type="checkbox" /> Night</label>
       </fieldset>
+      <label class="units">Units
+        <select id="units">
+          <option value="aviation">Feet and knots</option>
+          <option value="metric">Metres and km/h</option>
+        </select>
+      </label>
     </section>
 
     <section id="strip" class="strip" aria-label="Selected flight" hidden>
