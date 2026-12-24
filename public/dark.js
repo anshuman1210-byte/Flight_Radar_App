@@ -9,6 +9,7 @@ const OWN = {
   'warnings-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   areas: { 'line-color': AIR },
   'areas-name': { 'text-color': AIR, 'text-halo-color': SEA },
+  beacons: { 'text-color': AIR, 'text-halo-color': SEA },
   'airports-small': { 'text-color': NAMES, 'text-halo-color': SEA },
   'airports-large': { 'text-color': NAMES, 'text-halo-color': SEA },
   planes: { 'text-color': NAMES, 'text-halo-color': SEA },

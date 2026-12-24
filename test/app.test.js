@@ -19,7 +19,7 @@ import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
-import { areaAt, isInside, toArea } from '../public/airspace.js';
+import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
@@ -741,6 +741,14 @@ test('control areas say who guides planes at a place', async () => {
   assert.ok(areas.every(({ id, name, label, rings }) => id && name && label.every(Number.isFinite) && rings.length));
   const holed = toArea(['X', 'Holed', 0, 0, [[0, 0, 10, 0, 10, 10, 0, 10], [4, 4, 6, 4, 6, 6, 4, 6]]]);
   assert.deepEqual([[1, 1], [5, 5], [11, 1]].map(([lon, lat]) => isInside(holed, lon, lat)), [true, false, false]);
+});
+
+test('radio beacons say what they are and where to tune', async () => {
+  const beacons = JSON.parse(await readFile(new URL('../public/beacons.json', import.meta.url), 'utf8')).map(toBeacon);
+  assert.ok(beacons.length > 10_000 && beacons.every(({ code, khz, lat, lon }) => code && khz > 0 && Math.abs(lat) <= 90 && Math.abs(lon) <= 180));
+  const london = beacons.find(({ code, name }) => code === 'LON' && name === 'London');
+  assert.deepEqual([beaconIcon(london), beaconText(london)], ['vor', 'Direction and distance beacon (VOR-DME), 113.60 MHz']);
+  assert.deepEqual([beaconIcon({ type: 'NDB' }), beaconText({ type: 'NDB', khz: 373 })], ['ndb', 'Simple radio beacon (NDB), 373 kHz']);
 });
 
 test('without a connection the app opens from its kept files, and live data is never kept', async () => {

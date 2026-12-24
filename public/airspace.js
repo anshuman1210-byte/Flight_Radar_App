@@ -36,3 +36,24 @@ export function isInside({ rings, box: [west, south, east, north] }, lon, lat) {
 
 /** Who guides planes at a place, or nothing where the map has a gap. */
 export const areaAt = (areas, { lon, lat }) => areas.find((area) => isInside(area, lon, lat));
+
+// ---- Radio beacons ----
+
+export const toBeacon = ([code, name, type, khz, lat, lon]) => ({ code, name, type, khz, lat, lon });
+export const loadBeacons = list('beacons', toBeacon);
+
+const KINDS = {
+  NDB: 'Simple radio beacon (NDB)',
+  'NDB-DME': 'Simple radio beacon that also gives distance (NDB-DME)',
+  VOR: 'Direction beacon (VOR)',
+  'VOR-DME': 'Direction and distance beacon (VOR-DME)',
+  VORTAC: 'Direction and distance beacon (VORTAC)',
+  TACAN: 'Military direction and distance beacon (TACAN)',
+  DME: 'Distance beacon (DME)',
+};
+
+/** Like "Direction and distance beacon (VOR-DME), 113.60 MHz". */
+export const beaconText = ({ type, khz }) => `${KINDS[type] ?? 'Radio beacon'}, ${khz >= 10_000 ? `${(khz / 1000).toFixed(2)} MHz` : `${khz} kHz`}`;
+
+/** Which of the three symbols it gets: simple ones reach about 50 nautical miles, the others far more. */
+export const beaconIcon = ({ type }) => (type.startsWith('NDB') ? 'ndb' : type === 'DME' ? 'dme' : 'vor');

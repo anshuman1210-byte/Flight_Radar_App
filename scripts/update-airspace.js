@@ -1,8 +1,10 @@
-// Rebuilds public/areas.json, the control areas, from the VATSIM flight simulator network. Run it now and then.
-// They are under CC BY-SA 4.0, and so is the file.
+// Rebuilds the airspace files in public/. Run it now and then.
+// - areas.json: control areas from the VATSIM flight simulator network, CC BY-SA 4.0. The file keeps that licence.
+// - beacons.json: radio beacons from OurAirports, in the public domain.
 import { writeFile } from 'node:fs/promises';
 import clipping from 'polygon-clipping';
 import { isInside } from '../public/airspace.js';
+import { table } from './csv.js';
 
 const VATSIM = 'https://raw.githubusercontent.com/vatsimnetwork/vatspy-data-project/master/';
 
@@ -119,4 +121,11 @@ async function areas() {
   return kept.reverse().map(({ id, name, label, rings }) => [id, name, ...label, rings.map((ring) => ring.flat())]);
 }
 
-await save('areas', await areas());
+// ---- Radio beacons ----
+
+const beacons = async () => (await table('navaids'))
+  .filter((n) => n.latitude_deg && n.longitude_deg && Number(n.frequency_khz) > 0)
+  .map((n) => [n.ident, n.name, n.type, Number(n.frequency_khz), round(n.latitude_deg, 4), round(n.longitude_deg, 4)])
+  .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+
+await Promise.all([['areas', areas], ['beacons', beacons]].map(async ([file, make]) => save(file, await make())));

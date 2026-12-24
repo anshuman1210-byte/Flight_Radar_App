@@ -1,5 +1,5 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { SELECTED, SHAPES, addAirportIcons, addPlaneIcons } from './icons.js';
+import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
@@ -12,7 +12,7 @@ import {
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { landingText, localTimeText } from './clock.js';
-import { areaAt, loadAreas } from './airspace.js';
+import { areaAt, beaconIcon, beaconText, loadAreas, loadBeacons } from './airspace.js';
 import { openCockpit } from './cockpit.js';
 import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
@@ -439,6 +439,18 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
     paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  addBeaconIcons(map, AIR);
+  map.addSource('beacons', { type: 'geojson', data: collection([]) });
+  map.addLayer({
+    id: 'beacons', type: 'symbol', source: 'beacons', minzoom: BEACONS_FROM,
+    layout: {
+      'icon-image': ['concat', 'beacon-', ['get', 'icon']], 'icon-size': ['interpolate', ['linear'], ['zoom'], BEACONS_FROM, 0.6, 9, 1],
+      'icon-allow-overlap': ['step', ['zoom'], false, 8, true], 'symbol-sort-key': ['match', ['get', 'icon'], 'vor', 0, 1],
+      'text-field': ['step', ['zoom'], '', 7, ['get', 'code']], 'text-font': ['Noto Sans Bold'], 'text-size': 11,
+      'text-anchor': 'left', 'text-offset': [1, 0], 'text-optional': true,
+    },
+    paint: { 'text-color': AIR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
   addAirportIcons(map);
   map.addSource('airports', { type: 'geojson', data: collection([]) });
   const byZoom = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
@@ -466,6 +478,7 @@ map.on('load', () => {
   showWarnings();
   showGps();
   showAreas();
+  showBeacons();
   loadAirports().then((list) => {
     airports = list;
     drawAirports();
@@ -588,7 +601,8 @@ map.on('click', (e) => {
 });
 map.on('mousemove', (e) => {
   const { id, icao } = nearestAt(e.point);
-  map.getCanvas().style.cursor = id || icao ? 'pointer' : '';
+  const beacon = !id && !icao && $('show-beacons').checked && map.queryRenderedFeatures(e.point, { layers: ['beacons'] }).length;
+  map.getCanvas().style.cursor = id || icao || beacon ? 'pointer' : '';
 });
 map.on('dragstart', () => follow(false));
 
@@ -1581,6 +1595,7 @@ $('r-live').addEventListener('click', () => replay(null));
 
 const WARNING = '#c25700';
 const AIR = '#6a4fb0'; // for everything out of pilots' charts
+const BEACONS_FROM = 5; // there are thousands, so only closer in
 const LAYERS = [...$('layers').querySelectorAll('input')];
 try {
   const saved = JSON.parse(localStorage.getItem('layers')) ?? {};
@@ -1737,10 +1752,38 @@ function creditAreas() {
   for (const id of ['areas', 'areas-name']) map.setLayoutProperty(id, 'visibility', used ? 'visible' : 'none');
 }
 
+let beacons = [];
+
+async function showBeacons() {
+  const on = $('show-beacons').checked;
+  let name = 'Radio beacons';
+  if (on) {
+    try {
+      beacons = await loadBeacons();
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-beacons').checked !== on) return; // switched while loading
+  $('beacons-name').textContent = name;
+  map.getSource('beacons')?.setData(collection(on ? beacons.map((beacon, index) => ({
+    type: 'Feature', properties: { index, code: beacon.code, icon: beaconIcon(beacon) }, geometry: { type: 'Point', coordinates: [beacon.lon, beacon.lat] },
+  })) : []));
+  showReach();
+}
+$('show-beacons').addEventListener('change', showBeacons);
+
+const showReach = () => ($('beacons-far').hidden = !$('show-beacons').checked || map.getZoom() >= BEACONS_FROM);
+map.on('zoomend', showReach);
+
 /** Says what the warnings at a place are about, which often overlap, and what else is known about it. */
 function openNotes({ point, lngLat }) {
-  const at = (layer) => [...new Set(map.queryRenderedFeatures(point, { layers: [layer] }).map((f) => f.properties.index))];
+  const at = (layer, reach = 0) => {
+    const box = [[point.x - reach, point.y - reach], [point.x + reach, point.y + reach]];
+    return [...new Set(map.queryRenderedFeatures(box, { layers: [layer] }).map((f) => f.properties.index))];
+  };
   const notes = [
+    ...at('beacons', 4).slice(0, 3).map((i) => beacons[i]).map((beacon) => [`${beacon.name} (${beacon.code})`, beaconText(beacon)]),
     ...at('warnings').map((i) => warnings[i]).map((w) => [warningTitle(w), `${warningHeights(w)}, until ${clockAt(w.until)}`]),
     ...at('gps').map((i) => gpsCells[i]).map((cell) => [`GPS: ${GPS_LEVELS[cell.level].name.toLowerCase()}`, gpsText(cell)]),
     ...[$('show-areas').checked && areaAt(areas, { lon: lngLat.wrap().lng, lat: lngLat.lat })].filter(Boolean)
