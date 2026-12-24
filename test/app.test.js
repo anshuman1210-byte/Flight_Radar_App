@@ -22,6 +22,7 @@ import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, run
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
+import { readWatched, unwatch, watch, watchName, watchedPlanes } from '../public/watch.js';
 import { cityNear, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
@@ -74,6 +75,9 @@ test('filters combine airline, type, kind, altitude and speed', () => {
   assert.equal(filterFrom({ text: ' , ' }), null);
   assert.deepEqual(shown({ text: 'indigo' }), ['IGO6E1']); // by name
   assert.deepEqual(shown({ text: 'aic, a38' }), ['AIC101', 'UAE5']); // by code or type
+  assert.deepEqual(shown({ text: 'A380, a320' }), ['UAE5']); // "A380" is a name for A388, but A320 is not an A320neo
+  assert.deepEqual(shown({ text: 'boeing 787' }), ['AIC101']);
+  assert.deepEqual(shown({ text: 'air' }), ['AIC101']); // airlines, and not every Airbus
   assert.deepEqual(shown({ text: 'vt-' }), ['IGO6E1', 'AIC101', 'VTHEL']);
   assert.deepEqual(shown({ kind: 'rotor' }), ['VTHEL']);
   assert.deepEqual(shown({ lowest: 20_000 }), ['IGO6E1']); // unknown altitudes do not match
@@ -570,6 +574,31 @@ test('emergencies come before saved flights in the alerts', () => {
   const texts = (saved) => alertsFor(planes, new Set(saved)).map(({ plane, text }) => `${plane.callsign}: ${text}`);
   assert.deepEqual(texts([]), ['SWR3: Emergency code (7700)']);
   assert.deepEqual(texts(['SWR1', 'SWR2', 'SWR3']), ['SWR3: Emergency code (7700)', 'SWR1: Saved, flying now', 'SWR2: Saved, on the ground']);
+});
+
+test('alerts wait for airlines, types and registrations', () => {
+  const kept = new Map();
+  const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  assert.deepEqual(readWatched(storage), []);
+  assert.deepEqual(watch(storage, ' emirates , A380,, x, Emirates'), ['emirates', 'A380']);
+  assert.deepEqual(watch(storage, 'EMIRATES'), ['emirates', 'A380']);
+  assert.deepEqual(watch(storage, 'vt-ala'), ['vt-ala', 'emirates', 'A380']);
+  assert.deepEqual(['emirates', 'UAE', 'air india', 'a380', 'boeing 777', 'B77W', 'vt-ala', 'constructor'].map(watchName), ['Emirates', 'Emirates', 'Air India', 'Airbus A380', 'Boeing 777', 'Boeing 777-300ER', 'vt-ala', 'constructor']);
+  const planes = [
+    { callsign: 'UAE1', type: 'A388', at: 9 }, { callsign: 'UAE2', type: 'B77W', at: 5 }, { callsign: 'UAE3', type: 'A388', onGround: true, at: 1 },
+    { callsign: 'QFA1', type: 'A388', at: 2 }, { callsign: 'AIC1', type: 'A20N', registration: 'VT-ALA', at: 3 },
+  ];
+  const found = watchedPlanes(readWatched(storage), planes, (plane) => plane.at);
+  assert.deepEqual(found.map((w) => [w.name, w.planes.map((p) => p.callsign)]), [
+    ['vt-ala', ['AIC1']], ['Emirates', ['UAE2', 'UAE1']], ['Airbus A380', ['QFA1', 'UAE1']],
+  ]);
+  assert.deepEqual(unwatch(storage, 'EMIRATES'), ['vt-ala', 'A380']);
+  assert.equal(watch(storage, Array.from({ length: 30 }, (_, i) => `N${i}00`).join()).length, 20);
+  for (const junk of ['nonsense', '{}', '[null, 5, "x"]']) {
+    storage.setItem('watched', junk);
+    assert.deepEqual(readWatched(storage), []);
+  }
+  assert.deepEqual(watch(null, 'A380'), []); // storage is blocked
 });
 
 test('a plane that is just taking off gets sensible numbers', () => {

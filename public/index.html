@@ -108,6 +108,17 @@
           <ul id="n-planes"></ul>
         </div>
       </details>
+      <details id="watch" name="tools">
+        <summary>Alerts</summary>
+        <div class="summary">
+          <p>Points out planes in the air around the map from any of these.</p>
+          <form id="x-form">
+            <input id="x-text" list="airlines" aria-label="Airline, aircraft type or registration" placeholder="Like Emirates or A380" maxlength="80" autocomplete="off" spellcheck="false" />
+            <button>Add</button>
+          </form>
+          <ul id="x-list"></ul>
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>

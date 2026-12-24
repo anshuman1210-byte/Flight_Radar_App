@@ -1,5 +1,6 @@
 // Pure flight maths and formatting, shared by the page and the tests.
 import { AIRLINES, airlineCodes } from './airlines.js';
+import { TYPES, typeCodes } from './types.js';
 import { feetText, heightText, pace, rateText, unitsNow } from './units.js';
 
 const RAD = Math.PI / 180;
@@ -146,13 +147,21 @@ export function searchAircraft(list, query) {
 const within = (value, from, to) =>
   (from == null && to == null) || (value != null && value >= (from ?? -Infinity) && value <= (to ?? Infinity));
 
+/** What callsigns, types or registrations can start with to fit a word, which may be a code or a name. */
+function startsFor(word) {
+  if (word.length < 3) return [word];
+  // "A320" is a code of its own, so it leaves out the A320neo. "A380" is only a name.
+  const types = !Object.hasOwn(TYPES, word) && (word.length > 3 || /\d/.test(word));
+  return [word, ...airlineCodes(word), ...(types ? typeCodes(word) : [])];
+}
+
 /**
  * A test for which planes to show. `text` takes airlines, aircraft types and registrations, separated
  * by commas. Altitudes are in feet and speeds in knots. Returns null when nothing is filtered.
  */
 export function filterFrom({ text = '', kind = '', lowest, highest, slowest, fastest }) {
   const words = text.toUpperCase().split(',').map((w) => w.trim()).filter(Boolean);
-  const starts = words.flatMap((w) => [w, ...(w.length > 2 ? airlineCodes(w) : [])]);
+  const starts = words.flatMap(startsFor);
   if (!starts.length && !kind && [lowest, highest, slowest, fastest].every((v) => v == null)) return null;
   return (a) =>
     (!kind || shape(a) === kind) &&

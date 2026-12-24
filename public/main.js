@@ -24,6 +24,7 @@ import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
+import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
 import { LISTS, worldRows } from './world.js';
@@ -633,7 +634,7 @@ function foldLists() {
   if (!panel) return;
   const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
   if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['filters', 'summary', 'world', 'versus', 'near']) $(id).open = false;
+  for (const id of ['filters', 'summary', 'world', 'versus', 'near', 'watch']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -1649,24 +1650,72 @@ setInterval(() => {
 // ---- Alerts ----
 
 let alertsShown = '';
+let watched = readWatched(storage);
 
-/** Points out emergencies and saved flights among the planes loaded, which reach past the edge of the map. */
+/** Points out emergencies, saved flights and what someone waits for among the planes loaded, which reach past the edge of the map. */
 function showAlerts() {
   const saved = new Set(readSaved(storage).filter((item) => item.kind === 'flight').map((item) => item.code));
-  const alerts = alertsFor(planes.values(), saved).filter(({ plane }) => plane.id !== selectedId).slice(0, 3);
-  const now = JSON.stringify(alerts.map(({ plane, text }) => [plane.id, nameOf(plane), text]));
+  const { lng, lat } = map.getCenter();
+  const waited = watchedPlanes(watched, planes.values(), (plane) => distanceNm({ lat, lon: lng }, plane));
+  showWatched(waited);
+  const alerts = [
+    ...alertsFor(planes.values(), saved).filter(({ plane }) => plane.id !== selectedId).slice(0, 3)
+      .map((alert) => ({ ...alert, name: nameOf(alert.plane) })),
+    ...($('watch').open ? [] : waited).map(({ name, planes: found }) => ({ name, found, plane: found.find(({ id }) => id !== selectedId) })).filter(({ plane }) => plane).slice(0, 3)
+      .map(({ name, found, plane }) => ({ name, plane, text: found.length > 1 ? `${found.length} in the air` : `${nameOf(plane)}, in the air` })),
+  ];
+  const now = JSON.stringify(alerts.map(({ plane, name, text }) => [plane.id, name, text]));
   if (now === alertsShown) return;
   alertsShown = now;
   $('alerts').hidden = !alerts.length;
-  $('alerts').replaceChildren(...alerts.map(({ plane, text, urgent }) => {
-    const button = resultButton(nameOf(plane), text, () => {
-      replay(null);
-      if (planes.has(plane.id)) goTo(planes.get(plane.id));
-    });
-    button.classList.toggle('urgent', urgent);
+  $('alerts').replaceChildren(...alerts.map(({ plane, name, text, urgent }) => {
+    const button = resultButton(name, text, () => goToNow(plane));
+    button.classList.toggle('urgent', Boolean(urgent));
     return button;
   }));
 }
+
+function goToNow({ id }) {
+  replay(null);
+  if (planes.has(id)) goTo(planes.get(id));
+}
+
+$('watch').addEventListener('toggle', showAlerts); // while it is open, its own list says the same
+
+let watchedShown = '';
+
+function showWatched(waited) {
+  const now = JSON.stringify(waited.map(({ text, planes: [first, ...more] }) => [text, first?.id, more.length]));
+  if (now === watchedShown) return;
+  watchedShown = now;
+  $('watch').classList.toggle('on', waited.length > 0);
+  $('watch').firstElementChild.textContent = waited.length ? `Alerts are on for ${waited.length === 1 ? waited[0].name : waited.length}` : 'Alerts';
+  const focused = document.activeElement?.dataset?.watch;
+  $('x-list').replaceChildren(...waited.map(({ text, name, planes: found }) => {
+    const item = document.createElement('li');
+    const open = resultButton(name, found.length ? `${found.length} in the air` : 'none here now', () => found.length && goToNow(found[0]));
+    open.dataset.watch = `open ${text}`;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'remove';
+    remove.dataset.watch = `remove ${text}`;
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `No more alerts for ${name}`);
+    remove.addEventListener('click', () => {
+      watched = unwatch(storage, text);
+      showAlerts();
+    });
+    item.append(open, remove);
+    return item;
+  }));
+  if (focused) $('watch').querySelector(`[data-watch="${CSS.escape(focused)}"]`)?.focus();
+}
+$('x-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  watched = watch(storage, $('x-text').value);
+  $('x-text').value = '';
+  showAlerts();
+});
 
 // ---- Around the world ----
 
