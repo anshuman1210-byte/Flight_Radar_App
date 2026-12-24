@@ -9,6 +9,7 @@ import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProg
 import {
   airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
 } from './airports.js';
+import { createHistory } from './history.js';
 import { PHOTOS, PHOTO_SEA, latestRain, nightRing, warningHeights, warningShapes, warningTitle } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
@@ -20,6 +21,10 @@ const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
+const memory = createHistory();
+let replayAt = null; // the moment being replayed, in seconds, or null when the map is live
+let past = new Map(); // the aircraft as they were at that moment
+let playing = false;
 let loadedArea = null;
 let loadedFor = null; // the view it was loaded for
 let clockOffset = 0; // the provider's time minus this computer's time, in seconds
@@ -37,6 +42,8 @@ let nextLoadAt = 0;
 let request = null; // the load under way, and the view it is for
 
 const time = () => Date.now() / 1000 + clockOffset;
+const moment = () => replayAt ?? time(); // what the map is showing
+const shown = () => (replayAt === null ? planes : past);
 
 function savedView() {
   try {
@@ -92,6 +99,7 @@ async function api(path, params, signal) {
 }
 
 function displayed(plane, t = time(), ms = performance.now()) {
+  if (plane.still) return [plane.lon, plane.lat];
   const [lon, lat] = project(plane, t);
   const left = plane.ease ? 1 - (ms - plane.ease.start) / SETTLE : 0;
   if (left <= 0) return [lon, lat];
@@ -109,6 +117,7 @@ function beyond(plane, area) {
 function receive(aircraft, area) {
   const ms = performance.now();
   const next = new Map();
+  memory.add(aircraft, time());
   for (const plane of aircraft) {
     const old = planes.get(plane.id);
     if (old && !calm.matches) {
@@ -134,7 +143,8 @@ function receive(aircraft, area) {
 
 function extendTrail(plane) {
   const last = trail.at(-1);
-  if (!last || plane.positionTime > last.time) trail.push({ time: plane.positionTime, lat: plane.lat, lon: plane.lon });
+  const { positionTime, lat, lon, altitude, speed } = plane;
+  if (!last || positionTime > last.time) trail.push({ time: positionTime, lat, lon, altitude, speed });
 }
 
 function schedule(seconds) {
@@ -169,7 +179,7 @@ async function load() {
   showStatus();
 }
 
-const waitText = (s) => (s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${Math.round(s / 3600)} hours`);
+const waitText = (s) => (s < 90 ? `${Math.round(s)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${Math.round(s / 3600)} hours`);
 
 // Check a few times a second while the map moves, so new planes load before they are needed.
 let moveTimer = null;
@@ -232,7 +242,7 @@ function draw() {
   const t = time();
   const ms = performance.now();
   const features = [];
-  for (const plane of planes.values()) {
+  for (const plane of shown().values()) {
     if (!visible(plane)) continue;
     const chosen = plane.id === selectedId;
     if (!chosen && (plane.lat < near.south || plane.lat > near.north || plane.lon < near.west || plane.lon > near.east)) continue;
@@ -253,22 +263,26 @@ function draw() {
   source.setData(collection(features));
   drawn = features.length;
 
-  const selected = planes.get(selectedId);
+  const selected = shown().get(selectedId);
   const here = selected && displayed(selected, t, ms);
   if (here || pathDrawn) {
     pathDrawn = Boolean(here);
-    map.getSource('trail').setData(lines(here ? [...trail.map((p) => [p.lon, p.lat]), here] : []));
+    map.getSource('trail').setData(lines(here ? [...flown().map((p) => [p.lon, p.lat]), here] : []));
     const ahead = here && route && !selected.onGround && routeProgress(route, { lon: here[0], lat: here[1] });
     map.getSource('ahead').setData(lines(ahead ? greatCircle({ lon: here[0], lat: here[1] }, route.destination) : []));
   }
   if (following && here && !map.isMoving()) map.easeTo({ center: here, offset: clearOfPanel(), duration: 0 });
 }
 
+/** The selected plane's path, up to the moment on the map. */
+const flown = () => (replayAt === null ? trail : trail.filter((p) => p.time <= replayAt));
+
 let lastDraw = 0;
 function frame(ms) {
   // While the map is moving, leave the computer free to scroll it smoothly.
   const gap = calm.matches || drawn > 2000 ? 1000 : drawn > 500 || map.isMoving() ? 250 : 66;
   if (ms - lastDraw >= gap) {
+    if (playing) playOn(Math.min(1000, ms - lastDraw));
     lastDraw = ms;
     draw();
   }
@@ -369,7 +383,7 @@ const airportAt = (point) => nearestAt(point, ['airports-small', 'airports-large
 map.on('click', (e) => {
   const id = planeAt(e.point);
   // Parked planes cover their airport until you zoom in. The airport's panel lists them anyway.
-  const parked = planes.get(id)?.onGround && map.getZoom() < 11;
+  const parked = shown().get(id)?.onGround && map.getZoom() < 11;
   const code = id && !parked ? null : airportAt(e.point);
   if (code) openAirport(airports.find((a) => a.icao === code));
   else {
@@ -398,7 +412,7 @@ function select(id) {
   trail = [];
   route = null;
   follow(false);
-  const plane = planes.get(id);
+  const plane = shown().get(id);
   $('s-route').textContent = 'Looking up the route';
   $('s-line').hidden = true;
   $('s-from').replaceChildren();
@@ -407,7 +421,7 @@ function select(id) {
   $('s-photo').hidden = true;
   $('s-credit').textContent = 'Looking for a photo';
   if (plane) {
-    extendTrail(plane);
+    trail = [...memory.path(id)];
     loadPath(id);
     loadRoute(plane);
     loadAircraft(plane);
@@ -433,7 +447,8 @@ async function loadPath(id) {
   try {
     const { path } = await api('/api/track', { id });
     if (selectedId !== id || !path.length) return;
-    trail = [...path, ...trail.filter((p) => p.time > path.at(-1).time)];
+    const known = (p) => trail.some((q) => Math.abs(q.time - p.time) < 15);
+    trail = [...path.filter((p) => !known(p)), ...trail].sort((a, b) => a.time - b.time);
   } catch {}
 }
 
@@ -446,7 +461,7 @@ const place = (element, airport) => {
 async function loadRoute(plane) {
   const found = await findRoute(plane.callsign);
   if (selectedId !== plane.id) return;
-  const fits = found && routeProgress(found, planes.get(plane.id));
+  const fits = found && routeProgress(found, shown().get(plane.id) ?? plane);
   $('s-airline').textContent = found?.airline ?? '';
   if (!fits) {
     $('s-route').textContent = 'No known route for this callsign';
@@ -461,8 +476,8 @@ async function loadRoute(plane) {
 
 async function loadAircraft(plane) {
   const found = await findAircraft(plane.id);
-  const current = planes.get(plane.id);
-  if (!found || !current) return;
+  const current = planes.get(plane.id) ?? plane;
+  if (!found) return;
   // Model names never change, so they can ride along with the plane.
   models.set(plane.id, found.model);
   current.registration ??= found.registration;
@@ -477,7 +492,7 @@ async function loadPhoto(id) {
     return;
   }
   $('s-photo').src = photo.src;
-  $('s-photo').alt = `Aircraft ${planes.get(id)?.registration ?? id.toUpperCase()}`;
+  $('s-photo').alt = `Aircraft ${shown().get(id)?.registration ?? id.toUpperCase()}`;
   $('s-photo').hidden = false;
   const link = document.createElement('a');
   link.href = photo.link;
@@ -511,7 +526,7 @@ function showRoute(plane) {
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
 function showStrip() {
-  const plane = planes.get(selectedId);
+  const plane = shown().get(selectedId);
   $('strip').hidden = !plane;
   if (!plane) return;
   const set = (id, text) => {
@@ -525,7 +540,7 @@ function showStrip() {
   set('s-speed', speedText(plane));
   set('s-heading', headingText(plane));
   set('s-squawk', plane.squawk ?? 'None');
-  const silent = Math.max(0, Math.round(time() - plane.lastContact));
+  const silent = Math.max(0, Math.round(moment() - plane.lastContact));
   set('s-seen', `${waitText(silent).replace('seconds', 'sec').replace('minutes', 'min')} ago`);
   const alert = emergencyText(plane) ?? (silent > 60 ? 'Signal lost, showing last known position' : null);
   $('s-alert').hidden = !alert;
@@ -536,7 +551,7 @@ function showStrip() {
 $('follow').addEventListener('click', () => {
   follow(!following);
   if (following) {
-    map.easeTo({ center: displayed(planes.get(selectedId)), offset: clearOfPanel(), zoom: Math.max(map.getZoom(), 8) });
+    map.easeTo({ center: displayed(shown().get(selectedId)), offset: clearOfPanel(), zoom: Math.max(map.getZoom(), 8) });
   }
 });
 $('close').addEventListener('click', () => select(null));
@@ -601,7 +616,7 @@ let boardsShown = '';
 
 function showTraffic() {
   if (!airport) return;
-  const traffic = airportTraffic(airport, planes.values());
+  const traffic = airportTraffic(airport, shown().values());
   const rows = Object.entries(BOARDS).map(([board, [title, detail]]) => [
     board, `${title}: ${traffic[board].length}`, traffic[board].slice(0, 4).map((t) => [t.plane.id, nameOf(t.plane), detail(t)]),
   ]);
@@ -614,7 +629,7 @@ function showTraffic() {
     $(`a-${board}-title`).textContent = title;
     $(`a-${board}`).replaceChildren(...list.map(([id, name, detail]) => {
       const item = document.createElement('li');
-      item.append(resultButton(name, detail, () => planes.has(id) && goTo(planes.get(id))));
+      item.append(resultButton(name, detail, () => shown().has(id) && goTo(shown().get(id))));
       item.firstChild.dataset.plane = id;
       return item;
     }));
@@ -677,7 +692,7 @@ async function openItem({ kind, code }) {
     if (found) goToAirport(found);
     return;
   }
-  const nearby = [...planes.values()].find((p) => p.callsign === code);
+  const nearby = [...shown().values()].find((p) => p.callsign === code);
   if (nearby) return goTo(nearby);
   $('query').value = code;
   const found = await searchWorld();
@@ -758,7 +773,7 @@ function showResults(list, wide = false, exactOnly = false) {
   }
 }
 
-const searchHere = () => showResults(searchAircraft([...planes.values()], $('query').value));
+const searchHere = () => showResults(searchAircraft([...shown().values()], $('query').value));
 
 async function searchWorld() {
   const query = $('query').value;
@@ -776,12 +791,16 @@ async function searchWorld() {
 }
 
 function goTo(plane) {
-  if (!planes.has(plane.id)) planes.set(plane.id, plane);
+  if (!shown().has(plane.id)) {
+    replay(null);
+    if (!planes.has(plane.id)) planes.set(plane.id, plane);
+    memory.add([plane], time());
+  }
   clearSearch();
   closeAirport();
   select(plane.id);
   map.flyTo({
-    center: displayed(planes.get(plane.id)),
+    center: displayed(shown().get(plane.id)),
     offset: clearOfPanel(),
     zoom: Math.max(map.getZoom(), 8),
     animate: !calm.matches,
@@ -792,7 +811,7 @@ $('query').addEventListener('input', searchHere);
 $('search').addEventListener('submit', (e) => {
   e.preventDefault();
   if (!$('query').value.trim()) return;
-  const [first] = searchAircraft([...planes.values()], $('query').value);
+  const [first] = searchAircraft([...shown().values()], $('query').value);
   const [place] = searchAirports(airports, $('query').value);
   if (place && (!first || isCode(place, $('query').value))) goToAirport(place);
   else if (first) goTo(first);
@@ -815,6 +834,58 @@ function applyFilters() {
 $('filter-form').addEventListener('input', applyFilters);
 $('filter-form').addEventListener('reset', () => setTimeout(applyFilters)); // once the fields are empty
 $('filter-form').addEventListener('submit', (e) => e.preventDefault());
+
+// ---- Replay ----
+
+const REPLAY_SPEED = 30;
+const clockText = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+
+/** Shows the map as it was at a moment, in seconds, or live again with null. */
+function replay(at) {
+  replayAt = at;
+  past = at === null ? new Map() : memory.at(at);
+  if (at === null) playing = false;
+  draw();
+  showAll();
+}
+
+function playOn(ms) {
+  const next = replayAt + (ms / 1000) * REPLAY_SPEED;
+  if (next >= time() - 1) return replay(null);
+  replayAt = next;
+  past = memory.at(next);
+  $('r-time').value = next;
+}
+
+function showReplay() {
+  const length = memory.start === null ? 0 : time() - memory.start;
+  const ready = length > 60;
+  const slider = $('r-time');
+  slider.min = memory.start ?? 0;
+  slider.max = ready ? time() : 1;
+  slider.value = moment();
+  slider.disabled = $('r-play').disabled = !ready;
+  $('r-live').disabled = replayAt === null;
+  $('r-play').textContent = playing ? 'Pause' : 'Play';
+  $('replay').classList.toggle('on', replayAt !== null);
+  const text = !ready
+    ? 'Keep this page open for a minute, then replay what it saw.'
+    : replayAt === null
+      ? `Live now. Goes back ${waitText(length)}.`
+      : `${clockText.format((replayAt - clockOffset) * 1000)}, ${waitText(Math.max(1, Math.round(time() - replayAt)))} ago`;
+  if ($('r-clock').textContent !== text) $('r-clock').textContent = text;
+  slider.setAttribute('aria-valuetext', text);
+}
+$('r-time').addEventListener('input', () => {
+  playing = false;
+  const at = Number($('r-time').value);
+  replay(at >= time() - 3 ? null : at);
+});
+$('r-play').addEventListener('click', () => {
+  playing = !playing;
+  replay(replayAt ?? memory.start);
+});
+$('r-live').addEventListener('click', () => replay(null));
 
 // ---- Map layers ----
 
@@ -895,14 +966,13 @@ $('show-warnings').addEventListener('change', showWarnings);
 function openWarnings({ point, lngLat }) {
   const found = new Set(map.queryRenderedFeatures(point, { layers: ['warnings'] }).map((f) => f.properties.index));
   if (!found.size) return;
-  const clock = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
   const list = document.createElement('ul');
   for (const index of found) {
     const warning = warnings[index];
     const item = document.createElement('li');
     const title = document.createElement('b');
     title.textContent = warningTitle(warning);
-    item.append(title, `${warningHeights(warning)}, until ${clock.format(warning.until * 1000)}`);
+    item.append(title, `${warningHeights(warning)}, until ${clockText.format(warning.until * 1000)}`);
     list.append(item);
   }
   new Popup({ maxWidth: '260px', className: 'warnings' }).setLngLat(lngLat).setDOMContent(list).addTo(map);
@@ -923,13 +993,13 @@ function showStatus() {
     const area = view();
     let count = 0;
     let all = 0;
-    for (const p of planes.values()) {
+    for (const p of shown().values()) {
       if (p.lat < area.south || p.lat > area.north || p.lon < area.west || p.lon > area.east) continue;
       all++;
       if (visible(p)) count++;
     }
     const total = passes ? ` of ${all.toLocaleString('en-US')}` : '';
-    text = `${count.toLocaleString('en-US')}${total} aircraft in view, updated ${Math.round((Date.now() - updatedAt) / 1000)} sec ago`;
+    text = `${count.toLocaleString('en-US')}${total} aircraft in view, ${replayAt === null ? `updated ${Math.round((Date.now() - updatedAt) / 1000)} sec ago` : 'replayed'}`;
     if (loadedArea?.partial) text += '. Zoom in to see planes across the whole map.';
   }
   if (text && $('status').textContent !== text) $('status').textContent = text;
@@ -946,8 +1016,10 @@ $('ground').addEventListener('change', () => {
   draw();
   showStatus();
 });
-setInterval(() => {
+function showAll() {
   showStatus();
   showStrip();
   showTraffic();
-}, 1000);
+  showReplay();
+}
+setInterval(showAll, 1000);

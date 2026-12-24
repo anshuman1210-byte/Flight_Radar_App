@@ -8,6 +8,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
+import { createHistory } from '../public/history.js';
 import { nightRing, sunAt, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
@@ -198,6 +199,36 @@ test('current weather warnings come from both lists, even when one is down', asy
   assert.deepEqual(warningShapes(warnings)[0].geometry.coordinates, [[[[1, 2], [3, 4], [1, 2]]]]);
   down = true;
   assert.equal((await createWeather(options).getWarnings()).warnings.length, 2);
+});
+
+test('traffic seen earlier can be replayed', () => {
+  const memory = createHistory({ keep: 300 });
+  const plane = (id, positionTime, lon, more) =>
+    ({ id, callsign: id, positionTime, lat: 0, lon, altitude: lon * 1000, speed: 100, track: 90, onGround: false, ...more });
+  memory.add([plane('a', 1000, 1), plane('b', 1000, 5)], 1000);
+  memory.add([plane('a', 1020, 2)], 1020);
+  memory.add([plane('a', 1020, 2)], 1040); // the same report again
+  memory.add([plane('a', 1200, 9, { callsign: 'new' })], 1200);
+  assert.equal(memory.start, 1000);
+  assert.deepEqual(memory.path('a').map((p) => p.time), [1000, 1020, 1200]);
+  assert.deepEqual(memory.path('nobody'), []);
+
+  const half = memory.at(1010).get('a');
+  assert.deepEqual([half.lon, half.altitude, half.lastContact, half.callsign], [1.5, 1500, 1000, 'new']);
+  const on = memory.at(1050).get('b'); // no report since 1000, so carried on at its speed
+  assert.ok(on.lon > 5.04 && on.lon < 5.05);
+  assert.deepEqual([...memory.at(1100).keys()], []); // both were silent for too long
+  assert.equal(memory.at(1200).get('a').lon, 9);
+  assert.equal(memory.at(999).size, 0);
+
+  memory.add([plane('a', 1410, 10)], 1410);
+  assert.equal(memory.start, 1110);
+  assert.deepEqual(memory.path('a').map((p) => p.time), [1020, 1200, 1410]); // one report from before is kept
+  assert.deepEqual(memory.path('b'), []);
+
+  const small = createHistory({ limit: 100 });
+  for (let t = 0; t <= 600; t += 20) small.add(Array.from({ length: 10 }, (_, i) => plane(`p${i}`, t, 1)), t);
+  assert.ok(small.start > 300 && small.start < 600, `starts at ${small.start}`);
 });
 
 test('flights and airports can be saved, removed and linked to', () => {
