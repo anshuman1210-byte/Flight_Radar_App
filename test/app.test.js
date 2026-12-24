@@ -27,6 +27,7 @@ import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, run
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
+import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
 import { readWatched, unwatch, watch, watchName, watchedPlanes } from '../public/watch.js';
 import { cityNear, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
@@ -802,6 +803,43 @@ test('the FAA is asked once for everyone, and left alone for a minute after a fa
   assert.deepEqual(await Promise.all([getTracks(), getTracks()]), [{ tracks: [] }, { tracks: [] }]);
   assert.equal(calls, 2);
   assert.deepEqual((await handleApi({ getTracks }, new URL('http://x/api/tracks'))).body, { tracks: [] });
+});
+
+test('messages tell about each plane once, the most urgent first', () => {
+  const plane = (id, callsign) => ({ id, callsign, registration: null });
+  const seen = new Set();
+  const emergency = { plane: plane('a', 'DAL1'), text: 'Emergency code (7700)', urgent: true };
+  const emirates = (...planes) => [{ text: 'emirates', name: 'Emirates', planes }];
+  const told = (...found) => messagesFor(...found, seen).map(({ tag, title, body, plane: { id } }) => [tag, title, body, id]);
+  assert.deepEqual(told([], emirates(plane('b', 'UAE1'))), [['watch emirates', 'Emirates', 'UAE1, in the air', 'b']]);
+  assert.deepEqual(told([emergency], emirates(plane('b', 'UAE1'), plane('c', 'UAE2'), plane('d', 'UAE3'))), [
+    ['a', 'DAL1', 'Emergency code (7700)', 'a'], ['watch emirates', 'Emirates', 'UAE2 and 1 more in the air', 'c'],
+  ]);
+  assert.deepEqual(told([emergency], emirates(plane('c', 'UAE2'))), []);
+  const many = Array.from({ length: 9 }, (_, i) => ({ ...emergency, plane: plane(`e${i}`, `X${i}`) }));
+  assert.equal(told(many, []).length, 4);
+  const kept = new Map();
+  const box = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) };
+  const wishes = [wantsMessages(box), (keepWish(box, true), wantsMessages(box)), (keepWish(box, false), wantsMessages(box)), wantsMessages(null)];
+  assert.deepEqual(wishes, [false, true, false, false]);
+});
+
+test('a click on a message opens the flight in the page, or in a new one', async () => {
+  const on = {};
+  const done = [];
+  let pages = [{ postMessage: (message) => done.push(message), focus: async () => done.push('focus') }];
+  runInNewContext(await readFile(new URL('../public/sw.js', import.meta.url), 'utf8'), {
+    self: { addEventListener: (type, run) => (on[type] = run), clients: { matchAll: async () => pages, openWindow: async (url) => done.push(url) } },
+  });
+  const click = async () => {
+    let wait;
+    on.notificationclick({ notification: { close: () => done.push('close'), data: { id: 'a', link: '#flight=DAL1' } }, waitUntil: (p) => (wait = p) });
+    await wait;
+  };
+  await click();
+  pages = [];
+  await click();
+  assert.deepEqual(done.map((item) => (item.id ? { ...item } : item)), ['close', { id: 'a', link: '#flight=DAL1' }, 'focus', 'close', '/#flight=DAL1']);
 });
 
 test('without a connection the app opens from its kept files, and live data is never kept', async () => {

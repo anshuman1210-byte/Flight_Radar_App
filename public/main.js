@@ -29,6 +29,7 @@ import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
+import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
@@ -237,8 +238,9 @@ async function loadFar() {
 function schedule(seconds) {
   clearTimeout(pollTimer);
   nextLoadAt = Date.now() + seconds * 1000;
-  // setTimeout cannot wait longer than about 24 days.
-  if (!document.hidden) pollTimer = setTimeout(load, Math.min(seconds * 1000, 2 ** 31 - 1));
+  if (document.hidden && !lookingOut()) return;
+  const wait = document.hidden ? Math.max(seconds, LOOK_EVERY) : seconds;
+  pollTimer = setTimeout(load, Math.min(wait * 1000, 2 ** 31 - 1)); // it cannot wait longer than about 24 days
 }
 
 async function load() {
@@ -250,6 +252,7 @@ async function load() {
     if (current !== request) return;
     clockOffset = data.time - Date.now() / 1000;
     receive(data.aircraft, data.area);
+    if (document.hidden && lookingOut()) sendMessages();
     showGps();
     loadedArea = data.area;
     loadedFor = current.view;
@@ -300,8 +303,9 @@ function afterMove() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) clearTimeout(pollTimer);
-  else schedule(Math.max(0, (nextLoadAt - Date.now()) / 1000));
+  if (document.hidden) startLookout();
+  else clearMessages();
+  schedule(Math.max(0, (nextLoadAt - Date.now()) / 1000));
 });
 
 // ---- Drawing ----
@@ -1942,14 +1946,21 @@ setInterval(() => {
 let alertsShown = '';
 let watched = readWatched(storage);
 
-/** Points out emergencies, saved flights and what someone waits for among the planes loaded, which reach past the edge of the map. */
-function showAlerts() {
+/** Emergencies, saved flights and what someone waits for among the planes loaded, which reach past the edge of the map. */
+function findAlerts() {
   const saved = new Set(readSaved(storage).filter((item) => item.kind === 'flight').map((item) => item.code));
   const { lng, lat } = map.getCenter();
-  const waited = watchedPlanes(watched, planes.values(), (plane) => distanceNm({ lat, lon: lng }, plane));
+  return {
+    found: alertsFor(planes.values(), saved),
+    waited: watchedPlanes(watched, planes.values(), (plane) => distanceNm({ lat, lon: lng }, plane)),
+  };
+}
+
+function showAlerts() {
+  const { found, waited } = findAlerts();
   showWatched(waited);
   const alerts = [
-    ...alertsFor(planes.values(), saved).filter(({ plane }) => plane.id !== selectedId).slice(0, 3)
+    ...found.filter(({ plane }) => plane.id !== selectedId).slice(0, 3)
       .map((alert) => ({ ...alert, name: nameOf(alert.plane) })),
     ...($('watch').open ? [] : waited).map(({ name, planes: found }) => ({ name, found, plane: found.find(({ id }) => id !== selectedId) })).filter(({ plane }) => plane).slice(0, 3)
       .map(({ name, found, plane }) => ({ name, plane, text: found.length > 1 ? `${found.length} in the air` : `${nameOf(plane)}, in the air` })),
@@ -2005,6 +2016,61 @@ $('x-form').addEventListener('submit', (e) => {
   watched = watch(storage, $('x-text').value);
   $('x-text').value = '';
   showAlerts();
+});
+
+// The browser shows messages through sw.js, which also hears about clicks on them.
+const helper = () => navigator.serviceWorker?.getRegistration();
+const canSend = 'Notification' in window && 'ServiceWorkerRegistration' in window && 'showNotification' in ServiceWorkerRegistration.prototype;
+const allowed = () => canSend && Notification.permission === 'granted';
+let outSince = 0; // when the page went out of sight
+let seen = new Set(); // what was there by then, or told since
+
+const lookingOut = () => $('x-notify').checked && allowed() && Date.now() - outSince < LOOK_FOR * 1000;
+
+function startLookout() {
+  outSince = Date.now();
+  seen = new Set();
+  const { found, waited } = findAlerts();
+  messagesFor(found, waited, seen);
+}
+
+async function sendMessages() {
+  const { found, waited } = findAlerts();
+  const messages = messagesFor(found, waited, seen);
+  try {
+    const sender = messages.length && (await helper());
+    for (const { tag, title, body, plane } of messages) {
+      const link = plane.callsign ? linkTo({ kind: 'flight', code: plane.callsign }) : '';
+      await sender?.showNotification(title, { tag, body, icon: '/icon-192.png', renotify: true, data: { id: plane.id, link } });
+    }
+  } catch {} // the permission may be gone
+}
+
+async function clearMessages() {
+  if (!allowed()) return;
+  const sender = await helper();
+  for (const message of (await sender?.getNotifications()) ?? []) message.close();
+}
+
+navigator.serviceWorker?.addEventListener('message', ({ data: { id, link } }) => {
+  if (planes.has(id)) goToNow({ id });
+  else if (link) location.hash = link;
+});
+
+$('x-messages').hidden = !canSend;
+$('x-notify').checked = wantsMessages(storage) && allowed();
+$('x-notify').addEventListener('change', async () => {
+  let note = '';
+  if ($('x-notify').checked) {
+    const answer = await Notification.requestPermission();
+    if (answer === 'denied') note = 'Your browser blocks notifications from this page. You can allow them in its settings for this site.';
+    else if (answer === 'granted' && !(await helper())) note = 'Your browser does not allow this here. A private window may be the reason.';
+    else if (answer === 'granted') note = `Keep this page open. It looks for new planes every ${LOOK_EVERY / 60} minutes, for up to ${LOOK_FOR / 3600} hours.`;
+    $('x-notify').checked = answer === 'granted' && Boolean(await helper());
+  }
+  keepWish(storage, $('x-notify').checked);
+  $('x-note').textContent = note;
+  $('x-note').hidden = !note;
 });
 
 // ---- Around the world ----
