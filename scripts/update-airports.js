@@ -51,7 +51,9 @@ const runways = {};
 for (const r of allRunways) {
   const icao = codes.get(r.airport_ident);
   if (!icao || r.closed === '1' || !/^\d/.test(r.le_ident) || !/^\d/.test(r.he_ident)) continue; // skips helicopter pads
-  (runways[icao] ??= []).push([r.le_ident, r.he_ident, Number(r.length_ft) || 0, headingOf(r)]);
+  // Where both ends are, for telling which runway a plane is using. Good to about 10 metres.
+  const ends = ['le_latitude_deg', 'le_longitude_deg', 'he_latitude_deg', 'he_longitude_deg'].map((key) => r[key] && round(r[key], 4));
+  (runways[icao] ??= []).push([r.le_ident, r.he_ident, Number(r.length_ft) || 0, headingOf(r), ...(ends.every(Boolean) ? ends : [])]);
 }
 for (const list of Object.values(runways)) list.sort((a, b) => b[2] - a[2]);
 

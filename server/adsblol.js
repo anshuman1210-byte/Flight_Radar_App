@@ -34,6 +34,15 @@ function instruments(a) {
   return known.length && a.alt_baro !== 'ground' ? { instruments: Object.fromEntries(known) } : null;
 }
 
+const SURE = 8; // the accuracy grade that means a position good to about 90 metres
+
+/** Whether a plane's GPS works. Only newer planes say how sure they are of their position. */
+function gps(a) {
+  if (a.gpsOkBefore != null) return { gps: 'bad' }; // it stopped sending a position it had before
+  if (!a.type?.startsWith('adsb') || typeof a.nac_p !== 'number') return null;
+  return { gps: a.nac_p < SURE ? 'bad' : 'good' };
+}
+
 export function toAircraft(a, now) {
   const onGround = a.alt_baro === 'ground';
   return {
@@ -53,6 +62,7 @@ export function toAircraft(a, now) {
     squawk: a.squawk ?? null,
     category: category(a.category),
     ...instruments(a),
+    ...gps(a),
   };
 }
 

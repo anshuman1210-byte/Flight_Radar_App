@@ -1,22 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import { createApp } from '../server/app.js';
 import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
-import { createWeather } from '../server/weather.js';
+import { createWeather, toSky } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
+import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
-import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
+import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
 import { cityNear, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
@@ -214,6 +218,45 @@ test('current weather warnings come from both lists, even when one is down', asy
   assert.equal((await createWeather(options).getWarnings()).warnings.length, 2);
 });
 
+test('airports are sorted by their weather for landing', async () => {
+  const csv = [
+    'raw_text,station_id,observation_time,latitude,flight_category,metar_type',
+    '"SPECI EGLL, WITH A COMMA",EGLL,1970-01-01T02:50:00.000Z,51.5,IFR,SPECI',
+    '"METAR EGLL",EGLL,1970-01-01T02:20:00.000Z,51.5,VFR,METAR', // older than the one above
+    '"METAR VOMM",VOMM,1970-01-01T02:30:00.000Z,13,MVFR,METAR',
+    '"METAR KJFK",KJFK,1970-01-01T02:30:00.000Z,40.6,,METAR',
+    'METAR OMDB,OMDB,1970-01-01T02:30:00.000Z,25.2,VFR,METAR',
+    '"METAR YSSY",YSSY,1969-12-31T20:00:00.000Z,-33.9,VFR,METAR', // too old
+  ].join('\n');
+  const sky = { VFR: ['OMDB'], MVFR: ['VOMM'], IFR: ['EGLL'], LIFR: [] };
+  assert.deepEqual(toSky(csv, 10_800), sky);
+
+  const zipped = gzipSync(csv);
+  const answers = [new Response(null, { status: 503 }), new Response(zipped.subarray(0, 40)), new Response(zipped)];
+  let calls = 0;
+  const { getSky } = createWeather({ now: () => 10_800_000, patience: [500, 500, 500], fetch: async () => answers[calls++] });
+  assert.deepEqual(await Promise.all([getSky(), getSky()]), [{ sky }, { sky }]); // no answer, then half of one, then all of it
+  assert.equal(calls, 3);
+  assert.deepEqual((await handleApi({ getSky }, new URL('http://x/api/sky'))).body, { sky });
+});
+
+test('the dark map changes colours and nothing else', () => {
+  const layers = [
+    { id: 'background', type: 'background', paint: { 'background-color': 'white' } },
+    { id: 'highway_minor', type: 'line', layout: { 'line-cap': 'round' }, paint: { 'line-color': 'grey', 'line-width': 2 } },
+    { id: 'label_city', type: 'symbol' },
+    { id: 'road_shield_us', type: 'symbol' }, // a white sign, which suits both
+    { id: 'gps', type: 'fill', paint: { 'fill-color': 'red' } },
+    { id: 'photos', type: 'raster' },
+  ];
+  const dark = darkened(layers);
+  assert.deepEqual(dark.map((l) => l.id), layers.map((l) => l.id));
+  assert.deepEqual([dark[1].paint['line-width'], dark[1].layout], [2, layers[1].layout]);
+  assert.notEqual(dark[1].paint['line-color'], 'grey');
+  assert.deepEqual(layers.map((l) => Object.keys(darkPaint(l)).length), [1, 1, 2, 0, 0, 0]);
+  assert.equal(dark[4].paint['fill-color'], 'red');
+});
+
 test('traffic seen earlier can be replayed', () => {
   const memory = createHistory({ keep: 300 });
   const plane = (id, positionTime, lon, more) =>
@@ -334,6 +377,25 @@ test('the wind picks the runways that point into it', async () => {
   const all = JSON.parse(await readFile(new URL('../public/runways.json', import.meta.url)));
   assert.ok(Object.keys(all).length > 3000);
   assert.ok(Object.values(all).flat().every(([one, other, length, heading]) => one && other && length >= 0 && heading >= 0 && heading < 360));
+});
+
+test('planes show which runways are in use, even where two lie side by side', async () => {
+  const runways = JSON.parse(await readFile(new URL('../public/runways.json', import.meta.url), 'utf8')).EGLL;
+  const heathrow = { lat: 51.4706, lon: -0.4619, elevation: 83 };
+  const plane = (more) => ({ time: 1000, onGround: false, track: 270, climb: -3.5, altitude: 300, ...more });
+  const paths = [
+    [plane({ lat: 51.4652, lon: -0.32 })], // in line with the southern runway, coming down
+    [plane({ lat: 51.4652, lon: -0.28 }), plane({ lat: 51.4651, lon: -0.38, altitude: 150, time: 1020 })], // counts once
+    [plane({ lat: 51.4776, lon: -0.5, climb: 9 })], // leaving the northern one
+    [plane({ lat: 51.4776, lon: -0.32, altitude: 3000, climb: 0 })], // passing high above
+    [plane({ lat: 51.4652, lon: -0.32, track: 200 })], // crossing
+    [plane({ lat: 51.4776, lon: -0.6, track: 90, time: -2000 })], // long ago, the other way round
+  ];
+  const use = runwayUse(heathrow, runways, paths, 1030);
+  assert.deepEqual(use, { landing: ['27L'], takeoff: ['27R'], planes: 3 });
+  assert.equal(runwayUseText(use), 'In use: 27L for landing; 27R for take-off (3 planes seen)');
+  assert.equal(runwayUseText({ landing: ['09'], takeoff: ['09'], planes: 1 }), 'In use: 09 for landing and take-off (1 plane seen)');
+  assert.equal(runwayUseText(runwayUse(heathrow, runways.map((r) => r.slice(0, 4)), paths, 1030)), '');
 });
 
 test('a path is drawn in pieces by height, and stretches nobody saw are marked', () => {
@@ -601,6 +663,54 @@ test('instrument readings are passed on where a plane sends them', () => {
   assert.equal(instrumentsText(toAircraft(plane, 0)), '');
   assert.equal('instruments' in toAircraft({ ...plane, lat: 1 }, 0), false);
   assert.equal(toAircraft({ ...sent, alt_baro: 'ground' }, 0).instruments, undefined);
+});
+
+test('planes that are unsure of their position mark GPS trouble', () => {
+  const sent = { hex: 'abc123', type: 'adsb_icao', lat: 41, lon: 29, alt_baro: 9000 };
+  const gps = (more) => toAircraft({ ...sent, ...more }, 0).gps;
+  assert.deepEqual([gps({ nac_p: 10 }), gps({ nac_p: 0 }), gps({}), gps({ nac_p: 0, type: 'mlat' })], ['good', 'bad', undefined, undefined]);
+  assert.equal(gps({ type: 'mlat', gpsOkBefore: 5 }), 'bad');
+  assert.deepEqual([gpsLevel(1, 3), gpsLevel(2, 30), gpsLevel(4, 12)], ['fine', 'some', 'many']);
+
+  const map = createGpsMap();
+  const plane = (id, more) => ({ id, lat: 41, lon: 29, positionTime: 1000, gps: 'good', ...more });
+  map.add([plane('a'), plane('b', { gps: 'bad' }), plane('c', { onGround: true, gps: 'bad' }), plane('d', { gps: undefined })]);
+  assert.deepEqual(map.cells(1000), []); // two planes are too few to tell
+  map.add([plane('b', { gps: 'bad' }), plane('e', { gps: 'bad' }), plane('f', { lon: 60 })]);
+  const [cell, ...others] = map.cells(1000);
+  assert.deepEqual([others.length, cell.bad, cell.total, cell.level], [0, 2, 3, 'many']);
+  assert.equal(gpsText(cell), '2 of the 3 planes seen here had poor GPS');
+  assert.deepEqual(map.cells(5000), []); // an hour later that is old news
+});
+
+test('hexagons cover the map without gaps', () => {
+  for (const place of [{ lat: 41, lon: 29 }, { lat: -33.9, lon: 151.2 }, { lat: 78, lon: -15.6 }, { lat: 0, lon: 0 }]) {
+    const ring = outlineOf(hexagonAt(place));
+    assert.deepEqual(ring[0], ring[6]);
+    const [lons, lats] = [0, 1].map((i) => ring.map((p) => p[i]));
+    assert.ok(Math.min(...lons) <= place.lon && Math.max(...lons) >= place.lon && Math.min(...lats) <= place.lat && Math.max(...lats) >= place.lat);
+    for (const [lon, lat] of ring) {
+      const middle = { lon: lon * 0.98 + place.lon * 0.02, lat: lat * 0.98 + place.lat * 0.02 };
+      assert.equal(hexagonAt(middle).join(), hexagonAt(place).join()); // almost at a corner, and still the same one
+    }
+  }
+});
+
+test('planes in the sky come with where to look', () => {
+  const home = { lat: 47, lon: 8, height: 400 };
+  const above = lookAt(home, { lat: 47, lon: 8, altitude: 10_400 });
+  assert.deepEqual([Math.round(above.up), Math.round(above.miles * 1852)], [90, 10_000]);
+  const north = lookAt(home, { lat: 47 + 10 / 60, lon: 8, altitude: 400 + 18_520 }); // 10 miles off and 10 miles up
+  assert.ok(Math.abs(north.up - 45) < 0.2 && (north.direction < 0.1 || north.direction > 359.9));
+  assert.ok(lookAt(home, { lat: 47, lon: 11, altitude: 400 }).up < 0); // behind the curve of the earth
+  assert.equal(whereText({ direction: 268, up: 34.4 }), 'W, 34° up');
+  assert.equal(whereText({ direction: 268, up: 86 }), 'Straight up');
+  assert.deepEqual(onDome({ direction: 90, up: 0 }).map(Math.round), [100, -0]);
+  assert.deepEqual(onDome({ direction: 180, up: 45 }).map(Math.round), [0, 50]);
+
+  const plane = (id, more) => ({ id, lat: 47, lon: 8, altitude: 10_000, ...more });
+  const list = [plane('far', { lat: 47.9 }), plane('low', { lat: 47.3, altitude: 900 }), plane('parked', { onGround: true }), plane('east', { lon: 8.2 }), plane('top')];
+  assert.deepEqual(planesInSky(home, list, (p) => [p.lon, p.lat]).map(({ plane: { id } }) => id), ['top', 'east']);
 });
 
 test('worldwide lists are shared, and hold only planes in the air, nearest first', async () => {

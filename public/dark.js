@@ -1,0 +1,34 @@
+// The colours of the dark map, for each layer of the light one and for the app's own layers.
+const LAND = '#1c2740';
+const SEA = '#111a2e';
+const NAMES = '#dbe4f1';
+
+const OWN = {
+  night: { 'fill-color': '#000', 'fill-opacity': 0.42 },
+  'warnings-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
+  'airports-small': { 'text-color': NAMES, 'text-halo-color': SEA },
+  'airports-large': { 'text-color': NAMES, 'text-halo-color': SEA },
+  planes: { 'text-color': NAMES, 'text-halo-color': SEA },
+  selected: { 'text-color': '#ff9bd0', 'text-halo-color': SEA },
+  ahead: { 'line-color': '#f06bb0' },
+};
+
+/** Which colours a layer gets on the dark map, as paint properties. Anything else about it stays as it is. */
+export function darkPaint({ id, type }) {
+  if (OWN[id]) return OWN[id];
+  if (type === 'background') return id === 'background' ? { 'background-color': LAND } : {};
+  if (type === 'symbol') return id.includes('shield') ? {} : { 'text-color': '#a9b7cd', 'text-halo-color': LAND };
+  if (type !== 'fill' && type !== 'line') return {};
+  const color = /^water/.test(id) ? SEA
+    : /^boundary/.test(id) ? '#64769a'
+      : /casing|pier|area/.test(id) ? LAND
+        : /^(highway|tunnel|road|railway|aeroway)/.test(id) ? '#33435f'
+          : /^building/.test(id) ? '#28354f'
+            : /^(park|land)/.test(id) ? '#212e49'
+              : null;
+  if (!color) return {};
+  return { [`${type}-color`]: color, ...(id === 'building' && { 'fill-outline-color': '#33435f' }) };
+}
+
+/** The layers of a map style in the dark colours. */
+export const darkened = (layers) => layers.map((layer) => ({ ...layer, paint: { ...layer.paint, ...darkPaint(layer) } }));

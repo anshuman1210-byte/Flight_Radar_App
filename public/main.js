@@ -1,5 +1,5 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
+import { SELECTED, SHAPES, addAirportIcons, addPlaneIcons } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
@@ -8,16 +8,19 @@ import {
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
 import {
-  airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayWindText, runwaysText, searchAirports, temperatureText,
-  visibilityText, windText,
+  LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
+  temperatureText, visibilityText, windText,
 } from './airports.js';
 import { openCockpit } from './cockpit.js';
+import { darkPaint, darkened } from './dark.js';
+import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
 import { createHistory } from './history.js';
 import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import {
   PHOTOS, PHOTO_SEA, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
+import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
@@ -42,8 +45,11 @@ try {
   if (Object.hasOwn(LABELS, saved ?? '')) $('labels').value = saved;
 } catch {}
 
+$('theme').value = document.documentElement.dataset.theme ?? 'light';
+
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 const memory = createHistory();
+const gpsMap = createGpsMap();
 let replayAt = null; // the moment being replayed, in seconds, or null when the map is live
 let past = new Map(); // the aircraft as they were at that moment
 let playing = false;
@@ -78,9 +84,20 @@ function savedView() {
   return { center: [8.4, 47.2], zoom: 6.8 };
 }
 
+const isDark = () => $('theme').value === 'dark';
+const lightPaint = new Map(); // layer id -> its colours on the light map
+
+/** Runs before the map first shows, so a dark map does not start with a white flash. */
+function dressed(_, style) {
+  const layers = style.layers.map((layer) => (layer.id === 'water' ? { ...layer, paint: { ...layer.paint, 'fill-color': '#bcd6e6' } } : layer));
+  for (const { id, paint } of layers) lightPaint.set(id, paint ?? {});
+  return { ...style, layers: isDark() ? darkened(layers) : layers };
+}
+
 const map = new MapView({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/positron',
+  transformStyle: dressed,
   ...savedView(),
   minZoom: 1.5,
   renderWorldCopies: false,
@@ -155,6 +172,7 @@ function receive(aircraft, area) {
   const ms = performance.now();
   const next = new Map();
   memory.add(aircraft, time());
+  gpsMap.add(aircraft);
   for (const plane of aircraft) {
     const old = planes.get(plane.id);
     if (old && !calm.matches) {
@@ -200,6 +218,7 @@ async function load() {
     if (current !== request) return;
     clockOffset = data.time - Date.now() / 1000;
     receive(data.aircraft, data.area);
+    showGps();
     loadedArea = data.area;
     loadedFor = current.view;
     updatedAt = Date.now();
@@ -341,10 +360,16 @@ function frame(ms) {
 }
 
 map.on('load', () => {
-  if (map.getLayer('water')) map.setPaintProperty('water', 'fill-color', '#bcd6e6');
   addPlaneIcons(map);
   map.addSource('night', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1a3d', 'fill-opacity': 0.28, 'fill-antialias': false } });
+  map.addSource('gps', { type: 'geojson', data: collection([]) });
+  const byLevel = (of) => ['match', ['get', 'level'], ...Object.keys(GPS_LEVELS).flatMap((level) => [level, of(level)]), of('fine')];
+  map.addLayer({
+    id: 'gps', type: 'fill', source: 'gps',
+    paint: { 'fill-color': byLevel((level) => GPS_LEVELS[level].color), 'fill-opacity': byLevel((level) => (level === 'fine' ? 0.14 : 0.38)) },
+  });
+  map.addLayer({ id: 'gps-edge', type: 'line', source: 'gps', paint: { 'line-color': byLevel((level) => GPS_LEVELS[level].color), 'line-opacity': 0.5 } });
   map.addSource('warnings', { type: 'geojson', data: collection([]), attribution: 'Weather: <a href="https://aviationweather.gov/">Aviation Weather Center</a>' });
   map.addLayer({ id: 'warnings', type: 'fill', source: 'warnings', paint: { 'fill-color': WARNING, 'fill-opacity': 0.13 } });
   map.addLayer({ id: 'warnings-edge', type: 'line', source: 'warnings', paint: { 'line-color': WARNING, 'line-width': 1.5 } });
@@ -353,7 +378,7 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
     paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
-  addAirportIcon(map);
+  addAirportIcons(map);
   map.addSource('airports', { type: 'geojson', data: collection([]) });
   const byZoom = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
   for (const [id, large, minzoom, size] of [
@@ -363,7 +388,7 @@ map.on('load', () => {
     map.addLayer({
       id, minzoom, type: 'symbol', source: 'airports', filter: ['==', ['get', 'large'], large],
       layout: {
-        'icon-image': 'airport-pin', 'icon-anchor': 'bottom', 'icon-size': size,
+        'icon-image': ['concat', 'airport-', ['get', 'sky']], 'icon-anchor': 'bottom', 'icon-size': size,
         'icon-allow-overlap': ['step', ['zoom'], false, 7, true], // far out, only as many as fit
         'text-field': ['step', ['zoom'], '', 5, ['get', 'iata']], 'text-optional': true,
         'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-anchor': 'bottom',
@@ -378,12 +403,17 @@ map.on('load', () => {
   showClouds();
   showRain();
   showWarnings();
+  showGps();
   loadAirports().then((list) => {
     airports = list;
-    map.getSource('airports').setData(collection(list.map(({ iata, icao, large, lon, lat }) => ({
-      type: 'Feature', properties: { iata, icao, large }, geometry: { type: 'Point', coordinates: [lon, lat] },
-    }))));
+    drawAirports();
+    showSky();
     openLink();
+  });
+  map.addSource('here', { type: 'geojson', data: collection([]) });
+  map.addLayer({
+    id: 'here', type: 'circle', source: 'here', layout: { visibility: 'none' },
+    paint: { 'circle-radius': 7, 'circle-color': SELECTED, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 },
   });
   map.addSource('trail', { type: 'geojson', data: collection([]) });
   map.addSource('tip', { type: 'geojson', data: collection([]) }); // from the last report to the plane
@@ -438,6 +468,8 @@ map.on('load', () => {
     paint: { ...paint, 'text-color': SELECTED },
     layout: { ...looks, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
   });
+  for (const { id, paint } of map.getStyle().layers) if (!lightPaint.has(id)) lightPaint.set(id, paint ?? {});
+  showTheme();
   requestAnimationFrame(frame);
   load();
 });
@@ -462,7 +494,7 @@ map.on('click', (e) => {
   if (icao) return openAirport(airports.find((a) => a.icao === icao));
   closeAirport();
   select(id ?? null);
-  if (!id) openWarnings(e);
+  if (!id) openNotes(e);
 });
 map.on('mousemove', (e) => {
   const { id, icao } = nearestAt(e.point);
@@ -546,7 +578,7 @@ function foldLists() {
   if (!panel) return;
   const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
   if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['filters', 'summary', 'world']) $(id).open = false;
+  for (const id of ['filters', 'summary', 'world', 'near']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -730,7 +762,7 @@ function showStrip() {
   set('s-squawk', plane.squawk ?? 'None');
   const silent = Math.max(0, Math.round(moment() - plane.lastContact));
   set('s-seen', `${waitText(silent).replace('seconds', 'sec').replace('minutes', 'min')} ago`);
-  const alert = emergencyText(plane) ?? (silent > 60 ? 'Signal lost, showing last known position' : null);
+  const alert = emergencyText(plane) ?? (silent > 60 ? 'Signal lost, showing last known position' : plane.gps === 'bad' ? 'Its GPS is not reliable right now' : null);
   $('s-alert').hidden = !alert;
   set('s-alert', alert ?? '');
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
@@ -845,10 +877,43 @@ $('cockpit').addEventListener('close', () => {
 
 function showAirports() {
   for (const id of ['airports-small', 'airports-large']) {
-    map.setLayoutProperty(id, 'visibility', $('show-airports').checked ? 'visible' : 'none');
+    map.setLayoutProperty(id, 'visibility', $('show-airports').checked || $('show-sky').checked ? 'visible' : 'none');
   }
 }
 $('show-airports').addEventListener('change', showAirports);
+
+let sky = null; // airport code -> a key of LANDING, while airports are coloured by their weather
+
+function drawAirports() {
+  map.getSource('airports')?.setData(collection(airports.map(({ iata, icao, large, lon, lat }) => ({
+    type: 'Feature',
+    properties: { iata, icao, large, sky: sky ? (sky.get(icao) ?? 'none') : 'plain' },
+    geometry: { type: 'Point', coordinates: [lon, lat] },
+  }))));
+}
+
+async function showSky() {
+  const on = $('show-sky').checked;
+  showAirports();
+  let name = 'Airport weather';
+  let found = null;
+  if (on) {
+    try {
+      const { sky: codes } = await api('/api/sky', {});
+      found = new Map(Object.entries(codes).flatMap(([level, list]) => list.map((icao) => [icao, level])));
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-sky').checked !== on) return; // switched while loading
+  const changed = sky || found;
+  sky = found;
+  $('sky-name').textContent = name;
+  $('sky-key').hidden = !sky;
+  if (changed) drawAirports();
+}
+$('show-sky').addEventListener('change', showSky);
+showScale('sky-key', LANDING);
 
 const WEATHER = { conditions: conditionsText, temperature: temperatureText, wind: windText, visibility: visibilityText };
 
@@ -899,6 +964,14 @@ function showWeather() {
   $('a-runways').hidden = !runways.length;
   $('a-runway-list').textContent = runwaysText(runways);
   $('a-runway-wind').textContent = runwayWindText(runways, weather);
+  showRunwayUse();
+}
+
+/** Which runways planes were seen using, which says more than the wind does. */
+function showRunwayUse() {
+  const text = runways.length ? runwayUseText(runwayUse(airport, runways, memory.paths(), moment())) : '';
+  $('a-runway-use').hidden = !text;
+  if ($('a-runway-use').textContent !== text) $('a-runway-use').textContent = text;
 }
 
 function closeAirport() {
@@ -919,6 +992,7 @@ let boardsShown = '';
 
 function showTraffic() {
   if (!airport) return;
+  showRunwayUse();
   const traffic = airportTraffic(airport, shown().values());
   const rows = Object.entries(BOARDS).map(([board, [title, detail]]) => [
     board, `${title}: ${traffic[board].length}`, traffic[board].slice(0, 4).map((t) => [t.plane.id, nameOf(t.plane), detail(t)]),
@@ -1205,6 +1279,17 @@ $('layers').addEventListener('change', () => {
   } catch {}
 });
 
+/** What the colours of a layer mean. */
+function showScale(id, levels) {
+  $(id).replaceChildren(...Object.values(levels).map(({ name, color }) => {
+    const item = document.createElement('li');
+    const swatch = document.createElement('i');
+    swatch.style.background = color;
+    item.append(swatch, name);
+    return item;
+  }));
+}
+
 /** The photos go over the drawn map, but under its names and borders. */
 function showPhotos() {
   const on = $('show-photos').checked;
@@ -1231,7 +1316,7 @@ async function showClouds() {
   if (on) {
     try {
       const taken = await latestClouds();
-      const tiles = cloudTiles(taken, $('show-photos').checked ? 'light' : 'dark');
+      const tiles = cloudTiles(taken, $('show-photos').checked || isDark() ? 'light' : 'dark');
       if (!map.getSource('clouds')) {
         const attribution = `Clouds: contains modified <a href="https://www.eumetsat.int/">EUMETSAT</a> Meteosat data ${taken.slice(0, 4)}`;
         // Seen from above the equator, the poles are out of sight.
@@ -1295,17 +1380,34 @@ async function showWarnings() {
 }
 $('show-warnings').addEventListener('change', showWarnings);
 
-/** Says what the warnings at a place are about. They often overlap. */
-function openWarnings({ point, lngLat }) {
-  const found = new Set(map.queryRenderedFeatures(point, { layers: ['warnings'] }).map((f) => f.properties.index));
-  if (!found.size) return;
+let gpsCells = [];
+
+function showGps() {
+  const on = $('show-gps').checked;
+  gpsCells = on ? gpsMap.cells(time()) : [];
+  $('gps-key').hidden = !gpsCells.length;
+  $('gps-none').hidden = !on || gpsCells.length > 0;
+  map.getSource('gps')?.setData(collection(gpsCells.map(({ ring, level }, index) => ({
+    type: 'Feature', properties: { index, level }, geometry: { type: 'Polygon', coordinates: [ring] },
+  }))));
+}
+$('show-gps').addEventListener('change', showGps);
+showScale('gps-key', GPS_LEVELS);
+
+/** Says what the warnings at a place are about, which often overlap, and how GPS does there. */
+function openNotes({ point, lngLat }) {
+  const at = (layer) => [...new Set(map.queryRenderedFeatures(point, { layers: [layer] }).map((f) => f.properties.index))];
+  const notes = [
+    ...at('warnings').map((i) => warnings[i]).map((w) => [warningTitle(w), `${warningHeights(w)}, until ${clockAt(w.until)}`]),
+    ...at('gps').map((i) => gpsCells[i]).map((cell) => [`GPS: ${GPS_LEVELS[cell.level].name.toLowerCase()}`, gpsText(cell)]),
+  ];
+  if (!notes.length) return;
   const list = document.createElement('ul');
-  for (const index of found) {
-    const warning = warnings[index];
+  for (const [name, text] of notes) {
     const item = document.createElement('li');
     const title = document.createElement('b');
-    title.textContent = warningTitle(warning);
-    item.append(title, `${warningHeights(warning)}, until ${clockAt(warning.until)}`);
+    title.textContent = name;
+    item.append(title, text);
     list.append(item);
   }
   new Popup({ maxWidth: '260px', className: 'warnings' }).setLngLat(lngLat).setDOMContent(list).addTo(map);
@@ -1316,6 +1418,7 @@ setInterval(() => {
   if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
+  if ($('show-sky').checked) showSky();
 }, 5 * 60_000);
 
 // ---- Alerts ----
@@ -1368,6 +1471,88 @@ async function showWorld() {
 }
 $('world').addEventListener('toggle', showWorld);
 $('w-list').addEventListener('change', showWorld);
+
+// ---- Planes near you ----
+
+let watcher = null; // where to look from; stays in this page
+
+/** Moves the map along, since only planes around the middle of the map are loaded. */
+function lookFrom(place) {
+  watcher = place;
+  const nearest = airports.reduce((best, a) => {
+    const miles = Math.abs(a.lat - place.lat) < 2 ? distanceNm(a, place) : Infinity;
+    return miles < best.miles ? { miles, elevation: a.elevation } : best;
+  }, { miles: 60, elevation: 0 });
+  watcher.height ??= nearest.elevation * 0.3048;
+  map.getSource('here')?.setData({ type: 'Point', coordinates: [watcher.lon, watcher.lat] });
+  replay(null);
+  const { x, y } = map.project([watcher.lon, watcher.lat]);
+  if (map.getZoom() < 7 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
+    map.flyTo({ center: [watcher.lon, watcher.lat], zoom: Math.max(map.getZoom(), 8.5), animate: !calm.matches });
+  }
+  showNear();
+}
+
+$('n-middle').addEventListener('click', () => {
+  const { lng, lat } = map.getCenter();
+  lookFrom({ lon: lng, lat });
+});
+$('n-here').addEventListener('click', () => {
+  if (!navigator.geolocation) return void ($('n-note').textContent = 'This browser cannot tell where you are. Use the map centre instead.');
+  $('n-note').textContent = 'Asking your browser where you are';
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => lookFrom({ lat: coords.latitude, lon: coords.longitude, height: coords.altitude ?? undefined }),
+    ({ code }) => {
+      $('n-note').textContent = code === 1
+        ? 'Your browser did not share your location. Allow it in the address bar, or use the map centre.'
+        : 'Your browser could not find your location. Try again, or use the map centre.';
+    },
+    { timeout: 15_000, maximumAge: 60_000 },
+  );
+});
+
+let nearShown = '';
+
+function showNear() {
+  const open = $('near').open;
+  if (map.getLayer('here')) map.setLayoutProperty('here', 'visibility', open ? 'visible' : 'none');
+  if (!open || !watcher) return;
+  const t = moment();
+  const seen = planesInSky(watcher, [...shown().values()].filter((p) => t - p.lastContact < 60), (p) => displayed(p));
+  for (const id of ['n-sky', 'n-caption']) $(id).removeAttribute('hidden');
+  const note = seen.length
+    ? `${seen.length} in the sky here, highest first. A fist held out at arm's length covers about 10°.`
+    : request || !updatedAt ? 'Loading planes' : 'No planes in the sky here right now.';
+  if ($('n-note').textContent !== note) $('n-note').textContent = note;
+
+  $('n-dots').replaceChildren(...seen.map((spot) => {
+    const { plane } = spot;
+    const mark = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const color = plane.id === selectedId ? SELECTED : BANDS.find(({ id }) => id === band(plane)).color;
+    const [x, y] = onDome(spot);
+    mark.setAttribute('d', SHAPES[shape(plane)]);
+    mark.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${plane.track ?? 0}) scale(.6)`);
+    mark.setAttribute('fill', color);
+    mark.addEventListener('click', () => goTo(plane));
+    return mark;
+  }));
+
+  const rows = seen.slice(0, 8).map((spot) => [spot.plane.id, nameOf(spot.plane), `${whereText(spot)}, ${distanceText(spot.miles)}`]);
+  // Rebuilding the list would take the focus away from a button, so only do it when something changed.
+  const now = JSON.stringify(rows);
+  if (now === nearShown) return;
+  nearShown = now;
+  const focused = document.activeElement?.dataset?.near;
+  $('n-planes').replaceChildren(...rows.map(([id, name, text]) => {
+    const item = document.createElement('li');
+    item.append(resultButton(name, text, () => shown().has(id) && goTo(shown().get(id))));
+    item.firstChild.dataset.near = id;
+    return item;
+  }));
+  if (focused) $('near').querySelector(`[data-near="${CSS.escape(focused)}"]`)?.focus();
+}
+$('near').addEventListener('toggle', showNear);
+for (const list of document.querySelectorAll('.finder details')) list.addEventListener('toggle', () => list.open && foldCredits());
 
 // ---- Status and key ----
 
@@ -1461,6 +1646,23 @@ $('units').addEventListener('change', () => {
   applyFilters();
   showAll();
 });
+/** Dark or light, for the map and the panels. */
+function showTheme() {
+  const dark = isDark();
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  for (const layer of map.getStyle()?.layers ?? []) {
+    for (const [property, color] of Object.entries(darkPaint(layer))) {
+      map.setPaintProperty(layer.id, property, dark ? color : lightPaint.get(layer.id)?.[property]);
+    }
+  }
+}
+$('theme').addEventListener('change', () => {
+  try {
+    localStorage.setItem('theme', $('theme').value);
+  } catch {}
+  showTheme();
+  showClouds(); // white clouds would not show on the light map
+});
 $('labels').addEventListener('change', () => {
   try {
     localStorage.setItem('labels', $('labels').value);
@@ -1476,6 +1678,7 @@ $('ground').addEventListener('change', () => {
 function showAll() {
   showStatus();
   showSummary();
+  showNear();
   showStrip();
   showTraffic();
   showReplay();

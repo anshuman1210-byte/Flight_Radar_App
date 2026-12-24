@@ -65,6 +65,11 @@ export function createHistory({ keep = 3600, limit = 250_000 } = {}) {
     /** One plane's reports, oldest first. */
     path: (id) => seen.get(id)?.points ?? [],
 
+    /** The reports of every plane, one plane at a time. */
+    *paths() {
+      for (const { points } of seen.values()) yield points;
+    },
+
     /** Every plane as it was at a moment, by id. */
     at(time) {
       const then = new Map();
@@ -85,7 +90,7 @@ export function createHistory({ keep = 3600, limit = 250_000 } = {}) {
           now = { ...a, lon, lat };
         } else continue;
         // Nothing is left to work out: this is exactly where the plane was.
-        then.set(id, { ...plane, ...now, instruments: null, ease: null, still: true, positionTime: time, lastContact: a.time });
+        then.set(id, { ...plane, ...now, instruments: null, gps: null, ease: null, still: true, positionTime: time, lastContact: a.time });
       }
       return then;
     },

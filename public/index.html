@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Flight radar</title>
+    <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'; } catch {}</script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="/style.css" />
@@ -70,6 +71,23 @@
           <ul id="w-planes"></ul>
         </div>
       </details>
+      <details id="near" name="tools">
+        <summary>Planes near you</summary>
+        <div class="summary">
+          <p id="n-note">Shows the planes in the sky around you, and where to look.</p>
+          <div class="pair">
+            <button id="n-here" type="button">Use my location</button>
+            <button id="n-middle" type="button">Use map centre</button>
+          </div>
+          <svg id="n-sky" viewBox="-112 -112 224 224" role="img" aria-label="The sky above, with north at the top" hidden>
+            <circle r="100" /><circle r="66.7" /><circle r="33.3" /><path d="M-100 0H100M0-100V100" />
+            <text y="-103">N</text><text x="107" y="3">E</text><text y="110">S</text><text x="-107" y="3">W</text>
+            <g id="n-dots"></g>
+          </svg>
+          <p id="n-caption" class="caption" hidden>The middle is straight up, the edge is the horizon.</p>
+          <ul id="n-planes"></ul>
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>
@@ -83,11 +101,16 @@
           <legend>Show on the map</legend>
           <label><input id="ground" type="checkbox" checked /> Aircraft on the ground</label>
           <label><input id="show-airports" type="checkbox" checked /> Airports <svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="4" /><path d="M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z" /></svg></label>
+          <label><input id="show-sky" type="checkbox" /> <span id="sky-name">Airport weather</span></label>
+          <ul id="sky-key" class="scale" title="How good the weather is for landing" hidden></ul>
           <label><input id="show-photos" type="checkbox" /> Satellite photos</label>
           <label><input id="show-clouds" type="checkbox" /> <span id="clouds-name">Clouds</span></label>
           <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
           <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
           <label><input id="show-night" type="checkbox" /> Night</label>
+          <label><input id="show-gps" type="checkbox" /> GPS trouble</label>
+          <ul id="gps-key" class="scale" hidden></ul>
+          <p id="gps-none" class="scale" hidden>No reports here yet. Zoom in, or wait a minute.</p>
         </fieldset>
         <label class="units">Labels
           <select id="labels"></select>
@@ -96,6 +119,12 @@
           <select id="units">
             <option value="aviation">Feet and knots</option>
             <option value="metric">Metres and km/h</option>
+          </select>
+        </label>
+        <label class="units">Colours
+          <select id="theme">
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
           </select>
         </label>
       </details>
@@ -174,7 +203,7 @@
         <button id="a-share" type="button">Copy link</button>
         <button id="a-close" type="button">Close</button>
       </div>
-      <p id="a-runways" class="air" hidden><span id="a-runway-list"></span> <span id="a-runway-wind"></span></p>
+      <p id="a-runways" class="air" hidden><span id="a-runway-list"></span> <span id="a-runway-wind"></span> <b id="a-runway-use" hidden></b></p>
       <div class="boards">
         <div><h3 id="a-arriving-title"></h3><ul id="a-arriving"></ul></div>
         <div><h3 id="a-departed-title"></h3><ul id="a-departed"></ul></div>
