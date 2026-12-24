@@ -11,6 +11,7 @@ const OWN = {
   planes: { 'text-color': NAMES, 'text-halo-color': SEA },
   selected: { 'text-color': '#ff9bd0', 'text-halo-color': SEA },
   ahead: { 'line-color': '#f06bb0' },
+  'ends-name': { 'text-color': '#ff9bd0', 'text-halo-color': SEA },
 };
 
 /** Which colours a layer gets on the dark map, as paint properties. Anything else about it stays as it is. */

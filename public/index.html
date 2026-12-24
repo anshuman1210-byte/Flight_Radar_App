@@ -3,9 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#fff" />
     <title>Flight radar</title>
     <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'; } catch {}</script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-full-180.png" />
+    <link rel="manifest" href="/app.webmanifest" />
     <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/main.js"></script>
@@ -71,6 +74,26 @@
           <ul id="w-planes"></ul>
         </div>
       </details>
+      <details id="versus" name="tools">
+        <summary>Compare flights</summary>
+        <div class="summary">
+          <p id="k-note"></p>
+          <table id="k-table" hidden>
+            <thead><tr><th scope="col">Flight</th><th scope="col">Height</th><th scope="col">Speed</th><td></td></tr></thead>
+            <tbody id="k-rows"></tbody>
+          </table>
+          <div id="k-graphs" hidden>
+            <div class="graph">
+              <p id="k-height-text"></p>
+              <svg id="k-height" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><g></g><line y1="0" y2="40" /></svg>
+            </div>
+            <div class="graph">
+              <p id="k-speed-text"></p>
+              <svg id="k-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><g></g><line y1="0" y2="40" /></svg>
+            </div>
+          </div>
+        </div>
+      </details>
       <details id="near" name="tools">
         <summary>Planes near you</summary>
         <div class="summary">
@@ -86,6 +109,17 @@
           </svg>
           <p id="n-caption" class="caption" hidden>The middle is straight up, the edge is the horizon.</p>
           <ul id="n-planes"></ul>
+        </div>
+      </details>
+      <details id="watch" name="tools">
+        <summary>Alerts</summary>
+        <div class="summary">
+          <p>Points out planes in the air around the map from any of these.</p>
+          <form id="x-form">
+            <input id="x-text" list="airlines" aria-label="Airline, aircraft type or registration" placeholder="Like Emirates or A380" maxlength="80" autocomplete="off" spellcheck="false" />
+            <button>Add</button>
+          </form>
+          <ul id="x-list"></ul>
         </div>
       </details>
       <div id="alerts" aria-live="polite" hidden></div>
@@ -127,6 +161,7 @@
             <option value="dark">Dark</option>
           </select>
         </label>
+        <button id="install" type="button" hidden>Install as an app</button>
       </details>
     </section>
 
@@ -136,6 +171,7 @@
         <div class="progress">
           <div class="line" id="s-line" hidden><i id="s-plane"></i></div>
           <p id="s-route"></p>
+          <button id="s-whole" type="button">Show whole route</button>
         </div>
         <p id="s-to" class="place"></p>
       </div>
@@ -161,6 +197,7 @@
         <button id="follow" type="button" aria-pressed="false">Follow</button>
         <button id="save" type="button" aria-pressed="false">Save</button>
         <button id="share" type="button">Copy link</button>
+        <button id="compare" type="button" aria-pressed="false">Compare</button>
         <button id="look" type="button">3D view</button>
         <button id="close" type="button">Close</button>
       </div>
@@ -190,6 +227,7 @@
       <div class="ident">
         <h2 id="a-name"></h2>
         <p id="a-place"></p>
+        <p id="a-time"></p>
         <p id="a-report"></p>
       </div>
       <dl>

@@ -1,6 +1,8 @@
 // Rebuilds public/airports.json and public/runways.json from OurAirports, which is in the public domain. Run it now and then.
+// Time zones come from a small lookup table (CC0), checked against the official list of zones for each country.
 import { writeFile } from 'node:fs/promises';
-import { bearing } from '../public/geo.js';
+import lookUpZone from '@photostructure/tz-lookup';
+import { bearing, distanceNm } from '../public/geo.js';
 
 /** Splits one CSV line, where fields may be quoted and hold commas. */
 const fields = (line) =>
@@ -20,7 +22,38 @@ async function table(file) {
 const save = (file, text) => writeFile(new URL(`../public/${file}.json`, import.meta.url), text);
 const round = (v, digits) => Number(Number(v).toFixed(digits));
 
-const [allAirports, allRunways] = await Promise.all([table('airports'), table('runways')]);
+/** The official time zones of each country, each with where the city it is named after lies. */
+async function zonesByCountry() {
+  const res = await fetch('https://data.iana.org/time-zones/tzdb/zone.tab');
+  if (!res.ok) throw new Error(`The time zone list returned an error (${res.status}).`);
+  const degrees = (text, digits) => Number(`${text[0]}1`) * (Number(text.slice(1, 1 + digits)) + Number(text.slice(1 + digits, 3 + digits)) / 60);
+  const countries = {};
+  for (const line of (await res.text()).split('\n')) {
+    if (!line || line.startsWith('#')) continue;
+    const [country, place, name] = line.split('\t');
+    const [, lat, lon] = /^([+-]\d+)([+-]\d+)$/.exec(place);
+    (countries[country] ??= []).push({ name, lat: degrees(lat, 2), lon: degrees(lon, 3) });
+  }
+  return countries;
+}
+
+// The lookup is a few kilometres out near borders between zones. These are the airports that it gets wrong.
+const BORDER_ZONES = {
+  KCVN: 'America/Denver', KXWA: 'America/Chicago', CYAQ: 'America/Winnipeg', CYBX: 'America/Blanc-Sablon', CYVB: 'America/Toronto',
+  UESS: 'Asia/Srednekolymsk', UHNN: 'Asia/Vladivostok', UWLW: 'Europe/Ulyanovsk',
+};
+
+function zoneOf(airport, icao) {
+  const { iso_country: country, latitude_deg: lat, longitude_deg: lon } = airport;
+  if (country === 'CN') return 'Asia/Shanghai'; // all of China flies on Beijing time
+  const found = BORDER_ZONES[icao] ?? lookUpZone(Number(lat), Number(lon));
+  const own = zones[country];
+  if (!own || own.some(({ name }) => name === found)) return found;
+  // Just across a border: take the nearest zone of the airport's own country.
+  return own.reduce((best, zone) => (distanceNm(zone, { lat, lon }) < distanceNm(best, { lat, lon }) ? zone : best)).name;
+}
+
+const [allAirports, allRunways, zones] = await Promise.all([table('airports'), table('runways'), zonesByCountry()]);
 
 const codes = new Map(); // OurAirports' own code -> the one used here
 const airports = allAirports
@@ -32,7 +65,7 @@ const airports = allAirports
     codes.set(a.ident, icao);
     return [
       a.iata_code, icao, a.name, a.municipality, a.iso_country,
-      round(a.latitude_deg, 4), round(a.longitude_deg, 4), round(a.elevation_ft || 0, 0), a.type === 'large_airport' ? 1 : 0,
+      round(a.latitude_deg, 4), round(a.longitude_deg, 4), round(a.elevation_ft || 0, 0), a.type === 'large_airport' ? 1 : 0, zoneOf(a, icao),
     ];
   })
   .sort((a, b) => b[8] - a[8] || a[0].localeCompare(b[0]));

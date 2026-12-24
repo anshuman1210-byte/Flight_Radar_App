@@ -39,6 +39,7 @@ export function createSource({ near, wide }) {
     },
 
     getWorld: (list) => near.getWorld(list),
+    getPlanes: (ids) => near.getPlanes(ids),
 
     /** Look for the exact callsign first, then for partial matches where OpenSky is available. */
     async search(query) {

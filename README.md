@@ -4,12 +4,14 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 
 - Live aircraft worldwide, moving smoothly between updates
 - Altitude, speed, heading, squawk, registration and aircraft model
-- Usual route with progress, the whole path flown so far coloured by height, and a photo
+- Usual route with progress, the landing time on the clocks there, the whole path flown so far coloured by height, and a photo
+- One button that fits a flight's whole route on the map
+- Up to four flights compared, on the map and in shared graphs
 - Earlier flights that day by the same plane, each drawn on the map when picked
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
 - Search by callsign or airport, and a follow mode
-- Airports with their weather, the runways in use, and the planes landing, leaving and on the ground
+- Airports with their local time, weather, the runways in use, and the planes landing, leaving and on the ground
 - Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos
 - Graphs of a flight's height and speed
@@ -17,7 +19,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Replay of the last hour this page has seen
 - Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
 - Save flights and airports, and copy a link that opens one
-- Alerts when a plane nearby sends an emergency code or a saved flight is in the air
+- Alerts when a plane nearby sends an emergency code or a saved flight is in the air, and for any airline, type or registration you choose
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
 - Lists from around the world: emergency codes, military aircraft, and rare types like the Airbus A380
 - Planes in the sky near you, with where to look for them
@@ -26,6 +28,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Light or dark colours
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 - Feet and knots, or metres and km/h
+- Can be installed as an app on phones and computers
 
 ## Run it on your computer
 
@@ -37,6 +40,13 @@ npm start
 ```
 
 Then open http://localhost:5178. Run `npm test` for the tests.
+
+## Install it as an app
+
+In Chrome and Edge, use "Install as an app" in the map key. On an iPhone or iPad, open the online version in
+Safari, then use Share and "Add to Home Screen". The app opens without a connection too, but planes need one.
+
+Installing needs `localhost` or an `https` address, so for a phone, put the map online first.
 
 ## Put it online for free
 
@@ -70,13 +80,16 @@ wider than 250 nautical miles only show planes near the middle, and worldwide se
 callsign.
 
 Selecting a plane takes one or two of the day's requests for its path, and a worldwide list takes one or two
-more. Answers are shared between visitors for a few minutes. When fewer than 100 requests are left for the
+more. Compared flights that are outside the map take up to one request a minute together. Answers are shared between visitors for a few minutes. When fewer than 100 requests are left for the
 day, only the live map may use them.
 
 Some things are worked out from what planes send while the page is open, so they fill in over the first
 minutes: the runways in use, and trouble with GPS. The GPS map needs adsb.lol, so on your computer it stays
 empty in views so wide that OpenSky answers. Your location, if you share it for the planes near you, stays
 in your browser. The map moves there, so the server is asked for planes in that area.
+
+Alerts for an airline, type or registration look at the planes the page has loaded, so they need the page open
+and the map on the right area. Your list stays in your browser.
 
 ## Where the data comes from
 
@@ -87,6 +100,7 @@ in your browser. The map moves there, so the server is asked for planes in that 
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
 | Airports and runways | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json` and `public/runways.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
+| Time zones of airports | [tz-lookup](https://github.com/photostructure/tz-lookup) and the [IANA time zone database](https://www.iana.org/time-zones) | Kept in `public/airports.json` | Public domain |
 | Airport weather and warnings | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
 | Wind at a flight | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor | Non-commercial use, CC BY 4.0 |
 | Satellite photos | [EOxCloudless 2016](https://cloudless.eox.at) | Shared fairly between everyone | CC BY 4.0 |
@@ -106,7 +120,7 @@ the tab is hidden. Copy `.env.example` to `.env` to add free keys. They stay on 
 - `server/api.js`: the app's API, shared by both ways of running it
 - `server/app.js`: the local web server
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
-- `public/`: the map, with `details.js` for routes, models and photos
+- `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
 wrong. Do not use this app for navigation.

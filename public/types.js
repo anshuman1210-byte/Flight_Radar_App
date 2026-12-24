@@ -11,3 +11,7 @@ export const TYPES = {
   E190: 'Embraer E190', E195: 'Embraer E195', E290: 'Embraer E190-E2', E295: 'Embraer E195-E2', P28A: 'Piper Cherokee',
   PC12: 'Pilatus PC-12', SR22: 'Cirrus SR22',
 };
+
+/** Codes of the types with a word in their name that starts like this, such as "747" or "Airbus A380". */
+export const typeCodes = (name) =>
+  Object.keys(TYPES).filter((code) => ` ${TYPES[code].toUpperCase()}`.includes(` ${name.toUpperCase()}`));
