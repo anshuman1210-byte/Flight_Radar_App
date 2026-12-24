@@ -17,6 +17,9 @@ export function bearing(from, to) {
   return (Math.atan2(y, x) / RAD + 360) % 360;
 }
 
+const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+export const compassPoint = (degrees) => POINTS[Math.round(degrees / 45) % 8];
+
 export const centreOf = (v) => ({ lat: (v.south + v.north) / 2, lon: (v.west + v.east) / 2 });
 
 /** Distance from a point to the farthest part of a view's edge. */

@@ -1,26 +1,39 @@
-import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
+import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
 import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
+import { TYPES } from './types.js';
 import {
-  BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, feet, filterFrom, headingText, project,
-  minutesLeft, searchAircraft, shape, speedText,
+  BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, project,
+  minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
 import {
-  airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
+  airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayWindText, runwaysText, searchAirports, temperatureText,
+  visibilityText, windText,
 } from './airports.js';
 import { openCockpit } from './cockpit.js';
 import { createHistory } from './history.js';
 import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
-import { PHOTOS, PHOTO_SEA, latestRain, nightRing, warningHeights, warningShapes, warningTitle } from './layers.js';
+import {
+  PHOTOS, PHOTO_SEA, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
+} from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
+import { csvOf, download, kmlOf } from './path.js';
+import { airText, findAir, needsAir } from './wind.js';
+import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
+addProtocol('clouds', cloudTile);
 
 const $ = (id) => document.getElementById(id);
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+try {
+  $('units').value = localStorage.getItem('units') ?? 'aviation';
+} catch {}
+useUnits($('units').value);
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 const memory = createHistory();
@@ -74,7 +87,8 @@ const map = new MapView({
 map.touchZoomRotate.disableRotation();
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 8 } }), 'top-right');
-map.addControl(new ScaleControl({ unit: 'nautical' }), 'bottom-left');
+const scale = new ScaleControl({ unit: unitsNow().scale });
+map.addControl(scale, 'bottom-left');
 
 /** Keeps the scale and panels above the credits where those run the width of the map. */
 function clearOfCredits() {
@@ -339,6 +353,7 @@ map.on('load', () => {
   showAirports();
   showPhotos();
   showNight();
+  showClouds();
   showRain();
   showWarnings();
   loadAirports().then((list) => {
@@ -426,6 +441,26 @@ function clearOfPanel() {
   return [0, right > innerWidth / 2 ? -height / 2 : 0];
 }
 
+let untouched = false; // whether the reader has left the map alone since opening a flight or airport
+map.on('movestart', (e) => {
+  if (e.originalEvent) untouched = false;
+});
+
+/** Moves the map when a panel covers the plane or airport it is about, because the panel grew or the plane flew there. */
+function keepClear() {
+  const plane = shown().get(selectedId);
+  const here = airport ? [airport.lon, airport.lat] : plane && displayed(plane);
+  if (!untouched || !here) return;
+  if (map.isMoving()) return void map.once('moveend', keepClear);
+  const { left, right, top, bottom } = $(airport ? 'airport' : 'strip').getBoundingClientRect();
+  const { x, y } = map.project(here);
+  if (x < left || x > right || y < top - 24 || y > bottom) return;
+  map.easeTo({ center: here, offset: clearOfPanel(), animate: !calm.matches });
+}
+const panelWatch = new ResizeObserver(keepClear);
+panelWatch.observe($('strip'));
+panelWatch.observe($('airport'));
+
 function follow(on) {
   following = on;
   $('follow').setAttribute('aria-pressed', on);
@@ -435,8 +470,11 @@ function follow(on) {
 function select(id) {
   if (id === selectedId) return;
   selectedId = id;
+  untouched = true;
   trail = [];
   route = null;
+  air = null;
+  airAskedAt = 0;
   follow(false);
   const plane = shown().get(id);
   $('s-route').textContent = 'Looking up the route';
@@ -456,7 +494,17 @@ function select(id) {
   }
   showOpened(plane && flightItem(plane), 'save', 'share');
   showStrip();
+  if (plane) foldLists();
   draw();
+}
+
+/** On short screens a long open list would cover a panel that has just opened. */
+function foldLists() {
+  const panel = document.querySelector('.strip:not([hidden])');
+  if (!panel) return;
+  const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
+  if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
+  for (const id of ['filters', 'summary']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -541,12 +589,31 @@ function showRoute(plane) {
     return;
   }
   $('s-line').style.setProperty('--done', `${(progress.fraction * 100).toFixed(1)}%`);
-  const miles = `${Math.round(progress.left).toLocaleString('en-US')} nm to go`;
+  const miles = `${distanceText(progress.left)} to go`;
   const minutes = minutesLeft(progress.left, plane.speed);
   const text = plane.onGround
     ? 'Usual route'
     : `Usual route, ${miles}${minutes ? `, about ${durationText(minutes)}` : ''}`;
   if ($('s-route').textContent !== text) $('s-route').textContent = text;
+}
+
+let air = null; // the forecast around the selected plane
+let airAskedAt = 0;
+
+function showAir(plane) {
+  const flying = !plane.onGround && plane.altitude != null;
+  if (flying && !document.hidden && needsAir(air, plane) && Date.now() - airAskedAt > 60_000) loadAir(plane);
+  const text = flying && air ? airText(air, plane) : '';
+  $('s-air').hidden = !text;
+  if ($('s-air-text').textContent !== text) $('s-air-text').textContent = text;
+}
+
+async function loadAir(plane) {
+  airAskedAt = Date.now();
+  const found = await findAir(plane);
+  if (selectedId !== plane.id) return;
+  air = found;
+  showStrip();
 }
 
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
@@ -573,13 +640,14 @@ function showStrip() {
   set('s-alert', alert ?? '');
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
   showRoute(plane);
+  showAir(plane);
   showGraphs();
 }
 
 // ---- Height and speed graphs ----
 
 const GRAPHS = {
-  height: { measure: heightOf, words: (metres) => `${(Math.round(feet(metres) / 100) * 100).toLocaleString('en-US')} ft` },
+  height: { measure: heightOf, words: (metres) => heightText(metres, unitsNow().height === 'ft' ? 100 : 50) },
   speed: { measure: speedOf, words: (speed) => speedText({ speed }) },
 };
 let pointedAt = null; // how far along the graphs the reader is pointing, from 0 to 1
@@ -630,6 +698,19 @@ for (const id of Object.keys(GRAPHS)) {
   });
 }
 
+for (const [id, end, type, fileOf] of [
+  ['s-kml', 'kml', 'application/vnd.google-earth.kml+xml', kmlOf],
+  ['s-csv', 'csv', 'text/csv', (_, path) => csvOf(path)],
+]) {
+  $(id).addEventListener('click', () => {
+    const plane = shown().get(selectedId);
+    const path = flown();
+    if (!plane || !path.length) return;
+    const day = new Date(path[0].time * 1000).toISOString().slice(0, 10);
+    download(`${nameOf(plane)}-${day}.${end}`, type, fileOf(`${nameOf(plane)}, ${day}`, path));
+  });
+}
+
 $('follow').addEventListener('click', () => {
   follow(!following);
   if (following) {
@@ -676,33 +757,52 @@ $('show-airports').addEventListener('change', showAirports);
 
 const WEATHER = { conditions: conditionsText, temperature: temperatureText, wind: windText, visibility: visibilityText };
 
+let weather = null; // the open airport's report
+let runways = []; // and its runways
+
 async function openAirport(chosen) {
   select(null);
+  untouched = true;
   airport = chosen;
+  weather = null;
+  runways = [];
   $('a-name').textContent = chosen.name;
   $('a-place').textContent = [`${chosen.iata} / ${chosen.icao}`, chosen.city].filter(Boolean).join(', ');
   $('a-report').textContent = 'Getting the weather report';
-  for (const part of Object.keys(WEATHER)) $(`a-${part}`).textContent = '';
+  showWeather();
   $('airport').hidden = false;
   showOpened(airportItem(chosen), 'a-save', 'a-share');
+  foldLists();
   foldCredits();
   showTraffic();
   loadWeather(chosen);
+  const found = await loadRunways(chosen.icao);
+  if (airport !== chosen) return;
+  runways = found;
+  showWeather();
 }
 
 async function loadWeather(chosen) {
-  let weather = null;
+  let report = null;
   let note = 'No weather report from this airport';
   try {
-    ({ weather } = await api('/api/weather', { airport: chosen.icao }));
+    ({ weather: report } = await api('/api/weather', { airport: chosen.icao }));
   } catch (error) {
     note = `${error.message} Trying again soon.`;
     setTimeout(() => airport === chosen && loadWeather(chosen), (error.retryAfter ?? 30) * 1000);
   }
   if (airport !== chosen) return;
-  for (const [part, words] of Object.entries(WEATHER)) $(`a-${part}`).textContent = weather ? words(weather) : '';
+  weather = report;
+  showWeather();
   const age = weather?.time && waitText(Math.max(60, Math.round(time() - weather.time)));
   $('a-report').textContent = weather ? (age ? `Weather reported ${age} ago` : '') : note;
+}
+
+function showWeather() {
+  for (const [part, words] of Object.entries(WEATHER)) $(`a-${part}`).textContent = weather ? words(weather) : '';
+  $('a-runways').hidden = !runways.length;
+  $('a-runway-list').textContent = runwaysText(runways);
+  $('a-runway-wind').textContent = runwayWindText(runways, weather);
 }
 
 function closeAirport() {
@@ -713,7 +813,7 @@ function closeAirport() {
 }
 $('a-close').addEventListener('click', closeAirport);
 
-const inTheAir = ({ plane, miles }) => `${Math.round(miles)} nm, ${altitudeText(plane)}`;
+const inTheAir = ({ plane, miles }) => `${distanceText(miles)}, ${altitudeText(plane)}`;
 const BOARDS = {
   arriving: ['Landing soon', inTheAir],
   departed: ['Just left', inTheAir],
@@ -932,6 +1032,8 @@ for (const [code, name] of Object.entries(AIRLINES)) $('airlines').append(new Op
 function applyFilters() {
   const values = Object.fromEntries(new FormData($('filter-form')));
   for (const key of ['lowest', 'highest', 'slowest', 'fastest']) values[key] = values[key] === '' ? null : Number(values[key]);
+  for (const key of ['lowest', 'highest']) values[key] = typedFeet(values[key]);
+  for (const key of ['slowest', 'fastest']) values[key] = typedKnots(values[key]);
   passes = filterFrom(values);
   $('filters').classList.toggle('on', Boolean(passes));
   $('filters').firstElementChild.textContent = passes ? 'Filters are on' : 'Filters';
@@ -1019,7 +1121,36 @@ function showPhotos() {
   if (!map.getSource('photos')) return;
   for (const id of ['photos-sea', 'photos']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
 }
-$('show-photos').addEventListener('change', showPhotos);
+$('show-photos').addEventListener('change', () => {
+  showPhotos();
+  showClouds(); // white clouds would not show on the drawn map
+});
+
+let cloudsShown = '';
+
+async function showClouds() {
+  const on = $('show-clouds').checked;
+  if (map.getLayer('clouds')) map.setLayoutProperty('clouds', 'visibility', on ? 'visible' : 'none');
+  let name = 'Clouds';
+  if (on) {
+    try {
+      const taken = await latestClouds();
+      const tiles = cloudTiles(taken, $('show-photos').checked ? 'light' : 'dark');
+      if (!map.getSource('clouds')) {
+        const attribution = `Clouds: contains modified <a href="https://www.eumetsat.int/">EUMETSAT</a> Meteosat data ${taken.slice(0, 4)}`;
+        // Seen from above the equator, the poles are out of sight.
+        map.addSource('clouds', { type: 'raster', tiles: [tiles], tileSize: 512, maxzoom: 5, bounds: [-180, -62, 180, 66], attribution });
+        map.addLayer({ id: 'clouds', type: 'raster', source: 'clouds', paint: { 'raster-opacity': 0.8 } }, map.getLayer('rain') ? 'rain' : 'night');
+      } else if (tiles !== cloudsShown) map.getSource('clouds').setTiles([tiles]);
+      cloudsShown = tiles;
+      name += ` at ${clockText.format(new Date(taken))}`;
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-clouds').checked === on) $('clouds-name').textContent = name;
+}
+$('show-clouds').addEventListener('change', showClouds);
 
 function showNight() {
   const on = $('show-night').checked;
@@ -1086,6 +1217,7 @@ function openWarnings({ point, lngLat }) {
 setInterval(() => {
   if (document.hidden || !map.getSource('night')) return;
   showNight();
+  if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
 }, 5 * 60_000);
@@ -1114,42 +1246,110 @@ function showAlerts() {
 
 // ---- Status and key ----
 
+function inView() {
+  const area = view();
+  return [...shown().values()].filter((p) => p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east);
+}
+
+let summaryShown = '';
+
+/** What is flying in view. Picking an airline or type filters the map to it, and picking it again undoes that. */
+function showSummary() {
+  if (!$('summary').open) return;
+  const { airlines, types, highest, fastest } = summaryOf(inView().filter(visible));
+  const picked = $('filter-form').elements.text.value;
+  const filterTo = (code) => () => {
+    $('filter-form').elements.text.value = $('filter-form').elements.text.value === code ? '' : code;
+    applyFilters();
+    showSummary();
+  };
+  const flyTo = ({ id }) => () => shown().has(id) && goTo(shown().get(id));
+  const lists = {
+    airlines: airlines.map(([code, count]) => [code, AIRLINES[code], count.toLocaleString('en-US'), filterTo(code), picked === code]),
+    types: types.map(([code, count]) => [code, TYPES[code] ?? code, count.toLocaleString('en-US'), filterTo(code), picked === code]),
+    records: [
+      highest && ['highest', `Highest: ${nameOf(highest)}`, altitudeText(highest), flyTo(highest)],
+      fastest && ['fastest', `Fastest: ${nameOf(fastest)}`, speedText(fastest), flyTo(fastest)],
+    ].filter(Boolean),
+  };
+  // Rebuilding the lists would take the focus away from a button, so only do it when something changed.
+  const now = JSON.stringify([lists, highest?.id, fastest?.id]);
+  if (now === summaryShown) return;
+  summaryShown = now;
+  $('v-none').hidden = Object.values(lists).some((rows) => rows.length);
+  const focused = document.activeElement?.dataset?.row;
+  for (const [list, rows] of Object.entries(lists)) {
+    $(`v-${list}`).replaceChildren(...rows.map(([row, name, detail, go, pressed]) => {
+      const item = document.createElement('li');
+      item.append(resultButton(name, detail, go));
+      item.firstChild.dataset.row = row;
+      if (pressed !== undefined) item.firstChild.setAttribute('aria-pressed', pressed);
+      return item;
+    }));
+    $(`v-${list}`).previousElementSibling.hidden = !rows.length;
+  }
+  if (focused) $('summary').querySelector(`[data-row="${CSS.escape(focused)}"]`)?.focus();
+}
+$('summary').addEventListener('toggle', showSummary);
+
 function showStatus() {
   $('status').classList.toggle('problem', Boolean(problem));
   let text = problem;
   if (!text && updatedAt) {
-    const area = view();
-    let count = 0;
-    let all = 0;
-    for (const p of shown().values()) {
-      if (p.lat < area.south || p.lat > area.north || p.lon < area.west || p.lon > area.east) continue;
-      all++;
-      if (visible(p)) count++;
-    }
-    const total = passes ? ` of ${all.toLocaleString('en-US')}` : '';
+    const all = inView();
+    const count = all.filter(visible).length;
+    const total = passes ? ` of ${all.length.toLocaleString('en-US')}` : '';
     text = `${count.toLocaleString('en-US')}${total} aircraft in view, ${replayAt === null ? `updated ${Math.round((Date.now() - updatedAt) / 1000)} sec ago` : 'replayed'}`;
     if (loadedArea?.partial) text += '. Zoom in to see planes across the whole map.';
   }
   if (text && $('status').textContent !== text) $('status').textContent = text;
 }
 
-for (const { label, color } of BANDS) {
-  const item = document.createElement('li');
-  const swatch = document.createElement('i');
-  swatch.style.background = color;
-  item.append(swatch, label);
-  $('bands').append(item);
+function showUnits() {
+  $('bands').replaceChildren(...BANDS.map(({ label, color }) => {
+    const item = document.createElement('li');
+    const swatch = document.createElement('i');
+    swatch.style.background = color;
+    item.append(swatch, label());
+    return item;
+  }));
+  for (const mark of $('filter-form').querySelectorAll('[data-unit]')) mark.textContent = unitsNow()[mark.dataset.unit];
 }
+showUnits();
+
+$('units').addEventListener('change', () => {
+  const before = unitsNow();
+  const now = useUnits($('units').value);
+  try {
+    localStorage.setItem('units', $('units').value);
+  } catch {}
+  // Numbers already typed into the filters keep their meaning.
+  for (const [names, factor] of [[['lowest', 'highest'], now.perMetre / before.perMetre], [['slowest', 'fastest'], now.perMs / before.perMs]]) {
+    for (const name of names) {
+      const field = $('filter-form').elements[name];
+      if (field.value !== '') field.value = Math.round(field.value * factor);
+    }
+  }
+  scale.setUnit(now.scale);
+  showUnits();
+  showWeather();
+  applyFilters();
+  showAll();
+});
+if (Math.min(innerWidth, innerHeight) <= 560) $('key').open = false; // it would hide much of a small map
+$('key').addEventListener('toggle', () => $('key').open && foldCredits());
 $('ground').addEventListener('change', () => {
   draw();
   showStatus();
 });
 function showAll() {
   showStatus();
+  showSummary();
   showStrip();
   showTraffic();
   showReplay();
   showAlerts();
+  if (!map.isMoving()) keepClear();
   if (endCockpit) showCockpit();
 }
 setInterval(showAll, 1000);

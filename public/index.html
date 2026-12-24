@@ -19,7 +19,7 @@
         <input id="query" type="search" placeholder="Find a flight or airport" autocomplete="off" spellcheck="false" />
       </form>
       <div id="results" hidden></div>
-      <details id="filters">
+      <details id="filters" name="tools">
         <summary>Filters</summary>
         <form id="filter-form">
           <label class="wide">Airline, aircraft type or registration
@@ -34,14 +34,14 @@
               <option value="rotor">Helicopters</option>
             </select>
           </label>
-          <label>Lowest, ft <input name="lowest" type="number" min="0" step="1000" inputmode="numeric" /></label>
-          <label>Highest, ft <input name="highest" type="number" min="0" step="1000" inputmode="numeric" /></label>
-          <label>Slowest, kt <input name="slowest" type="number" min="0" step="10" inputmode="numeric" /></label>
-          <label>Fastest, kt <input name="fastest" type="number" min="0" step="10" inputmode="numeric" /></label>
+          <label>Lowest, <span data-unit="height"></span> <input name="lowest" type="number" min="0" step="any" inputmode="numeric" /></label>
+          <label>Highest, <span data-unit="height"></span> <input name="highest" type="number" min="0" step="any" inputmode="numeric" /></label>
+          <label>Slowest, <span data-unit="speed"></span> <input name="slowest" type="number" min="0" step="any" inputmode="numeric" /></label>
+          <label>Fastest, <span data-unit="speed"></span> <input name="fastest" type="number" min="0" step="any" inputmode="numeric" /></label>
           <button class="wide" type="reset">Clear filters</button>
         </form>
       </details>
-      <details id="replay">
+      <details id="replay" name="tools">
         <summary>Replay</summary>
         <div class="replay">
           <input id="r-time" type="range" aria-label="Moment to show" />
@@ -50,21 +50,43 @@
           <button id="r-live" type="button">Back to live</button>
         </div>
       </details>
+      <details id="summary" name="tools">
+        <summary>What's in view</summary>
+        <div class="summary">
+          <p id="v-none">No aircraft here right now.</p>
+          <h3>Busiest airlines</h3>
+          <ul id="v-airlines"></ul>
+          <h3>Commonest aircraft</h3>
+          <ul id="v-types"></ul>
+          <h3>Records</h3>
+          <ul id="v-records"></ul>
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>
 
     <section class="legend" aria-label="Map key">
-      <ul id="bands"></ul>
-      <fieldset id="layers">
-        <legend>Show on the map</legend>
-        <label><input id="ground" type="checkbox" checked /> Aircraft on the ground</label>
-        <label><input id="show-airports" type="checkbox" checked /> Airports <svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="4" /><path d="M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z" /></svg></label>
-        <label><input id="show-photos" type="checkbox" /> Satellite photos</label>
-        <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
-        <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
-        <label><input id="show-night" type="checkbox" /> Night</label>
-      </fieldset>
+      <details id="key" open>
+        <summary>Map key</summary>
+        <ul id="bands"></ul>
+        <fieldset id="layers">
+          <legend>Show on the map</legend>
+          <label><input id="ground" type="checkbox" checked /> Aircraft on the ground</label>
+          <label><input id="show-airports" type="checkbox" checked /> Airports <svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="4" /><path d="M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z" /></svg></label>
+          <label><input id="show-photos" type="checkbox" /> Satellite photos</label>
+          <label><input id="show-clouds" type="checkbox" /> <span id="clouds-name">Clouds</span></label>
+          <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
+          <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
+          <label><input id="show-night" type="checkbox" /> Night</label>
+        </fieldset>
+        <label class="units">Units
+          <select id="units">
+            <option value="aviation">Feet and knots</option>
+            <option value="metric">Metres and km/h</option>
+          </select>
+        </label>
+      </details>
     </section>
 
     <section id="strip" class="strip" aria-label="Selected flight" hidden>
@@ -101,6 +123,7 @@
         <button id="look" type="button">3D view</button>
         <button id="close" type="button">Close</button>
       </div>
+      <p id="s-air" class="air" hidden><span id="s-air-text"></span> <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
       <div id="graphs" class="graphs" hidden>
         <div class="graph">
           <p><b>Height</b> <span id="g-height-text"></span></p>
@@ -110,6 +133,7 @@
           <p><b>Speed</b> <span id="g-speed-text"></span></p>
           <svg id="g-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><path class="area" /><path class="line" /><line y1="0" y2="40" /></svg>
         </div>
+        <p class="files">Download the path for <button id="s-kml" type="button">Google Earth</button> or <button id="s-csv" type="button">a spreadsheet</button></p>
       </div>
     </section>
 
@@ -130,6 +154,7 @@
         <button id="a-share" type="button">Copy link</button>
         <button id="a-close" type="button">Close</button>
       </div>
+      <p id="a-runways" class="air" hidden><span id="a-runway-list"></span> <span id="a-runway-wind"></span></p>
       <div class="boards">
         <div><h3 id="a-arriving-title"></h3><ul id="a-arriving"></ul></div>
         <div><h3 id="a-departed-title"></h3><ul id="a-departed"></ul></div>

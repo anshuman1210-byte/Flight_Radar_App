@@ -1,6 +1,7 @@
 // Airports: finding them, the traffic around them, and putting weather reports into words.
-import { feet } from './flight.js';
-import { bearing, distanceNm } from './geo.js';
+import { feet, isVehicle } from './flight.js';
+import { bearing, compassPoint, distanceNm } from './geo.js';
+import { heightText, knotsText } from './units.js';
 
 export const toAirport = ([iata, icao, name, city, country, lat, lon, elevation, large]) => ({
   iata, icao, name, city, country, lat, lon, elevation, large: Boolean(large),
@@ -46,8 +47,7 @@ export function searchAirports(list, query) {
 export function airportTraffic(airport, planes) {
   const traffic = { arriving: [], departed: [], ground: [] };
   for (const plane of planes) {
-    // Fire engines, tugs and control towers send positions too.
-    if (plane.category >= 16 || ['GND', 'TWR'].includes(plane.type)) continue;
+    if (isVehicle(plane)) continue;
     if (Math.abs(plane.lat - airport.lat) > 0.7) continue; // skip the slower sums for faraway planes
     const miles = distanceNm(airport, plane);
     if (plane.onGround) {
@@ -65,6 +65,44 @@ export function airportTraffic(airport, planes) {
   }
   for (const list of Object.values(traffic)) list.sort((a, b) => a.miles - b.miles);
   return traffic;
+}
+
+let runways = null;
+
+/** An airport's runways, longest first, as [one end, other end, length in feet, heading of the first end]. */
+export async function loadRunways(icao) {
+  runways ??= fetch('/runways.json').then((res) => {
+    if (!res.ok) throw new Error('No runways');
+    return res.json();
+  });
+  try {
+    return (await runways)[icao] ?? [];
+  } catch {
+    runways = null; // worth trying again next time
+    return [];
+  }
+}
+
+/** Names the four longest, which is all of them at most airports. */
+export function runwaysText(list) {
+  const names = list.slice(0, 4).map(([one, other, length]) => `${one}/${other}${length ? ` (${heightText(length * 0.3048, 10)})` : ''}`);
+  return `${list.length > 1 ? 'Runways' : 'Runway'} ${names.join(', ')}${list.length > 4 ? ` and ${list.length - 4} more` : ''}`;
+}
+
+/** The runway ends that point into the wind, which is how planes take off and land. Null when the wind does not decide. */
+export function intoWind(list, { windFrom, windSpeed }) {
+  if (windFrom == null || !(windSpeed >= 5)) return null;
+  const ends = list.flatMap(([one, other, , heading]) => [[one, heading], [other, heading + 180]])
+    .map(([name, heading]) => ({ name, against: Math.cos(((windFrom - heading) * Math.PI) / 180) }));
+  const best = Math.max(...ends.map((end) => end.against));
+  // Runways that point nearly the same way are used together.
+  return ends.filter((end) => end.against > 0 && end.against > best - 0.1).map((end) => end.name);
+}
+
+export function runwayWindText(list, weather) {
+  const ends = weather && intoWind(list, weather);
+  if (ends?.length) return `Wind favours ${ends.join(', ')}`;
+  return weather?.windSpeed == null ? '' : 'Too little steady wind to favour one';
 }
 
 const CONDITIONS = {
@@ -92,13 +130,11 @@ export function conditionsText({ conditions, cloud }) {
   return text ? text[0].toUpperCase() + text.slice(1) : (CLOUD[cloud] ?? 'Not reported');
 }
 
-const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-
 export function windText({ windFrom, windSpeed, windGust }) {
   if (windSpeed == null) return 'Not reported';
   if (!windSpeed) return 'Calm';
-  const from = windFrom == null ? '' : ` from ${POINTS[Math.round(windFrom / 45) % 8]}`;
-  return `${windSpeed} kt${from}${windGust ? `, gusts ${windGust}` : ''}`;
+  const from = windFrom == null ? '' : ` from ${compassPoint(windFrom)}`;
+  return `${knotsText(windSpeed)}${from}${windGust ? `, gusts ${knotsText(windGust).split(' ')[0]}` : ''}`;
 }
 
 export function visibilityText({ visibility }) {

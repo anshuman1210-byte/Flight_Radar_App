@@ -10,11 +10,14 @@ import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
 import { createHistory } from '../public/history.js';
-import { nightRing, sunAt, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
+import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
-import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
-import { alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText } from '../public/flight.js';
+import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { csvOf, kmlOf } from '../public/path.js';
+import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
+import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
+import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -247,8 +250,107 @@ test('height and speed graphs follow the reports', () => {
   const speeds = withSpeeds(path).map((p) => p.speed);
   assert.ok(Math.abs(speeds[0] - 185.3) < 0.5); // 6 nm in a minute
   assert.deepEqual(speeds.slice(1), [50, null]);
+  assert.equal(withSpeeds([{ time: 0, lat: 0, lon: 0 }, { time: 60, lat: 1, lon: 0 }])[0].speed, undefined); // a jump, not a flight
   assert.equal(graphOf(path.slice(0, 2), heightOf), null); // only a minute long
   assert.ok(graphOf(path.map((p) => ({ ...p, onGround: true })), heightOf).line.endsWith('300.0 40.0')); // never left the ground
+});
+
+test('cold cloud tops are drawn and warm ground is left clear', () => {
+  const pixels = Uint8ClampedArray.from([60, 60, 60, 255, 170, 170, 170, 255, 250, 250, 250, 255, 250, 250, 250, 0]);
+  const alphas = [...toClouds(pixels, [1, 2, 3])].filter((_, i) => i % 4 === 3);
+  assert.deepEqual(alphas, [0, 128, 255, 0]); // ground, thin cloud, thick cloud, outside the picture
+  assert.deepEqual([...pixels.slice(4, 7)], [1, 2, 3]);
+  assert.match(cloudTiles('2026-12-24T03:00:00Z', 'dark'), /^clouds:\/\/dark\/https:.*time=2026-12-24T03:00:00Z&bbox=\{bbox-epsg-3857\}$/);
+});
+
+test('heights, speeds and distances follow the chosen units', () => {
+  const plane = { altitude: 10_668, speed: 231.5, climb: -5.08 };
+  const words = () => [altitudeText(plane), speedText(plane), climbText(plane), distanceText(100), BANDS[2].label(), windText({ windFrom: 90, windSpeed: 10, windGust: 20 })];
+  try {
+    assert.deepEqual(words(), ['35,000 ft', '450 kt', 'Down 1,000 ft/min', '100 nm', '10,000 to 25,000 ft', '10 kt from E, gusts 20']);
+    useUnits('metric');
+    assert.deepEqual(words(), ['10,668 m', '833 km/h', 'Down 5.1 m/s', '185 km', '3,000 to 7,600 m', '19 km/h from E, gusts 37']);
+    assert.equal(Math.round(typedFeet(3048)), 10_000); // filters work in feet and knots
+    assert.equal(Math.round(typedKnots(1852)), 1000);
+    assert.equal(typedFeet(null), null);
+  } finally {
+    useUnits('aviation');
+  }
+});
+
+test('a flown path can be saved for maps and spreadsheets', () => {
+  const path = [
+    { time: 1_798_086_600, lat: 28.5, lon: 77.1, altitude: null, speed: 10, onGround: true },
+    { time: 1_798_086_660, lat: 28.6, lon: 77.2, altitude: 3048, speed: 200, onGround: false },
+    { time: 1_798_086_720, lat: 28.7, lon: 77.3, altitude: null, speed: null, onGround: false },
+  ];
+  const kml = kmlOf('A<B&1', path);
+  assert.match(kml, /<name>A&#60;B&#38;1<\/name>/);
+  assert.match(kml, /\n77\.10000,28\.50000,0\n77\.20000,28\.60000,3048\n77\.30000,28\.70000,3048\n/);
+  assert.match(kml, /ODbL/);
+  assert.deepEqual(csvOf(path).trim().split('\r\n'), [
+    'Time (UTC),Latitude,Longitude,Height (ft),Speed (kt),Source',
+    '2026-12-24 04:30:00,28.50000,77.10000,0,19,Positions from adsb.lol (ODbL 1.0) and The OpenSky Network',
+    '2026-12-24 04:31:00,28.60000,77.20000,10000,389,',
+    '2026-12-24 04:32:00,28.70000,77.30000,,,',
+  ]);
+});
+
+test('the summary counts airlines and types, and finds the highest and fastest', () => {
+  const plane = (callsign, type, altitude, speed, more) => ({ id: callsign, callsign, type, altitude, speed, ...more });
+  const found = summaryOf([
+    plane('IGO12', 'A20N', 9000, 230), plane('IGO7', 'A21N', 11_000, 220), plane('AIC1', 'A20N', null, null),
+    plane('ZZZ1', 'B738', 5000, 250), plane('VTABC', null, 300, 40), plane('SVA5', 'A20N', 0, 300, { onGround: true }),
+    plane('TUG', 'GND', null, 5), plane('', null, 100, 10),
+  ]);
+  assert.deepEqual(found.airlines, [['IGO', 2], ['AIC', 1], ['SVA', 1]]); // unknown airlines and tail numbers are left out
+  assert.deepEqual(found.types, [['A20N', 3], ['A21N', 1], ['B738', 1]]);
+  assert.deepEqual([found.highest.id, found.fastest.id], ['IGO7', 'ZZZ1']);
+  assert.deepEqual(summaryOf([]), { airlines: [], types: [], highest: null, fastest: null });
+});
+
+test('the wind picks the runways that point into it', async () => {
+  const delhi = [['11R', '29L', 14_534, 103], ['10', '28', 12_510, 104], ['09', '27', 9239, 91]];
+  assert.equal(runwaysText(delhi.slice(1)), 'Runways 10/28 (12,510 ft), 09/27 (9,240 ft)');
+  assert.match(runwaysText([...delhi, ...delhi]), /^Runways .* and 2 more$/);
+  assert.equal(runwaysText([['01', '19', 0, 10]]), 'Runway 01/19');
+  assert.deepEqual(intoWind(delhi, { windFrom: 280, windSpeed: 12 }), ['29L', '28', '27']);
+  assert.equal(runwayWindText(delhi, { windFrom: 100, windSpeed: 12 }), 'Wind favours 11R, 10, 09');
+  assert.equal(runwayWindText(delhi, { windFrom: 100, windSpeed: 3 }), 'Too little steady wind to favour one');
+  assert.equal(runwayWindText(delhi, { windFrom: null, windSpeed: 9 }), 'Too little steady wind to favour one');
+  assert.equal(runwayWindText(delhi, null), '');
+  const francisco = [['10L', '28R', 11_870, 118], ['1R', '19L', 8660, 28]]; // crossing runways
+  assert.deepEqual(intoWind(francisco, { windFrom: 290, windSpeed: 15 }), ['28R']);
+
+  const all = JSON.parse(await readFile(new URL('../public/runways.json', import.meta.url)));
+  assert.ok(Object.keys(all).length > 3000);
+  assert.ok(Object.values(all).flat().every(([one, other, length, heading]) => one && other && length >= 0 && heading >= 0 && heading < 360));
+});
+
+test('the wind at a plane is worked out between two heights', () => {
+  assert.equal(Math.round(pressureAt(0)), 1013);
+  assert.equal(Math.round(pressureAt(11_887)), 197); // 39,000 ft
+  const at = (metres) => (({ low, high }) => [low, high])(levelsAround(metres));
+  assert.deepEqual([at(-50), at(10_668), at(40_000)], [[1000, 975], [250, 200], [50, 30]]);
+
+  const calm = { speed: 0, from: 0, temperature: -40 };
+  const west = { speed: 40, from: 270, temperature: -50 };
+  const report = { lat: 50, lon: 0, askedAt: Date.now(), low: 250, high: 200, below: calm, above: west };
+  const high = { lat: 50, lon: 0, altitude: 11_784, track: 90 };
+  assert.equal(Math.round(airAt(report, high).along), 40);
+  assert.equal(airText(report, high), 'Tailwind of 78 kt (wind 78 kt from W), -50 °C outside');
+  assert.equal(airText(report, { ...high, track: 270 }), 'Headwind of 78 kt (wind 78 kt from W), -50 °C outside');
+  assert.equal(airText(report, { ...high, track: 0 }), 'Wind 78 kt from W, across the flight, -50 °C outside');
+  assert.equal(airText(report, { ...high, altitude: 10_365 }), 'Hardly any wind, -40 °C outside');
+
+  // North-west and north-east winds meet as a north wind, not a south one.
+  const turning = { ...report, below: { ...west, from: 315 }, above: { ...west, from: 45 } };
+  const { from } = airAt(turning, { altitude: 11_050, track: null });
+  assert.ok(from > 330 || from < 30, `from ${from}`);
+
+  assert.equal(needsAir(report, high), false);
+  assert.equal(needsAir(report, { ...high, lat: 52 }), true); // 120 nautical miles on
+  assert.equal(needsAir(report, { ...high, altitude: 9000 }), true);
 });
 
 test('emergencies come before saved flights in the alerts', () => {

@@ -1,4 +1,6 @@
-// Extra map layers: satellite photos, rain radar, weather warnings, and the side of the Earth where it is night.
+// Extra map layers: satellite photos, clouds, rain radar, weather warnings, and the side of the Earth where it is night.
+import { feetText } from './units.js';
+
 const RAD = Math.PI / 180;
 
 /** Cloudless photos of the whole Earth. The 2017 set only covers Europe, and later ones are not for commercial use. */
@@ -21,6 +23,53 @@ export async function latestRain() {
   const { path } = radar.past.at(-1);
   // 512 is the picture size, 2 the only colour scheme, and 1_1 smooths it and marks snow.
   return `${host}${path}/512/{z}/{x}/{y}/2/1_1.png`;
+}
+
+const CLOUDS = 'https://view.eumetsat.int/geoserver/mumi/worldcloudmap_ir108/ows?service=WMS&version=1.3.0';
+
+/** When the newest worldwide cloud picture was taken, like 2026-12-24T03:00:00Z. There is one every three hours. */
+export async function latestClouds() {
+  const res = await fetch(`${CLOUDS}&request=GetCapabilities`, { signal: AbortSignal.timeout(15_000) });
+  const taken = /<Dimension name="time" default="([\dTZ:.-]+)"/.exec(await res.text())?.[1];
+  if (!res.ok || !taken) throw new Error('No cloud picture');
+  return taken;
+}
+
+/** The address of a cloud picture's tiles, for the `cloudTile` loader. `shade` is a key of SHADES. */
+export const cloudTiles = (taken, shade) =>
+  `clouds://${shade}/${CLOUDS}&request=GetMap&layers=worldcloudmap_ir108&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=512&height=512&time=${taken}&bbox={bbox-epsg-3857}`;
+
+export const SHADES = { light: [255, 255, 255], dark: [84, 102, 134] };
+const CLEAR = 115; // brightness of the satellite picture up to which there is no cloud
+const SOLID = 225; // and from which it is thick
+
+/**
+ * The satellite sees heat, so cold cloud tops are bright and warm ground is dark. This turns brightness into
+ * how solid a cloud looks, in one colour, changing the pixels in place.
+ */
+export function toClouds(pixels, [red, green, blue]) {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const cover = Math.min(1, Math.max(0, (pixels[i] - CLEAR) / (SOLID - CLEAR)));
+    pixels[i] = red;
+    pixels[i + 1] = green;
+    pixels[i + 2] = blue;
+    pixels[i + 3] *= cover;
+  }
+  return pixels;
+}
+
+/** Loads one tile for the map. */
+export async function cloudTile({ url }, { signal }) {
+  const [, shade, address] = /^clouds:\/\/(\w+)\/(.+)$/.exec(url);
+  const res = await fetch(address, { signal });
+  if (!res.ok) throw new Error(`EUMETSAT returned an error (${res.status}).`);
+  const picture = await createImageBitmap(await res.blob());
+  const canvas = new OffscreenCanvas(picture.width, picture.height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(picture, 0, 0);
+  const image = ctx.getImageData(0, 0, picture.width, picture.height);
+  toClouds(image.data, SHADES[shade]);
+  return { data: await createImageBitmap(image) };
 }
 
 /** Where the sun is straight overhead, good to a fraction of a degree. `ms` is a time like Date.now(). */
@@ -56,9 +105,8 @@ export const warningTitle = ({ hazard, volcano }) =>
   (HAZARDS[hazard] ?? 'Dangerous weather') + (volcano ? ` from ${properName(volcano)}` : '');
 
 export function warningHeights({ low, high }) {
-  const feet = (n) => `${n.toLocaleString('en-US')} ft`;
-  if (high == null) return low ? `Above ${feet(low)}` : 'Height not given';
-  return low ? `${feet(low)} to ${feet(high)}` : `Up to ${feet(high)}`;
+  if (high == null) return low ? `Above ${feetText(low)}` : 'Height not given';
+  return low ? `${feetText(low)} to ${feetText(high)}` : `Up to ${feetText(high)}`;
 }
 
 /** Warnings as map shapes. `index` leads back to the warning. */
