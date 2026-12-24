@@ -7,8 +7,12 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Usual route with progress, the path flown so far, and a photo
 - Search by callsign or airport, and a follow mode
 - Airports with their weather, and the planes landing, leaving and on the ground
-- Rain radar, and shading where it is night
+- 3D view from a plane, over real mountains and satellite photos
+- Graphs of a flight's height and speed
+- Replay of the last hour this page has seen
+- Satellite photos, rain radar, weather warnings for pilots, and shading where it is night
 - Save flights and airports, and copy a link that opens one
+- Alerts when a plane nearby sends an emergency code or a saved flight is in the air
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 
 ## Run it on your computer
@@ -62,7 +66,9 @@ callsign, and flight paths start from the moment you select a plane.
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
 | Airports | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json`. Refresh it with `node scripts/update-airports.js` | Public domain |
-| Airport weather | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
+| Airport weather and warnings | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
+| Satellite photos | [EOxCloudless 2016](https://cloudless.eox.at) | Shared fairly between everyone | CC BY 4.0 |
+| Ground heights | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | No limit stated | Credit required |
 | Rain radar | [RainViewer](https://www.rainviewer.com/api.html) | 100 pictures a minute per visitor | Personal and small community use, credit required |
 | Map | [OpenFreeMap](https://openfreemap.org) | Unlimited | Credit required |
 

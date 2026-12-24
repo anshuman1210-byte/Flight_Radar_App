@@ -148,7 +148,7 @@ export function createOpenSky({ clientId, clientSecret, fetch = globalThis.fetch
         return {
           path: (body?.path ?? [])
             .filter((p) => p[1] != null && p[2] != null)
-            .map(([time, lat, lon]) => ({ time, lat, lon })),
+            .map(([time, lat, lon, altitude, , onGround]) => ({ time, lat, lon, altitude: onGround ? 0 : altitude ?? null })),
         };
       });
     },

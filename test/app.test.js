@@ -8,11 +8,13 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
-import { nightRing, sunAt } from '../public/layers.js';
+import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { createHistory } from '../public/history.js';
+import { nightRing, sunAt, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
-import { altitudeText, band, categoryText, climbText, filterFrom, project, searchAircraft, speedText } from '../public/flight.js';
+import { alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -108,7 +110,7 @@ test('airport weather is shared for ten minutes, and airports without reports ar
   let calls = 0;
   let clock = 0;
   const answers = [reply([{ obsTime: 5, temp: 26, wdir: 'VRB', wspd: 4, visib: 3.11, wxString: 'BR', cover: 'SCT' }]), new Response(null, { status: 204 }), reply({}, { status: 503 }), reply({}, { status: 503 }), reply({}, { status: 429 })];
-  const getWeather = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => answers[calls++] });
+  const { getWeather } = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => answers[calls++] });
   const [a, b] = await Promise.all([getWeather('VOMM'), getWeather('VOMM')]);
   assert.equal(calls, 1);
   assert.deepEqual(a, b);
@@ -132,7 +134,7 @@ test('a stalled weather request is tried again, and does not hold up other airpo
     if (airport === 'YSSY' || stalled.delete(airport)) return new Promise(() => {}); // never answers
     return Promise.resolve(reply([{ temp: 20, obsTime: Date.now() / 1000 }]));
   };
-  const getWeather = createWeather({ fetch, patience: [20, 20] });
+  const { getWeather } = createWeather({ fetch, patience: [20, 20] });
   assert.equal((await getWeather('VOMM')).weather.temperature, 20);
   assert.equal(calls, 2);
   await assert.rejects(getWeather('YSSY'), { status: 502, retryAfter: 15 });
@@ -160,7 +162,7 @@ test('an old weather report is checked again, and the newest one wins', async ()
   const ask = async (...reports) => {
     const dates = [];
     const fetch = async (url) => reply([reports[dates.push(new URL(url).searchParams.get('date')) - 1]]);
-    const getWeather = createWeather({ now, patience: [500, 500], fetch });
+    const { getWeather } = createWeather({ now, patience: [500, 500], fetch });
     return [(await getWeather('VOMM')).weather.time, dates];
   };
   const pastTheCache = [null, '1970-01-02T03:50:00Z']; // the next ten-minute mark
@@ -171,11 +173,102 @@ test('an old weather report is checked again, and the newest one wins', async ()
   // When no newer report can be had, the old one is only kept for a minute.
   let clock = 100_000_000;
   const reports = [old, old, fresh];
-  const getWeather = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => reply([reports.shift()]) });
+  const { getWeather } = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => reply([reports.shift()]) });
   assert.equal((await getWeather('VOMM')).weather.time, 80_000);
   assert.equal((await getWeather('VOMM')).weather.time, 80_000);
   clock += 61_000;
   assert.equal((await getWeather('VOMM')).weather.time, 99_000);
+});
+
+test('current weather warnings come from both lists, even when one is down', async () => {
+  const coords = [{ lon: 1, lat: 2 }, { lon: 3, lat: 4 }, { lon: 1, lat: 2 }];
+  const valid = { validTimeFrom: 99_000, validTimeTo: 101_000, coords };
+  const world = [
+    { ...valid, hazard: 'VA', qualifier: 'ERUPTION MT SEMERU', base: 0, top: 14000 },
+    { ...valid, hazard: 'TURB', base: 25000, top: 39000, coords: [coords, coords] },
+    { ...valid, hazard: 'ICE', validTimeTo: 99_999 }, // over
+    { ...valid, hazard: 'ICE', validTimeFrom: 100_001 }, // still to come
+  ];
+  const states = [{ ...valid, hazard: 'CONVECTIVE', altitudeHi1: 45000, altitudeLow1: null }];
+  let down = false;
+  const fetch = async (url) => (url.includes('/airsigmet') ? (down ? { status: 503 } : reply(states)) : reply(world));
+  const options = { now: () => 100_000_000, patience: [500, 500], fetch };
+  const { warnings } = await createWeather(options).getWarnings();
+  assert.deepEqual(warnings.map(warningTitle), ['Volcanic ash from Semeru', 'Severe turbulence', 'Thunderstorms']);
+  assert.deepEqual(warnings.map(warningHeights), ['Up to 14,000 ft', '25,000 ft to 39,000 ft', 'Up to 45,000 ft']);
+  assert.deepEqual(warningShapes(warnings).map((s) => s.geometry.coordinates.length), [1, 2, 1]);
+  assert.deepEqual(warningShapes(warnings)[0].geometry.coordinates, [[[[1, 2], [3, 4], [1, 2]]]]);
+  down = true;
+  assert.equal((await createWeather(options).getWarnings()).warnings.length, 2);
+});
+
+test('traffic seen earlier can be replayed', () => {
+  const memory = createHistory({ keep: 300 });
+  const plane = (id, positionTime, lon, more) =>
+    ({ id, callsign: id, positionTime, lat: 0, lon, altitude: lon * 1000, speed: 100, track: 90, onGround: false, ...more });
+  memory.add([plane('a', 1000, 1), plane('b', 1000, 5)], 1000);
+  memory.add([plane('a', 1020, 2)], 1020);
+  memory.add([plane('a', 1020, 2)], 1040); // the same report again
+  memory.add([plane('a', 1200, 9, { callsign: 'new' })], 1200);
+  assert.equal(memory.start, 1000);
+  assert.deepEqual(memory.path('a').map((p) => p.time), [1000, 1020, 1200]);
+  assert.deepEqual(memory.path('nobody'), []);
+
+  const half = memory.at(1010).get('a');
+  assert.deepEqual([half.lon, half.altitude, half.lastContact, half.callsign], [1.5, 1500, 1000, 'new']);
+  const on = memory.at(1050).get('b'); // no report since 1000, so carried on at its speed
+  assert.ok(on.lon > 5.04 && on.lon < 5.05);
+  assert.deepEqual([...memory.at(1100).keys()], []); // both were silent for too long
+  assert.equal(memory.at(1200).get('a').lon, 9);
+  assert.equal(memory.at(999).size, 0);
+
+  memory.add([plane('a', 1410, 10)], 1410);
+  assert.equal(memory.start, 1110);
+  assert.deepEqual(memory.path('a').map((p) => p.time), [1020, 1200, 1410]); // one report from before is kept
+  assert.deepEqual(memory.path('b'), []);
+
+  const small = createHistory({ limit: 100 });
+  for (let t = 0; t <= 600; t += 20) small.add(Array.from({ length: 10 }, (_, i) => plane(`p${i}`, t, 1)), t);
+  assert.ok(small.start > 300 && small.start < 600, `starts at ${small.start}`);
+});
+
+test('height and speed graphs follow the reports', () => {
+  const path = [
+    { time: 0, lat: 0, lon: 0, altitude: null, onGround: true, speed: null },
+    { time: 60, lat: 0, lon: 0.1, altitude: 500, speed: 50 },
+    { time: 240, lat: 0, lon: 0.4, altitude: 1000, speed: null },
+  ];
+  const height = graphOf(path, heightOf);
+  assert.equal(height.line, 'M0.0 40.0L75.0 20.0L300.0 0.0');
+  assert.equal(height.area, 'M0.0 40.0L75.0 20.0L300.0 0.0L300.0 40L0.0 40Z');
+  assert.equal(height.top, 1000);
+  assert.equal(reportAt(height, 0.3).value, 500);
+  assert.equal(graphOf(path, speedOf), null); // one speed is not a line
+  const speeds = withSpeeds(path).map((p) => p.speed);
+  assert.ok(Math.abs(speeds[0] - 185.3) < 0.5); // 6 nm in a minute
+  assert.deepEqual(speeds.slice(1), [50, null]);
+  assert.equal(graphOf(path.slice(0, 2), heightOf), null); // only a minute long
+  assert.ok(graphOf(path.map((p) => ({ ...p, onGround: true })), heightOf).line.endsWith('300.0 40.0')); // never left the ground
+});
+
+test('emergencies come before saved flights in the alerts', () => {
+  const planes = [
+    { callsign: 'SWR1', squawk: '1000' },
+    { callsign: 'SWR2', squawk: '1000', onGround: true },
+    { callsign: 'SWR3', squawk: '7700' },
+    { callsign: '', squawk: null },
+  ];
+  const texts = (saved) => alertsFor(planes, new Set(saved)).map(({ plane, text }) => `${plane.callsign}: ${text}`);
+  assert.deepEqual(texts([]), ['SWR3: Emergency code (7700)']);
+  assert.deepEqual(texts(['SWR1', 'SWR2', 'SWR3']), ['SWR3: Emergency code (7700)', 'SWR1: Saved, flying now', 'SWR2: Saved, on the ground']);
+});
+
+test('a plane that is just taking off gets sensible numbers', () => {
+  assert.equal(altitudeText({ altitude: -60 }), '0 ft');
+  assert.equal(minutesLeft(3000, 58), null); // 113 knots on the runway, a long way to go
+  assert.equal(minutesLeft(20, 77), 8); // 150 knots, about to land
+  assert.equal(minutesLeft(3000, 257.2), 360);
+  assert.equal(minutesLeft(20, null), null);
 });
 
 test('flights and airports can be saved, removed and linked to', () => {

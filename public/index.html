@@ -41,6 +41,16 @@
           <button class="wide" type="reset">Clear filters</button>
         </form>
       </details>
+      <details id="replay">
+        <summary>Replay</summary>
+        <div class="replay">
+          <input id="r-time" type="range" aria-label="Moment to show" />
+          <p id="r-clock"></p>
+          <button id="r-play" type="button">Play</button>
+          <button id="r-live" type="button">Back to live</button>
+        </div>
+      </details>
+      <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>
 
@@ -50,7 +60,9 @@
         <legend>Show on the map</legend>
         <label><input id="ground" type="checkbox" checked /> Aircraft on the ground</label>
         <label><input id="show-airports" type="checkbox" checked /> Airports</label>
+        <label><input id="show-photos" type="checkbox" /> Satellite photos</label>
         <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
+        <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
         <label><input id="show-night" type="checkbox" /> Night</label>
       </fieldset>
     </section>
@@ -86,7 +98,18 @@
         <button id="follow" type="button" aria-pressed="false">Follow</button>
         <button id="save" type="button" aria-pressed="false">Save</button>
         <button id="share" type="button">Copy link</button>
+        <button id="look" type="button">3D view</button>
         <button id="close" type="button">Close</button>
+      </div>
+      <div id="graphs" class="graphs" hidden>
+        <div class="graph">
+          <p><b>Height</b> <span id="g-height-text"></span></p>
+          <svg id="g-height" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><path class="area" /><path class="line" /><line y1="0" y2="40" /></svg>
+        </div>
+        <div class="graph">
+          <p><b>Speed</b> <span id="g-speed-text"></span></p>
+          <svg id="g-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><path class="area" /><path class="line" /><line y1="0" y2="40" /></svg>
+        </div>
       </div>
     </section>
 
@@ -114,5 +137,15 @@
       </div>
       <p class="note">Worked out from live positions, not airline timetables.</p>
     </section>
+
+    <dialog id="cockpit" aria-labelledby="c-name">
+      <div id="c-view"></div>
+      <div class="hud">
+        <h2 id="c-name"></h2>
+        <p id="c-about"></p>
+        <p class="hint">Drag or use the arrow keys to look around.</p>
+      </div>
+      <button id="c-close" type="button">Back to the map</button>
+    </dialog>
   </body>
 </html>

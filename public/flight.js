@@ -32,8 +32,17 @@ export function band(a) {
   return BANDS.find((b) => feet(a.altitude) < b.below).id;
 }
 
+// Altitudes assume standard air pressure, so close to the ground they can come out below zero.
 export const altitudeText = (a) =>
-  a.onGround ? 'Ground' : a.altitude == null ? 'Unknown' : `${whole(feet(a.altitude))} ft`;
+  a.onGround ? 'Ground' : a.altitude == null ? 'Unknown' : `${whole(Math.max(0, feet(a.altitude)))} ft`;
+
+const CLIMBING_OUT = 250; // knots; planes this slow and far from landing are about to speed up
+
+/** Minutes left to fly, or null while the speed says nothing about the rest of the flight. */
+export function minutesLeft(miles, speed) {
+  const now = speed == null ? 0 : knots(speed);
+  return now > CLIMBING_OUT || (now > 0 && miles < 100) ? Math.round((miles / now) * 60) : null;
+}
 export const speedText = (a) => (a.speed == null ? 'Unknown' : `${whole(knots(a.speed))} kt`);
 export const headingText = (a) =>
   a.track == null ? 'Unknown' : `${String(Math.round(a.track) % 360).padStart(3, '0')}°`;
@@ -61,6 +70,18 @@ export function shape(a) {
 
 export const emergencyText = (a) =>
   ({ 7500: 'Hijack code (7500)', 7600: 'Radio failure code (7600)', 7700: 'Emergency code (7700)' })[a.squawk] ?? null;
+
+/** Planes worth pointing out: those sending an emergency code first, then saved flights. */
+export function alertsFor(planes, savedCallsigns) {
+  const urgent = [];
+  const saved = [];
+  for (const plane of planes) {
+    const text = emergencyText(plane);
+    if (text) urgent.push({ plane, text, urgent: true });
+    else if (savedCallsigns.has(plane.callsign)) saved.push({ plane, text: plane.onGround ? 'Saved, on the ground' : 'Saved, flying now', urgent: false });
+  }
+  return [...urgent, ...saved];
+}
 
 /** Best matches first: callsigns that start with the query, then callsigns that contain it. */
 export function searchAircraft(list, query) {

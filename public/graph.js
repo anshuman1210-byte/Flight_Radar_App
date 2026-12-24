@@ -1,0 +1,37 @@
+// Small line graphs of a flight's height and speed, one above the other in time but each on its own scale.
+import { distanceNm } from './geo.js';
+
+const METRES_PER_NM = 1852;
+export const GRAPH = { width: 300, height: 40 }; // drawing units, stretched to fit the page
+const LEAST = 120; // seconds a path must cover before a graph says anything
+
+export const heightOf = (p) => (p.onGround ? 0 : (p.altitude ?? null));
+export const speedOf = (p) => p.speed ?? null;
+
+/** Fills in missing speeds from the distance covered up to the next report. */
+export const withSpeeds = (path) => path.map((p, i) => {
+  const next = path[i + 1];
+  const seconds = next ? next.time - p.time : 0;
+  if (p.speed != null || seconds < 20) return p; // too close together for a fair answer
+  return { ...p, speed: (distanceNm(p, next) * METRES_PER_NM) / seconds };
+});
+
+/** The line for one measure over a whole path, or null when there is too little to draw. */
+export function graphOf(path, measure) {
+  const known = path.map((p) => ({ time: p.time, value: measure(p) })).filter((p) => p.value !== null);
+  if (known.length < 2) return null;
+  const from = path[0].time;
+  const span = path.at(-1).time - from;
+  if (span < LEAST) return null;
+  const top = Math.max(...known.map((p) => p.value));
+  const x = (p) => (((p.time - from) / span) * GRAPH.width).toFixed(1);
+  const y = (p) => (GRAPH.height * (1 - Math.max(0, p.value) / (top || 1))).toFixed(1);
+  const line = `M${known.map((p) => `${x(p)} ${y(p)}`).join('L')}`;
+  return { line, area: `${line}L${x(known.at(-1))} ${GRAPH.height}L${x(known[0])} ${GRAPH.height}Z`, top, known, from, span };
+}
+
+/** The report closest to a place along the graph, from 0 at the start to 1 at the end. */
+export function reportAt({ known, from, span }, fraction) {
+  const time = from + span * fraction;
+  return known.reduce((best, p) => (Math.abs(p.time - time) < Math.abs(best.time - time) ? p : best));
+}

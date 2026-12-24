@@ -58,6 +58,6 @@ export function sourceFromEnv(env, { openSky, sharedAddress, fetch }) {
       near: createAdsbLol({ apiKey, sharedAddress, fetch }),
       wide: openSky ? createOpenSky({ clientId, clientSecret }) : null,
     }),
-    getWeather: createWeather({ fetch }),
+    ...createWeather({ fetch }),
   };
 }

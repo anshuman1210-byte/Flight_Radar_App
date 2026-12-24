@@ -1,5 +1,17 @@
-// Extra map layers: rain radar, and the side of the Earth where it is night.
+// Extra map layers: satellite photos, rain radar, weather warnings, and the side of the Earth where it is night.
 const RAD = Math.PI / 180;
+
+/** Cloudless photos of the whole Earth. The 2017 set only covers Europe, and later ones are not for commercial use. */
+export const PHOTOS = {
+  type: 'raster',
+  tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
+  tileSize: 256,
+  maxzoom: 13,
+  attribution: '<a href="https://cloudless.eox.at">EOxCloudless</a> by EOX (contains modified Copernicus Sentinel data 2016, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)',
+};
+
+/** There are no close-up photos of open sea, so this colour from the wider ones fills in. */
+export const PHOTO_SEA = '#12213b';
 
 /** The latest worldwide radar picture from RainViewer. A new one comes every ten minutes. */
 export async function latestRain() {
@@ -33,3 +45,25 @@ export function nightRing(ms) {
   ring.push([180, pole], [-180, pole], ring[0]);
   return ring;
 }
+
+const HAZARDS = {
+  TS: 'Thunderstorms', CONVECTIVE: 'Thunderstorms', TURB: 'Severe turbulence', ICE: 'Severe icing', MTW: 'Strong mountain waves',
+  VA: 'Volcanic ash', TC: 'Tropical cyclone', DS: 'Dust storm', SS: 'Sandstorm', RDOACT: 'Radioactive cloud',
+};
+const properName = (text) => text.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (start) => start.toUpperCase());
+
+export const warningTitle = ({ hazard, volcano }) =>
+  (HAZARDS[hazard] ?? 'Dangerous weather') + (volcano ? ` from ${properName(volcano)}` : '');
+
+export function warningHeights({ low, high }) {
+  const feet = (n) => `${n.toLocaleString('en-US')} ft`;
+  if (high == null) return low ? `Above ${feet(low)}` : 'Height not given';
+  return low ? `${feet(low)} to ${feet(high)}` : `Up to ${feet(high)}`;
+}
+
+/** Warnings as map shapes. `index` leads back to the warning. */
+export const warningShapes = (warnings) => warnings.map((w, index) => ({
+  type: 'Feature',
+  properties: { index, title: warningTitle(w) },
+  geometry: { type: 'MultiPolygon', coordinates: w.areas.map((ring) => [ring]) },
+}));
