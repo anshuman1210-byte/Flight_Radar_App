@@ -1,5 +1,5 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { SELECTED, SHAPES, addAirportIcon, addPlaneIcons } from './icons.js';
+import { SELECTED, SHAPES, addAirportIcons, addPlaneIcons } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
@@ -8,7 +8,7 @@ import {
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
 import {
-  airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
+  LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { openCockpit } from './cockpit.js';
@@ -365,7 +365,7 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
     paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
-  addAirportIcon(map);
+  addAirportIcons(map);
   map.addSource('airports', { type: 'geojson', data: collection([]) });
   const byZoom = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
   for (const [id, large, minzoom, size] of [
@@ -375,7 +375,7 @@ map.on('load', () => {
     map.addLayer({
       id, minzoom, type: 'symbol', source: 'airports', filter: ['==', ['get', 'large'], large],
       layout: {
-        'icon-image': 'airport-pin', 'icon-anchor': 'bottom', 'icon-size': size,
+        'icon-image': ['concat', 'airport-', ['get', 'sky']], 'icon-anchor': 'bottom', 'icon-size': size,
         'icon-allow-overlap': ['step', ['zoom'], false, 7, true], // far out, only as many as fit
         'text-field': ['step', ['zoom'], '', 5, ['get', 'iata']], 'text-optional': true,
         'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-anchor': 'bottom',
@@ -393,9 +393,8 @@ map.on('load', () => {
   showGps();
   loadAirports().then((list) => {
     airports = list;
-    map.getSource('airports').setData(collection(list.map(({ iata, icao, large, lon, lat }) => ({
-      type: 'Feature', properties: { iata, icao, large }, geometry: { type: 'Point', coordinates: [lon, lat] },
-    }))));
+    drawAirports();
+    showSky();
     openLink();
   });
   map.addSource('here', { type: 'geojson', data: collection([]) });
@@ -863,10 +862,43 @@ $('cockpit').addEventListener('close', () => {
 
 function showAirports() {
   for (const id of ['airports-small', 'airports-large']) {
-    map.setLayoutProperty(id, 'visibility', $('show-airports').checked ? 'visible' : 'none');
+    map.setLayoutProperty(id, 'visibility', $('show-airports').checked || $('show-sky').checked ? 'visible' : 'none');
   }
 }
 $('show-airports').addEventListener('change', showAirports);
+
+let sky = null; // airport code -> a key of LANDING, while airports are coloured by their weather
+
+function drawAirports() {
+  map.getSource('airports')?.setData(collection(airports.map(({ iata, icao, large, lon, lat }) => ({
+    type: 'Feature',
+    properties: { iata, icao, large, sky: sky ? (sky.get(icao) ?? 'none') : 'plain' },
+    geometry: { type: 'Point', coordinates: [lon, lat] },
+  }))));
+}
+
+async function showSky() {
+  const on = $('show-sky').checked;
+  showAirports();
+  let name = 'Airport weather';
+  let found = null;
+  if (on) {
+    try {
+      const { sky: codes } = await api('/api/sky', {});
+      found = new Map(Object.entries(codes).flatMap(([level, list]) => list.map((icao) => [icao, level])));
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-sky').checked !== on) return; // switched while loading
+  const changed = sky || found;
+  sky = found;
+  $('sky-name').textContent = name;
+  $('sky-key').hidden = !sky;
+  if (changed) drawAirports();
+}
+$('show-sky').addEventListener('change', showSky);
+showScale('sky-key', LANDING);
 
 const WEATHER = { conditions: conditionsText, temperature: temperatureText, wind: windText, visibility: visibilityText };
 
@@ -1371,6 +1403,7 @@ setInterval(() => {
   if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
+  if ($('show-sky').checked) showSky();
 }, 5 * 60_000);
 
 // ---- Alerts ----

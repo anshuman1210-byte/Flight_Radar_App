@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import { createApp } from '../server/app.js';
 import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
-import { createWeather } from '../server/weather.js';
+import { createWeather, toSky } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
@@ -214,6 +215,28 @@ test('current weather warnings come from both lists, even when one is down', asy
   assert.deepEqual(warningShapes(warnings)[0].geometry.coordinates, [[[[1, 2], [3, 4], [1, 2]]]]);
   down = true;
   assert.equal((await createWeather(options).getWarnings()).warnings.length, 2);
+});
+
+test('airports are sorted by their weather for landing', async () => {
+  const csv = [
+    'raw_text,station_id,observation_time,latitude,flight_category,metar_type',
+    '"SPECI EGLL, WITH A COMMA",EGLL,1970-01-01T02:50:00.000Z,51.5,IFR,SPECI',
+    '"METAR EGLL",EGLL,1970-01-01T02:20:00.000Z,51.5,VFR,METAR', // older than the one above
+    '"METAR VOMM",VOMM,1970-01-01T02:30:00.000Z,13,MVFR,METAR',
+    '"METAR KJFK",KJFK,1970-01-01T02:30:00.000Z,40.6,,METAR',
+    'METAR OMDB,OMDB,1970-01-01T02:30:00.000Z,25.2,VFR,METAR',
+    '"METAR YSSY",YSSY,1969-12-31T20:00:00.000Z,-33.9,VFR,METAR', // too old
+  ].join('\n');
+  const sky = { VFR: ['OMDB'], MVFR: ['VOMM'], IFR: ['EGLL'], LIFR: [] };
+  assert.deepEqual(toSky(csv, 10_800), sky);
+
+  const zipped = gzipSync(csv);
+  const answers = [new Response(null, { status: 503 }), new Response(zipped.subarray(0, 40)), new Response(zipped)];
+  let calls = 0;
+  const { getSky } = createWeather({ now: () => 10_800_000, patience: [500, 500, 500], fetch: async () => answers[calls++] });
+  assert.deepEqual(await Promise.all([getSky(), getSky()]), [{ sky }, { sky }]); // no answer, then half of one, then all of it
+  assert.equal(calls, 3);
+  assert.deepEqual((await handleApi({ getSky }, new URL('http://x/api/sky'))).body, { sky });
 });
 
 test('traffic seen earlier can be replayed', () => {

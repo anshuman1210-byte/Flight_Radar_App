@@ -33,8 +33,30 @@ export const toWarning = (w) => ({
 
 const newestStart = (list) => (list.length ? Math.max(...list.map((w) => w.validTimeFrom)) : null);
 
+const OLD = 3 * 3600; // seconds after which a report says little about now
+
+/**
+ * Sorts airports by how good their weather is for landing, from a CSV file of reports with the newest first. The first
+ * column is quoted and may hold commas. The others never do.
+ */
+export function toSky(csv, now) {
+  const [head, ...lines] = csv.trim().split('\n');
+  const names = head.split(',').slice(1);
+  const [airport, time, category] = ['station_id', 'observation_time', 'flight_category'].map((name) => names.indexOf(name));
+  const sky = { VFR: [], MVFR: [], IFR: [], LIFR: [] };
+  const seen = new Set();
+  for (const line of lines) {
+    const values = line.slice(line.startsWith('"') ? line.indexOf('",') + 2 : line.indexOf(',') + 1).split(',');
+    const code = values[airport];
+    if (seen.has(code) || !/^[A-Z][A-Z0-9]{3}$/.test(code)) continue;
+    seen.add(code);
+    if (Object.hasOwn(sky, values[category]) && now - Date.parse(values[time]) / 1000 < OLD) sky[values[category]].push(code);
+  }
+  return sky;
+}
+
 export function createWeather({ now = Date.now, ...options } = {}) {
-  const ask = createAviation({ now, ...options });
+  const { ask, everyReport } = createAviation({ now, ...options });
   const cached = createCache(now);
 
   return {
@@ -45,6 +67,9 @@ export function createWeather({ now = Date.now, ...options } = {}) {
       });
       return { weather };
     },
+
+    /** How good the weather for landing is at every airport that reports it. */
+    getSky: () => cached('sky', KEEP, async () => ({ sky: toSky(await everyReport(), now() / 1000) })),
 
     /** Storms, turbulence, ice and volcanic ash that pilots are being warned about right now. */
     async getWarnings() {

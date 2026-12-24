@@ -177,6 +177,15 @@ export function runwayUseText({ landing, takeoff, planes }) {
   return `In use: ${parts.join('; ')} (${planes} ${planes === 1 ? 'plane' : 'planes'} seen)`;
 }
 
+/** How good the weather is for landing, as pilots grade it: by how far one can see and how low the clouds are. */
+export const LANDING = {
+  VFR: { name: 'Good', color: '#2e8b6f' },
+  MVFR: { name: 'Fair', color: '#e3ac1b', glyph: '#14264f' },
+  IFR: { name: 'Poor', color: '#cf5a1f' },
+  LIFR: { name: 'Very poor', color: '#5d1846' },
+  none: { name: 'No report', color: '#fff', glyph: '#14264f' },
+};
+
 const CONDITIONS = {
   TS: 'thunderstorm', RA: 'rain', DZ: 'drizzle', SN: 'snow', SG: 'snow grains', PL: 'ice pellets', GR: 'hail', GS: 'small hail',
   FG: 'fog', BR: 'mist', HZ: 'haze', FU: 'smoke', DU: 'dust', SA: 'sand', SS: 'sandstorm', DS: 'dust storm', SQ: 'squalls',

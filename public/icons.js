@@ -1,3 +1,4 @@
+import { LANDING } from './airports.js';
 import { BANDS } from './flight.js';
 
 export const SELECTED = '#b3126b';
@@ -11,8 +12,16 @@ export const SHAPES = {
 
 const TOWER = 'M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z';
 
+const INK = '#14264f';
+
+/** The pin for every airport, and one for each kind of weather. */
+export function addAirportIcons(map) {
+  addPin(map, 'airport-plain', INK, '#fff');
+  for (const [id, { color, glyph = '#fff' }] of Object.entries(LANDING)) addPin(map, `airport-${id}`, color, glyph);
+}
+
 /** A control tower on a pin. The pin's point marks the airport, so parked planes sit below the badge. */
-export function addAirportIcon(map) {
+function addPin(map, name, fill, glyph) {
   const canvas = document.createElement('canvas');
   canvas.width = 52;
   canvas.height = 72;
@@ -22,13 +31,13 @@ export function addAirportIcon(map) {
   const pin = new Path2D('M4 0h16a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-4.5L12 34 8.5 24H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z');
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#fff';
+  ctx.strokeStyle = fill === '#fff' ? INK : '#fff';
   ctx.stroke(pin);
-  ctx.fillStyle = '#14264f';
+  ctx.fillStyle = fill;
   ctx.fill(pin);
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = glyph;
   ctx.fill(new Path2D(TOWER));
-  map.addImage('airport-pin', ctx.getImageData(0, 0, 52, 72), { pixelRatio: 2 });
+  map.addImage(name, ctx.getImageData(0, 0, 52, 72), { pixelRatio: 2 });
 }
 
 /** Draw every shape in every colour once, with a white edge so planes stand out from the map. */
