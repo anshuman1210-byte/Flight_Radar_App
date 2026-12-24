@@ -1,12 +1,14 @@
 // Rebuilds the airspace files in public/. Run it now and then.
 // - areas.json: control areas from the VATSIM flight simulator network, CC BY-SA 4.0. The file keeps that licence.
 // - beacons.json: radio beacons from OurAirports, in the public domain.
+// - ocean-points.json: named points around the North Atlantic from the US FAA, for public use.
 import { writeFile } from 'node:fs/promises';
 import clipping from 'polygon-clipping';
 import { isInside } from '../public/airspace.js';
 import { table } from './csv.js';
 
 const VATSIM = 'https://raw.githubusercontent.com/vatsimnetwork/vatspy-data-project/master/';
+const FAA = 'https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/DesignatedPoint/FeatureServer/0/query';
 
 async function get(url) {
   const res = await fetch(url);
@@ -128,4 +130,21 @@ const beacons = async () => (await table('navaids'))
   .map((n) => [n.ident, n.name, n.type, Number(n.frequency_khz), round(n.latitude_deg, 4), round(n.longitude_deg, 4)])
   .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
 
-await Promise.all([['areas', areas], ['beacons', beacons]].map(async ([file, make]) => save(file, await make())));
+// ---- Named points where ocean tracks begin and end ----
+
+async function oceanPoints() {
+  const query = new URLSearchParams({
+    where: "TYPE_CODE <> 'OTHER'", geometry: '-66,38,-5,70', geometryType: 'esriGeometryEnvelope', inSR: '4326', spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'IDENT_TXT', outSR: '4326', orderByFields: 'IDENT_TXT', f: 'json',
+  });
+  const points = new Map();
+  for (let offset = 0; ; offset += 2000) {
+    const { features, exceededTransferLimit, error } = await (await get(`${FAA}?${query}&resultOffset=${offset}`)).json();
+    if (error) throw new Error(`The FAA returned an error (${error.message}).`);
+    for (const { attributes, geometry } of features) if (/^[A-Z]{5}$/.test(attributes.IDENT_TXT)) points.set(attributes.IDENT_TXT, [round(geometry.x, 3), round(geometry.y, 3)]);
+    if (!exceededTransferLimit) break;
+  }
+  return [...points].map(([name, place]) => [name, ...place]).sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+await Promise.all([['areas', areas], ['beacons', beacons], ['ocean-points', oceanPoints]].map(async ([file, make]) => save(file, await make())));

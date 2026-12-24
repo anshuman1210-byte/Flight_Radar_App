@@ -3,6 +3,7 @@
 import { searchAircraft } from '../public/flight.js';
 import { circleFor } from '../public/geo.js';
 import { createAdsbLol } from './adsblol.js';
+import { createFaa } from './faa.js';
 import { createOpenSky } from './opensky.js';
 import { createWeather } from './weather.js';
 
@@ -71,5 +72,6 @@ export function sourceFromEnv(env, { openSky, sharedAddress, fetch }) {
       wide: openSky ? createOpenSky({ clientId, clientSecret }) : null,
     }),
     ...createWeather({ fetch }),
+    ...createFaa({ fetch }),
   };
 }

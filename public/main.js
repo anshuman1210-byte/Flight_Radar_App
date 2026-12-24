@@ -12,7 +12,9 @@ import {
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { landingText, localTimeText } from './clock.js';
-import { areaAt, beaconIcon, beaconText, loadAreas, loadBeacons } from './airspace.js';
+import {
+  areaAt, beaconIcon, beaconText, loadAreas, loadBeacons, loadOceanPoints, trackLine, trackText, trackWay,
+} from './airspace.js';
 import { openCockpit } from './cockpit.js';
 import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
@@ -38,6 +40,7 @@ const $ = (id) => document.getElementById(id);
 const MOST = 40; // planes to list at once
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const smallMap = () => Math.min(innerWidth, innerHeight) <= 560; // the map key would hide much of it
 
 try {
   $('units').value = localStorage.getItem('units') ?? 'aviation';
@@ -439,6 +442,17 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
     paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  map.addSource('tracks', { type: 'geojson', data: collection([]) });
+  const nowInUse = ['get', 'now'];
+  const trackPaint = { 'line-color': AIR, 'line-width': 2.5 };
+  const trackLines = (...filter) => ['all', ['==', ['geometry-type'], 'LineString'], ...filter];
+  map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', filter: trackLines(nowInUse), paint: trackPaint });
+  map.addLayer({ id: 'tracks-later', type: 'line', source: 'tracks', filter: trackLines(['!', nowInUse]), paint: { ...trackPaint, 'line-width': 2, 'line-dasharray': [3, 2] } });
+  map.addLayer({
+    id: 'tracks-name', type: 'symbol', source: 'tracks', filter: ['==', ['geometry-type'], 'Point'],
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-anchor': ['get', 'side'], 'text-offset': ['get', 'gap'] },
+    paint: { 'text-color': AIR, 'text-halo-color': '#fff', 'text-halo-width': 2 },
+  });
   addBeaconIcons(map, AIR);
   map.addSource('beacons', { type: 'geojson', data: collection([]) });
   map.addLayer({
@@ -478,6 +492,7 @@ map.on('load', () => {
   showWarnings();
   showGps();
   showAreas();
+  showTracks();
   showBeacons();
   loadAirports().then((list) => {
     airports = list;
@@ -601,8 +616,8 @@ map.on('click', (e) => {
 });
 map.on('mousemove', (e) => {
   const { id, icao } = nearestAt(e.point);
-  const beacon = !id && !icao && $('show-beacons').checked && map.queryRenderedFeatures(e.point, { layers: ['beacons'] }).length;
-  map.getCanvas().style.cursor = id || icao || beacon ? 'pointer' : '';
+  const note = !id && !icao && map.getLayer('beacons') && map.queryRenderedFeatures(e.point, { layers: ['beacons', 'tracks', 'tracks-later'] }).length;
+  map.getCanvas().style.cursor = id || icao || note ? 'pointer' : '';
 });
 map.on('dragstart', () => follow(false));
 
@@ -726,7 +741,7 @@ const EARLIER = '#6a4c93';
 const today = (seconds) => {
   const day = (ms) => new Date(ms).toDateString();
   const at = onThisClock(seconds);
-  return `${clockAt(seconds)}${day(at) === day(Date.now()) ? '' : ' yesterday'}`;
+  return `${clockAt(seconds)}${day(at) === day(Date.now()) ? '' : at > Date.now() ? ' tomorrow' : ' yesterday'}`;
 };
 
 /** The flights the plane made before. Picking one draws it on the map, and picking it again takes it away. */
@@ -756,13 +771,15 @@ function fitTo(points) {
   follow(false);
   untouched = false; // the plane may well be out of sight now
   const boxOf = (element) => element.getBoundingClientRect();
-  const [finder, key, strip] = [boxOf(document.querySelector('.finder')), boxOf(document.querySelector('.legend')), boxOf($('strip'))];
+  const [finder, key] = ['.finder', '.legend'].map((name) => boxOf(document.querySelector(name)));
+  const open = document.querySelector('.strip:not([hidden])');
+  const panel = open && boxOf(open);
   const wide = innerWidth > 960; // narrower maps have the search box above and the panel below
   const padding = {
     top: wide ? 50 : finder.bottom + 24,
     left: wide ? finder.right + 30 : 40,
-    right: key.width ? innerWidth - key.left + 30 : 60,
-    bottom: wide && strip.right < innerWidth / 2 ? 50 : innerHeight - strip.top + 24,
+    right: wide && key.width ? innerWidth - key.left + 30 : 60,
+    bottom: panel ? (wide && panel.right < innerWidth / 2 ? 50 : innerHeight - panel.top + 24) : wide ? 50 : innerHeight - key.top + 24,
   };
   // On the smallest screens, some of it may end up behind a panel.
   const fits = (one, two, room) => Math.min(1, room / (padding[one] + padding[two]));
@@ -1752,6 +1769,44 @@ function creditAreas() {
   for (const id of ['areas', 'areas-name']) map.setLayoutProperty(id, 'visibility', used ? 'visible' : 'none');
 }
 
+let tracks = [];
+
+/** The day's tracks between Europe and North America, dashed until they come into use. */
+async function showTracks() {
+  const on = $('show-tracks').checked;
+  let name = 'Ocean tracks';
+  if (on) {
+    try {
+      const [{ tracks: found }, points] = await Promise.all([api('/api/tracks', {}), loadOceanPoints()]);
+      const places = new Map(points);
+      tracks = found.map((track) => ({ ...track, line: trackLine(track, places) }));
+      if (!tracks.length) name += ' (none right now)';
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-tracks').checked !== on) return; // switched while loading
+  $('tracks-name').textContent = name;
+  map.getSource('tracks')?.setData(collection(on ? tracks.flatMap(({ name, from, line }, index) => {
+    const properties = { index, name, now: from <= time() };
+    const mark = (coordinates, side, gap) => ({ type: 'Feature', properties: { ...properties, side, gap }, geometry: { type: 'Point', coordinates } });
+    return [{ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: line } }, mark(line[0], 'right', [-0.5, 0]), mark(line.at(-1), 'left', [0.5, 0])];
+  }) : []));
+  showWayToTracks();
+}
+$('show-tracks').addEventListener('change', showTracks);
+
+/** Most maps are nowhere near the ocean when the tracks are switched on. */
+function showWayToTracks() {
+  const bounds = map.getBounds();
+  $('tracks-go').hidden = !$('show-tracks').checked || !tracks.length || tracks.some(({ line }) => line.some((place) => bounds.contains(place)));
+}
+map.on('moveend', showWayToTracks);
+$('tracks-go').addEventListener('click', () => {
+  if (smallMap()) $('key').open = false;
+  fitTo(tracks.flatMap(({ line }) => line));
+});
+
 let beacons = [];
 
 async function showBeacons() {
@@ -1783,6 +1838,8 @@ function openNotes({ point, lngLat }) {
     return [...new Set(map.queryRenderedFeatures(box, { layers: [layer] }).map((f) => f.properties.index))];
   };
   const notes = [
+    ...[...new Set([...at('tracks', 5), ...at('tracks-later', 5)])].map((i) => tracks[i])
+      .map((track) => [`Track ${track.name}, ${trackWay(track)}`, `${trackText(track)}. In use from ${today(track.from)} to ${today(track.until)}.`]),
     ...at('beacons', 4).slice(0, 3).map((i) => beacons[i]).map((beacon) => [`${beacon.name} (${beacon.code})`, beaconText(beacon)]),
     ...at('warnings').map((i) => warnings[i]).map((w) => [warningTitle(w), `${warningHeights(w)}, until ${clockAt(w.until)}`]),
     ...at('gps').map((i) => gpsCells[i]).map((cell) => [`GPS: ${GPS_LEVELS[cell.level].name.toLowerCase()}`, gpsText(cell)]),
@@ -1806,6 +1863,7 @@ setInterval(() => {
   if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
+  if ($('show-tracks').checked) showTracks();
   if ($('show-sky').checked) showSky();
 }, 5 * 60_000);
 
@@ -2107,7 +2165,7 @@ $('labels').addEventListener('change', () => {
   } catch {}
   draw();
 });
-if (Math.min(innerWidth, innerHeight) <= 560) $('key').open = false; // it would hide much of a small map
+if (smallMap()) $('key').open = false;
 $('key').addEventListener('toggle', () => $('key').open && foldCredits());
 $('ground').addEventListener('change', () => {
   draw();

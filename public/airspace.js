@@ -1,5 +1,6 @@
 // What pilots find on their charts: control areas, tracks over the ocean and radio beacons.
-import { heightText } from './units.js';
+import { greatCircle } from './geo.js';
+import { feetText } from './units.js';
 
 const list = (file, toItem) => {
   let found;
@@ -57,3 +58,24 @@ export const beaconText = ({ type, khz }) => `${KINDS[type] ?? 'Radio beacon'}, 
 
 /** Which of the three symbols it gets: simple ones reach about 50 nautical miles, the others far more. */
 export const beaconIcon = ({ type }) => (type.startsWith('NDB') ? 'ndb' : type === 'DME' ? 'dme' : 'vor');
+
+// ---- Tracks over the North Atlantic ----
+
+/** Named points of the ocean's edges, by name. */
+export const loadOceanPoints = list('ocean-points', ([name, lon, lat]) => [name, [lon, lat]]);
+
+/** A track's line on the map. Points without a known place are left out, which only happens near its ends. */
+export function trackLine({ points }, places) {
+  const known = points.map((point) => (typeof point === 'string' ? places.get(point) : point)).filter(Boolean);
+  return known.flatMap(([lon, lat], i) => (i ? greatCircle({ lon: known[i - 1][0], lat: known[i - 1][1] }, { lon, lat }, 12).slice(1) : [[lon, lat]]));
+}
+
+/** "eastbound", "westbound" or both, by the heights set aside for each. */
+export const trackWay = ({ east, west }) => [east.length && 'eastbound', west.length && 'westbound'].filter(Boolean).join(' and ');
+
+/** Like "From NEEKO to NETKI, between 34,000 ft and 40,000 ft". */
+export function trackText({ points, east, west }) {
+  const heights = [...east, ...west].map((level) => level * 100);
+  const ends = [points[0], points.at(-1)].map((point) => (typeof point === 'string' ? point : `${point[1]}° N, ${-point[0]}° W`));
+  return `From ${ends.join(' to ')}${heights.length ? `, between ${feetText(Math.min(...heights))} and ${feetText(Math.max(...heights))}` : ''}`;
+}

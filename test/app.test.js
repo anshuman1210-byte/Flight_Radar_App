@@ -10,6 +10,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { createFaa, toTracks } from '../server/faa.js';
 import { SourceError } from '../server/shared.js';
 import { landingText, localTimeText, minutesAhead } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
@@ -19,7 +20,7 @@ import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
-import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon } from '../public/airspace.js';
+import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
@@ -749,6 +750,34 @@ test('radio beacons say what they are and where to tune', async () => {
   const london = beacons.find(({ code, name }) => code === 'LON' && name === 'London');
   assert.deepEqual([beaconIcon(london), beaconText(london)], ['vor', 'Direction and distance beacon (VOR-DME), 113.60 MHz']);
   assert.deepEqual([beaconIcon({ type: 'NDB' }), beaconText({ type: 'NDB', khz: 373 })], ['ndb', 'Simple radio beacon (NDB), 373 kHz']);
+});
+
+test('ocean tracks are read out of the messages for pilots', async () => {
+  const message = (condition_message, start_datetime = '2026-12-25T01:00:00Z', end_datetime = '2026-12-25T08:00:00Z') => ({ condition_message, start_datetime, end_datetime });
+  const east = message('NAT-1/3 TRACKS FLS 340/400 INCLUSIVE\r\nDEC 25/0100Z TO DEC 25/0800Z\r\nPART ONE OF THREE PARTS-\r\nR NEEKO 54/50 55/40 RESNO NETKI\r\nEAST LVLS 340 360 400\r\nWEST LVLS NIL\r\nEUR RTS EAST NIL\r\nNAR N701A N693A-\r\nU BUDAR 5030/50 5130/40 TOBOR\r\nEAST LVLS 350\r\nWEST LVLS NIL\r\nEND OF PART ONE');
+  const now = Date.parse('2026-12-24T19:00:00Z') / 1000;
+  const [r, u, ...more] = toTracks([east, message('REMARKS:\r\n1.TMI IS 359.\r\nTRACK T')], now);
+  assert.deepEqual(r, { name: 'R', from: 1798160400, until: 1798185600, points: ['NEEKO', [-50, 54], [-40, 55], 'RESNO', 'NETKI'], east: [340, 360, 400], west: [] });
+  assert.deepEqual([u.name, u.points[1], u.east, more], ['U', [-50, 50.5], [350], []]);
+  assert.deepEqual(toTracks([east], now + 86_400), []); // over
+  assert.deepEqual(toTracks([{}, message(null)], now), []);
+  assert.deepEqual([trackWay(r), trackText(r)], ['eastbound', 'From NEEKO to NETKI, between 34,000 ft and 40,000 ft']);
+  const line = trackLine(r, new Map([['RESNO', [-15, 55]], ['NETKI', [-14, 55]]])); // NEEKO's place is not known
+  assert.deepEqual([line[0], line.at(-1).map(Math.round)], [[-50, 54], [-14, 55]]);
+  assert.ok(line.length === 37 && line.every((point) => point.every(Number.isFinite)));
+});
+
+test('the FAA is asked once for everyone, and left alone for a minute after a failure', async () => {
+  let clock = 0;
+  let calls = 0;
+  const answers = [new Response('<html>', { status: 200 }), Response.json([])];
+  const { getTracks } = createFaa({ now: () => clock, fetch: async () => answers[calls++] });
+  await assert.rejects(getTracks(), { status: 502, message: 'The FAA is not sending the ocean tracks right now.' });
+  await assert.rejects(getTracks(), { retryAfter: 60 });
+  clock = 61_000;
+  assert.deepEqual(await Promise.all([getTracks(), getTracks()]), [{ tracks: [] }, { tracks: [] }]);
+  assert.equal(calls, 2);
+  assert.deepEqual((await handleApi({ getTracks }, new URL('http://x/api/tracks'))).body, { tracks: [] });
 });
 
 test('without a connection the app opens from its kept files, and live data is never kept', async () => {

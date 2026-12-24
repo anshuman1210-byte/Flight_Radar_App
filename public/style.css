@@ -110,6 +110,7 @@ button { cursor: pointer; }
 .legend .units { margin-top: 6px; cursor: default; color: var(--ink-soft); }
 .legend select { flex: 1; width: 0; min-width: 0; height: 26px; padding: 0 4px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
 .legend button { width: 100%; min-height: 28px; margin-top: 8px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
+.legend fieldset button { margin: 2px 0 4px; }
 .legend button:hover { background: var(--field); }
 .legend .scale { display: flex; flex-wrap: wrap; gap: 0 10px; max-width: 200px; padding: 0 0 4px 22px; }
 .legend .scale li { gap: 5px; min-height: 18px; }
