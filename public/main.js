@@ -22,11 +22,13 @@ import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
+import { LISTS, worldRows } from './world.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 addProtocol('clouds', cloudTile);
 
 const $ = (id) => document.getElementById(id);
+const MOST = 40; // planes to list at once
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -535,7 +537,7 @@ function foldLists() {
   if (!panel) return;
   const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
   if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['filters', 'summary']) $(id).open = false;
+  for (const id of ['filters', 'summary', 'world']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -1321,6 +1323,35 @@ function showAlerts() {
     return button;
   }));
 }
+
+// ---- Around the world ----
+
+for (const [list, { name }] of Object.entries(LISTS)) $('w-list').append(new Option(name[0].toUpperCase() + name.slice(1), list));
+
+async function showWorld() {
+  if (!$('world').open) return;
+  const list = $('w-list').value;
+  $('w-note').textContent = 'Looking around the world';
+  $('w-planes').replaceChildren();
+  try {
+    const { time: checked, aircraft } = await api('/api/world', { list });
+    if ($('w-list').value !== list) return;
+    const rows = worldRows(list, aircraft, airports, view());
+    $('w-note').textContent = rows.length
+      ? `${rows.length} in the air at ${clockAt(checked)}, nearest to the map first${rows.length > MOST ? `. These are the first ${MOST}` : ''}.`
+      : LISTS[list].none;
+    $('w-planes').replaceChildren(...rows.slice(0, MOST).map(({ plane, text }) => {
+      const item = document.createElement('li');
+      item.append(resultButton(nameOf(plane), text, () => goTo(plane)));
+      item.firstChild.title = text;
+      return item;
+    }));
+  } catch (error) {
+    if ($('w-list').value === list) $('w-note').textContent = error.message;
+  }
+}
+$('world').addEventListener('toggle', showWorld);
+$('w-list').addEventListener('change', showWorld);
 
 // ---- Status and key ----
 

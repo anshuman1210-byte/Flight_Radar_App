@@ -1,5 +1,6 @@
 // adsb.lol: open community data under ODbL 1.0. One request covers a circle of up to 250 nm.
 import { circleFor } from '../public/geo.js';
+import { LISTS } from '../public/world.js';
 import { cleanCallsign, createCache, createGate, SourceError, USER_AGENT } from './shared.js';
 import { flightsFrom } from './trace.js';
 
@@ -127,6 +128,13 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
     async findCallsign(callsign) {
       const path = `/callsign/${callsign}`;
       return (await cached(path, 15_000, () => request(path))).aircraft;
+    },
+    /** One of the lists in public/world.js. Planes that send no position are left out. */
+    getWorld(list) {
+      return cached(`world/${list}`, 2 * 60_000, async () => {
+        const answers = await Promise.all(LISTS[list].paths.map((path) => request(path, true)));
+        return { time: answers[0].time, aircraft: answers.flatMap((answer) => answer.aircraft) };
+      });
     },
     /** What one plane did in the past day: the flight it is on, the ones before, and when it was built where known. */
     getTrack(id) {

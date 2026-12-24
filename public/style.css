@@ -60,6 +60,9 @@ button { cursor: pointer; }
 .summary p { padding: 0 8px; color: var(--ink-soft); }
 .summary h3 { padding: 4px 8px 0; font-size: 12px; font-weight: 400; color: var(--ink-soft); }
 .summary ul { list-style: none; }
+.summary select { width: calc(100% - 16px); height: 34px; margin: 2px 8px 6px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--ink); background: #eef3f7; border: 1px solid var(--line); border-radius: 3px; }
+#w-planes button > b { flex: none; }
+#w-planes button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .summary button:focus-visible { outline-offset: -3px; }
 
 .maplibregl-ctrl-bottom-left { bottom: var(--credits); }

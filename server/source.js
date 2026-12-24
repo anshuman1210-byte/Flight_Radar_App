@@ -38,6 +38,8 @@ export function createSource({ near, wide }) {
       return wide.getTrack(id);
     },
 
+    getWorld: (list) => near.getWorld(list),
+
     /** Look for the exact callsign first, then for partial matches where OpenSky is available. */
     async search(query) {
       const errors = [];

@@ -1,4 +1,6 @@
 // The app's API, shared by the local Node server and the Cloudflare Worker.
+import { LISTS } from '../public/world.js';
+
 export function parseBbox(params) {
   const [south, west, north, east] = ['south', 'west', 'north', 'east'].map((k) =>
     params.get(k) ? Number(params.get(k)) : NaN,
@@ -27,6 +29,10 @@ async function route(source, { pathname, searchParams }) {
       : bad('Invalid airport code');
   }
   if (pathname === '/api/warnings') return { status: 200, body: await source.getWarnings() };
+  if (pathname === '/api/world') {
+    const list = searchParams.get('list') ?? '';
+    return Object.hasOwn(LISTS, list) ? { status: 200, body: await source.getWorld(list) } : bad('Unknown list');
+  }
   if (pathname === '/api/search') {
     const query = (searchParams.get('q') ?? '').replace(/\s+/g, '').toUpperCase();
     return /^[A-Z0-9]{2,8}$/.test(query)

@@ -17,6 +17,7 @@ import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm
 import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
+import { cityNear, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
 
@@ -585,6 +586,33 @@ test('instrument readings are passed on where a plane sends them', () => {
   assert.equal(instrumentsText(toAircraft(plane, 0)), '');
   assert.equal('instruments' in toAircraft({ ...plane, lat: 1 }, 0), false);
   assert.equal(toAircraft({ ...sent, alt_baro: 'ground' }, 0).instruments, undefined);
+});
+
+test('worldwide lists are shared, and hold only planes in the air, nearest first', async () => {
+  const asked = [];
+  const near = createAdsbLol({
+    now: () => 1_000_000,
+    fetch: async (url) => {
+      asked.push(url.split('/v2')[1]);
+      const squawk = url.slice(-4);
+      return reply({ now: 1_000_000, ac: [{ ...plane, squawk, hex: `aaaa${squawk.slice(0, 2)}` }, { hex: 'bbbbbb' }] });
+    },
+  });
+  const source = createSource({ near });
+  const [{ aircraft }] = await Promise.all([source.getWorld('emergency'), source.getWorld('emergency')]);
+  assert.deepEqual(asked, ['/sqk/7700', '/sqk/7600']);
+  assert.deepEqual(aircraft.map((a) => a.squawk), ['7700', '7600']);
+  const world = (list) => handleApi(source, new URL(`http://x/api/world?list=${list}`));
+  assert.deepEqual([(await world('emergency')).status, (await world('A320')).status, (await world('constructor')).status], [200, 400, 400]);
+
+  const airports = JSON.parse(await readFile(new URL('../public/airports.json', import.meta.url))).map(toAirport);
+  const geneva = { ...aircraft[0], lat: 46.3, lon: 6.2 };
+  const rows = worldRows('emergency', [aircraft[1], { ...geneva, onGround: true }, geneva], airports, { south: 46, north: 46.4, west: 6, east: 6.4 });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].text, 'Emergency, near Geneva');
+  assert.match(rows[1].text, /^Radio failure, near /);
+  assert.match(worldRows('A388', [geneva], airports, swiss)[0].text, /^39,000 ft, near /);
+  assert.equal(cityNear(airports, { lat: -45, lon: -120 }), null); // the South Pacific
 });
 
 test('a circle always covers the view it was chosen for, unless it says otherwise', () => {
