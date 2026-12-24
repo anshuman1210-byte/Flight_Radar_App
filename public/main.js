@@ -19,6 +19,7 @@ import {
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
+import { csvOf, download, kmlOf } from './path.js';
 import { airText, findAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
 
@@ -673,6 +674,19 @@ for (const id of Object.keys(GRAPHS)) {
     if (!step) return;
     e.preventDefault();
     pointAt((pointedAt ?? 1) + step);
+  });
+}
+
+for (const [id, end, type, fileOf] of [
+  ['s-kml', 'kml', 'application/vnd.google-earth.kml+xml', kmlOf],
+  ['s-csv', 'csv', 'text/csv', (_, path) => csvOf(path)],
+]) {
+  $(id).addEventListener('click', () => {
+    const plane = shown().get(selectedId);
+    const path = flown();
+    if (!plane || !path.length) return;
+    const day = new Date(path[0].time * 1000).toISOString().slice(0, 10);
+    download(`${nameOf(plane)}-${day}.${end}`, type, fileOf(`${nameOf(plane)}, ${day}`, path));
   });
 }
 

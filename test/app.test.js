@@ -14,6 +14,7 @@ import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, 
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { csvOf, kmlOf } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
@@ -275,6 +276,24 @@ test('heights, speeds and distances follow the chosen units', () => {
   } finally {
     useUnits('aviation');
   }
+});
+
+test('a flown path can be saved for maps and spreadsheets', () => {
+  const path = [
+    { time: 1_798_086_600, lat: 28.5, lon: 77.1, altitude: null, speed: 10, onGround: true },
+    { time: 1_798_086_660, lat: 28.6, lon: 77.2, altitude: 3048, speed: 200, onGround: false },
+    { time: 1_798_086_720, lat: 28.7, lon: 77.3, altitude: null, speed: null, onGround: false },
+  ];
+  const kml = kmlOf('A<B&1', path);
+  assert.match(kml, /<name>A&#60;B&#38;1<\/name>/);
+  assert.match(kml, /\n77\.10000,28\.50000,0\n77\.20000,28\.60000,3048\n77\.30000,28\.70000,3048\n/);
+  assert.match(kml, /ODbL/);
+  assert.deepEqual(csvOf(path).trim().split('\r\n'), [
+    'Time (UTC),Latitude,Longitude,Height (ft),Speed (kt),Source',
+    '2026-12-24 04:30:00,28.50000,77.10000,0,19,Positions from adsb.lol (ODbL 1.0) and The OpenSky Network',
+    '2026-12-24 04:31:00,28.60000,77.20000,10000,389,',
+    '2026-12-24 04:32:00,28.70000,77.30000,,,',
+  ]);
 });
 
 test('the summary counts airlines and types, and finds the highest and fastest', () => {

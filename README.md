@@ -10,6 +10,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Airports with their weather, runways and which way the wind has planes landing, and the planes landing, leaving and on the ground
 - 3D view from a plane, over real mountains and satellite photos
 - Graphs of a flight's height and speed
+- Download of a flight's path for Google Earth or a spreadsheet
 - Replay of the last hour this page has seen
 - Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
 - Save flights and airports, and copy a link that opens one
