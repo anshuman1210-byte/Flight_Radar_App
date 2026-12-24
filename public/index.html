@@ -53,6 +53,7 @@
       <details id="summary" name="tools">
         <summary>What's in view</summary>
         <div class="summary">
+          <p id="v-none">No aircraft here right now.</p>
           <h3>Busiest airlines</h3>
           <ul id="v-airlines"></ul>
           <h3>Commonest aircraft</h3>
@@ -66,23 +67,26 @@
     </section>
 
     <section class="legend" aria-label="Map key">
-      <ul id="bands"></ul>
-      <fieldset id="layers">
-        <legend>Show on the map</legend>
-        <label><input id="ground" type="checkbox" checked /> Aircraft on the ground</label>
-        <label><input id="show-airports" type="checkbox" checked /> Airports <svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="4" /><path d="M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z" /></svg></label>
-        <label><input id="show-photos" type="checkbox" /> Satellite photos</label>
-        <label><input id="show-clouds" type="checkbox" /> <span id="clouds-name">Clouds</span></label>
-        <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
-        <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
-        <label><input id="show-night" type="checkbox" /> Night</label>
-      </fieldset>
-      <label class="units">Units
-        <select id="units">
-          <option value="aviation">Feet and knots</option>
-          <option value="metric">Metres and km/h</option>
-        </select>
-      </label>
+      <details id="key" open>
+        <summary>Map key</summary>
+        <ul id="bands"></ul>
+        <fieldset id="layers">
+          <legend>Show on the map</legend>
+          <label><input id="ground" type="checkbox" checked /> Aircraft on the ground</label>
+          <label><input id="show-airports" type="checkbox" checked /> Airports <svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="4" /><path d="M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z" /></svg></label>
+          <label><input id="show-photos" type="checkbox" /> Satellite photos</label>
+          <label><input id="show-clouds" type="checkbox" /> <span id="clouds-name">Clouds</span></label>
+          <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
+          <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
+          <label><input id="show-night" type="checkbox" /> Night</label>
+        </fieldset>
+        <label class="units">Units
+          <select id="units">
+            <option value="aviation">Feet and knots</option>
+            <option value="metric">Metres and km/h</option>
+          </select>
+        </label>
+      </details>
     </section>
 
     <section id="strip" class="strip" aria-label="Selected flight" hidden>

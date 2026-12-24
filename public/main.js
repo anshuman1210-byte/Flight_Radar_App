@@ -441,6 +441,26 @@ function clearOfPanel() {
   return [0, right > innerWidth / 2 ? -height / 2 : 0];
 }
 
+let untouched = false; // whether the reader has left the map alone since opening a flight or airport
+map.on('movestart', (e) => {
+  if (e.originalEvent) untouched = false;
+});
+
+/** Moves the map when a panel covers the plane or airport it is about, because the panel grew or the plane flew there. */
+function keepClear() {
+  const plane = shown().get(selectedId);
+  const here = airport ? [airport.lon, airport.lat] : plane && displayed(plane);
+  if (!untouched || !here) return;
+  if (map.isMoving()) return void map.once('moveend', keepClear);
+  const { left, right, top, bottom } = $(airport ? 'airport' : 'strip').getBoundingClientRect();
+  const { x, y } = map.project(here);
+  if (x < left || x > right || y < top - 24 || y > bottom) return;
+  map.easeTo({ center: here, offset: clearOfPanel(), animate: !calm.matches });
+}
+const panelWatch = new ResizeObserver(keepClear);
+panelWatch.observe($('strip'));
+panelWatch.observe($('airport'));
+
 function follow(on) {
   following = on;
   $('follow').setAttribute('aria-pressed', on);
@@ -450,6 +470,7 @@ function follow(on) {
 function select(id) {
   if (id === selectedId) return;
   selectedId = id;
+  untouched = true;
   trail = [];
   route = null;
   air = null;
@@ -741,6 +762,7 @@ let runways = []; // and its runways
 
 async function openAirport(chosen) {
   select(null);
+  untouched = true;
   airport = chosen;
   weather = null;
   runways = [];
@@ -1254,6 +1276,7 @@ function showSummary() {
   const now = JSON.stringify([lists, highest?.id, fastest?.id]);
   if (now === summaryShown) return;
   summaryShown = now;
+  $('v-none').hidden = Object.values(lists).some((rows) => rows.length);
   const focused = document.activeElement?.dataset?.row;
   for (const [list, rows] of Object.entries(lists)) {
     $(`v-${list}`).replaceChildren(...rows.map(([row, name, detail, go, pressed]) => {
@@ -1313,6 +1336,8 @@ $('units').addEventListener('change', () => {
   applyFilters();
   showAll();
 });
+if (Math.min(innerWidth, innerHeight) <= 560) $('key').open = false; // it would hide much of a small map
+$('key').addEventListener('toggle', () => $('key').open && foldCredits());
 $('ground').addEventListener('change', () => {
   draw();
   showStatus();
@@ -1324,6 +1349,7 @@ function showAll() {
   showTraffic();
   showReplay();
   showAlerts();
+  if (!map.isMoving()) keepClear();
   if (endCockpit) showCockpit();
 }
 setInterval(showAll, 1000);
