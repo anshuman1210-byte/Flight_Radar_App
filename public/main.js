@@ -76,6 +76,17 @@ map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 8 } }), 'top-right');
 map.addControl(new ScaleControl({ unit: 'nautical' }), 'bottom-left');
 
+/** Keeps the scale and panels above the credits where those run the width of the map. */
+function clearOfCredits() {
+  const credits = document.querySelector('.maplibregl-ctrl-attrib');
+  const { left, height } = credits.getBoundingClientRect();
+  const across = left < 130 && !credits.classList.contains('maplibregl-compact'); // the scale is up to 110 px wide
+  document.documentElement.style.setProperty('--credits', `${across ? Math.ceil(height) : 0}px`);
+}
+const creditsWatch = new ResizeObserver(clearOfCredits);
+creditsWatch.observe(document.querySelector('.maplibregl-ctrl-attrib'));
+creditsWatch.observe($('map'));
+
 // ---- Loading ----
 
 function view() {
@@ -443,7 +454,7 @@ function select(id) {
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
 function foldCredits() {
-  if (innerWidth > 640) return; // wider maps keep their credits on one line
+  if (innerWidth > 640) return; // wider maps show them along the bottom
   const credits = document.querySelector('.maplibregl-ctrl-attrib');
   credits?.classList.remove('maplibregl-compact-show');
   credits?.removeAttribute('open');
