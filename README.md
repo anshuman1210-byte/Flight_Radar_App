@@ -9,7 +9,8 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
 - Search by callsign or airport, and a follow mode
-- Airports with their weather, runways and which way the wind has planes landing, and the planes landing, leaving and on the ground
+- Airports with their weather, the runways in use, and the planes landing, leaving and on the ground
+- Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos
 - Graphs of a flight's height and speed
 - Download of a flight's path for Google Earth or a spreadsheet
@@ -19,7 +20,10 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
 - Lists from around the world: emergency codes, military aircraft, and rare types like the Airbus A380
+- Planes in the sky near you, with where to look for them
+- Map of where planes report trouble with GPS
 - Choice of labels next to each plane
+- Light or dark colours
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 - Feet and knots, or metres and km/h
 
@@ -68,6 +72,11 @@ callsign.
 Selecting a plane takes one or two of the day's requests for its path, and a worldwide list takes one or two
 more. Answers are shared between visitors for a few minutes. When fewer than 100 requests are left for the
 day, only the live map may use them.
+
+Some things are worked out from what planes send while the page is open, so they fill in over the first
+minutes: the runways in use, and trouble with GPS. The GPS map needs adsb.lol, so on your computer it stays
+empty in views so wide that OpenSky answers. Your location, if you share it for the planes near you, stays
+in your browser. The map moves there, so the server is asked for planes in that area.
 
 ## Where the data comes from
 
