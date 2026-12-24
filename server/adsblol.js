@@ -141,15 +141,16 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
     },
     /** What one plane did in the past day: the flight it is on, the ones before, and when it was built where known. */
     getTrack(id) {
-      return cached(`track/${id}`, 5 * 60_000, async () => {
+      const keep = ({ partial }) => (partial ? 15_000 : 5 * 60_000);
+      return cached(`track/${id}`, keep, async () => {
         const full = await download(`/1/trace/full/${id}`, true);
         if (!full) return { path: [], earlier: [] };
         const end = full.timestamp + (full.trace?.at(-1)?.[0] ?? 0);
         const late = now() / 1000 - end > LATE;
-        // Without the last minutes, the rest is still worth having.
-        const recent = late ? await download(`/1/trace/recent/${id}`, true).catch(() => null) : null;
+        let partial = false; // without the last minutes, the rest is still worth having
+        const recent = late ? await download(`/1/trace/recent/${id}`, true).catch(() => void (partial = true)) : null;
         const flights = flightsFrom([full, recent].filter(Boolean));
-        return { path: flights.pop()?.path ?? [], earlier: flights.slice(-6), model: full.desc ?? null, built: Number(full.year) || null };
+        return { path: flights.pop()?.path ?? [], earlier: flights.slice(-6), model: full.desc ?? null, built: Number(full.year) || null, partial };
       });
     },
   };

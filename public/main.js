@@ -555,20 +555,24 @@ function foldCredits() {
 }
 
 /** The flight so far, where a free source has it. Otherwise the path starts from now. */
-async function loadPath(id) {
+async function loadPath(id, tries = 3) {
   if (!/^[0-9a-f]{6}$/.test(id)) return;
   try {
-    const { path, earlier: before = [], model, built } = await api('/api/track', { id });
+    const { path, earlier: before = [], model, built, partial } = await api('/api/track', { id });
     if (selectedId !== id) return;
-    earlier = before.reverse();
+  const again = (seconds) => tries > 1 && setTimeout(() => selectedId === id && loadPath(id, tries - 1), seconds * 1000);
     facts = { model, built };
-    showEarlier();
+    if (before.length && !earlier.length) {
+      earlier = before.reverse();
+      showEarlier();
+    }
     showStrip();
     const known = (p) => trail.some((q) => Math.abs(q.time - p.time) < 15);
     trail = [...withSpeeds(path).filter((p) => !known(p)), ...trail].sort((a, b) => a.time - b.time);
   } catch (error) {
-    if (error.retryAfter <= 120) setTimeout(() => selectedId === id && loadPath(id), error.retryAfter * 1000);
+    if (error.retryAfter <= 120) again(error.retryAfter);
   }
+    if (partial) again(20);
 }
 
 const EARLIER = '#6a4c93';
@@ -1459,8 +1463,6 @@ $('labels').addEventListener('change', () => {
   } catch {}
   draw();
 });
-  showStatus();
-});
 if (Math.min(innerWidth, innerHeight) <= 560) $('key').open = false; // it would hide much of a small map
 $('key').addEventListener('toggle', () => $('key').open && foldCredits());
 $('ground').addEventListener('change', () => {
@@ -1469,6 +1471,8 @@ function showAll() {
   showStatus();
   showSummary();
   showStrip();
+  showStatus();
+});
   showTraffic();
   showReplay();
   showAlerts();

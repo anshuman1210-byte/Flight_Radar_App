@@ -393,13 +393,15 @@ test('the whole path comes from adsb.lol, and never at the cost of the live map'
     recent: { timestamp: 0, trace: [[900, 10, 22, 1000, 100, 90, 0, 0, null]] },
   };
   let left = '500';
+  let clock = 1_000_000;
   const near = createAdsbLol({
-    now: () => 1_000_000,
+    now: () => clock,
     fetch: async (url) => {
       const kind = /trace\/(\w+)/.exec(url)?.[1] ?? 'live';
       asked.push(kind);
       if (kind !== 'live' && url.endsWith('aaaaaa')) return reply({}, { status: 404 });
       if (kind !== 'live' && url.endsWith('bbbbbb')) return reply({}, { status: 500 });
+      if (answers[kind] === null) return reply({}, { status: 500 });
       return reply(answers[kind] ?? { now: 1_000_000, ac: [] }, { headers: { 'x-ratelimit-remaining': left } });
     },
   });
@@ -407,6 +409,12 @@ test('the whole path comes from adsb.lol, and never at the cost of the live map'
   assert.deepEqual([track.path.map((p) => p.lon), track.earlier, track.model, track.built], [[20, 21, 22], [], 'ATR-72-600', 2017]);
   await near.getTrack('801465');
   assert.deepEqual(asked, ['full', 'recent']); // the recent one only because the whole one ran late
+  answers.recent = null; // fails for a moment, so the path is asked for again soon
+  const cut = await near.getTrack('dddddd');
+  assert.deepEqual([cut.partial, cut.path.length], [true, 2]);
+  clock += 16_000;
+  answers.recent = { timestamp: 0, trace: [[900, 10, 22, 1000, 100, 90, 0, 0, null]] };
+  assert.deepEqual([(await near.getTrack('dddddd')).path.length, (await near.getTrack('801465')).partial], [3, false]);
   assert.deepEqual(await near.getTrack('aaaaaa'), { path: [], earlier: [] });
   await assert.rejects(near.getTrack('bbbbbb'), { status: 502 });
   left = '99';
