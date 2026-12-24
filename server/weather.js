@@ -6,8 +6,9 @@ const API = 'https://aviationweather.gov/api/data/metar';
 const KEEP = 10 * 60_000; // airports report every 30 to 60 minutes
 // About 1 request in 20 stalls or fails, and most take well under a second. Asking again usually works.
 const PATIENCE = [3_000, 4_000, 6_000];
-// Some of its servers lag hours behind the others, so ask again when a report is older than this.
+// Its cache can hold on to an answer for hours, so ask past the cache when a report is older than this.
 const FRESH = 90 * 60;
+const STEP = 10 * 60_000;
 
 const number = (v) => (typeof v === 'number' ? v : null);
 
@@ -37,14 +38,20 @@ export function createWeather({ fetch = globalThis.fetch, now = Date.now, patien
   const cached = createCache(now);
   const gate = createGate(now);
 
+  const isOld = (weather) => now() / 1000 - weather.time > FRESH;
+
   async function request(airport) {
     gate.check();
     let newest;
+    let latest = ''; // the first try may use the cache, which is quick
     for (const ms of patience) {
+      const url = `${API}?ids=${airport}&format=json${latest}`;
+      // Naming the time makes a new address every ten minutes, so the cache cannot answer with an older one.
+      latest = `&date=${new Date(Math.ceil(now() / STEP) * STEP).toISOString().replace('.000', '')}`;
       let res;
       try {
         const options = { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(ms) };
-        res = await inTime(fetch(`${API}?ids=${airport}&format=json`, options), ms);
+        res = await inTime(fetch(url, options), ms);
       } catch {
         continue;
       }
@@ -54,11 +61,11 @@ export function createWeather({ fetch = globalThis.fetch, now = Date.now, patien
       const [report] = res.status === 204 ? [] : await res.json();
       const weather = report ? toWeather(report) : null;
       if (!newest || weather?.time > newest.time) newest = weather;
-      if (!weather || now() / 1000 - weather.time < FRESH) break;
+      if (!weather || !isOld(weather)) break;
     }
     if (newest === undefined) throw new SourceError(502, 'The weather service is not answering.', 15);
     return { weather: newest };
   }
 
-  return (airport) => cached(airport, KEEP, () => request(airport));
+  return (airport) => cached(airport, ({ weather }) => (weather && isOld(weather) ? 60_000 : KEEP), () => request(airport));
 }

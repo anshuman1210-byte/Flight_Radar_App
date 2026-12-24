@@ -1,6 +1,9 @@
 // Pieces every data source needs: errors, caching and backing off.
 export const USER_AGENT = 'flight-radar-app/0.2';
 
+/** Aircraft that send no callsign fill the space with @ signs or blanks. */
+export const cleanCallsign = (text) => (text ?? '').replaceAll('@', '').trim();
+
 export class SourceError extends Error {
   constructor(status, message, retryAfter) {
     super(message);
@@ -19,7 +22,7 @@ export function createCache(now) {
     entry.promise = load().then(
       (value) => {
         entry.pending = false;
-        entry.expires = now() + (typeof ttl === 'function' ? ttl() : ttl);
+        entry.expires = now() + (typeof ttl === 'function' ? ttl(value) : ttl);
         return value;
       },
       (error) => {

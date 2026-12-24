@@ -1,6 +1,6 @@
 // OpenSky: covers areas of any size and has flight paths. Its live data is for research and
 // non-commercial use.
-import { createCache, createGate, SourceError, USER_AGENT } from './shared.js';
+import { cleanCallsign, createCache, createGate, SourceError, USER_AGENT } from './shared.js';
 
 const API = 'https://opensky-network.org/api';
 const TOKEN_URL =
@@ -35,7 +35,7 @@ export function snapBbox({ south, west, north, east }) {
 export function toAircraft(s) {
   return {
     id: s[0],
-    callsign: (s[1] ?? '').trim(),
+    callsign: cleanCallsign(s[1]),
     registration: null,
     type: null,
     positionTime: s[3],

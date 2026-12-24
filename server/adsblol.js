@@ -1,6 +1,6 @@
 // adsb.lol: open community data under ODbL 1.0. One request covers a circle of up to 250 nm.
 import { circleFor } from '../public/geo.js';
-import { createCache, createGate, SourceError, USER_AGENT } from './shared.js';
+import { cleanCallsign, createCache, createGate, SourceError, USER_AGENT } from './shared.js';
 
 const API = 'https://api.adsb.lol/v2';
 const METRES_PER_FOOT = 0.3048;
@@ -18,7 +18,7 @@ export function toAircraft(a, now) {
   const onGround = a.alt_baro === 'ground';
   return {
     id: a.hex,
-    callsign: (a.flight ?? '').trim(),
+    callsign: cleanCallsign(a.flight),
     registration: a.r ?? null,
     type: a.t ?? null,
     positionTime: now - (a.seen_pos ?? 0),
