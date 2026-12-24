@@ -1,9 +1,10 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
 import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
+import { TYPES } from './types.js';
 import {
   BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, project,
-  minutesLeft, searchAircraft, shape, speedText,
+  minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
 import {
@@ -471,7 +472,17 @@ function select(id) {
   }
   showOpened(plane && flightItem(plane), 'save', 'share');
   showStrip();
+  if (plane) foldLists();
   draw();
+}
+
+/** On short screens a long open list would cover a panel that has just opened. */
+function foldLists() {
+  const panel = document.querySelector('.strip:not([hidden])');
+  if (!panel) return;
+  const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
+  if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
+  for (const id of ['filters', 'summary']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -725,6 +736,7 @@ async function openAirport(chosen) {
   showWeather();
   $('airport').hidden = false;
   showOpened(airportItem(chosen), 'a-save', 'a-share');
+  foldLists();
   foldCredits();
   showTraffic();
   loadWeather(chosen);
@@ -1198,19 +1210,58 @@ function showAlerts() {
 
 // ---- Status and key ----
 
+function inView() {
+  const area = view();
+  return [...shown().values()].filter((p) => p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east);
+}
+
+let summaryShown = '';
+
+/** What is flying in view. Picking an airline or type filters the map to it, and picking it again undoes that. */
+function showSummary() {
+  if (!$('summary').open) return;
+  const { airlines, types, highest, fastest } = summaryOf(inView().filter(visible));
+  const picked = $('filter-form').elements.text.value;
+  const filterTo = (code) => () => {
+    $('filter-form').elements.text.value = $('filter-form').elements.text.value === code ? '' : code;
+    applyFilters();
+    showSummary();
+  };
+  const flyTo = ({ id }) => () => shown().has(id) && goTo(shown().get(id));
+  const lists = {
+    airlines: airlines.map(([code, count]) => [code, AIRLINES[code], count.toLocaleString('en-US'), filterTo(code), picked === code]),
+    types: types.map(([code, count]) => [code, TYPES[code] ?? code, count.toLocaleString('en-US'), filterTo(code), picked === code]),
+    records: [
+      highest && ['highest', `Highest: ${nameOf(highest)}`, altitudeText(highest), flyTo(highest)],
+      fastest && ['fastest', `Fastest: ${nameOf(fastest)}`, speedText(fastest), flyTo(fastest)],
+    ].filter(Boolean),
+  };
+  // Rebuilding the lists would take the focus away from a button, so only do it when something changed.
+  const now = JSON.stringify([lists, highest?.id, fastest?.id]);
+  if (now === summaryShown) return;
+  summaryShown = now;
+  const focused = document.activeElement?.dataset?.row;
+  for (const [list, rows] of Object.entries(lists)) {
+    $(`v-${list}`).replaceChildren(...rows.map(([row, name, detail, go, pressed]) => {
+      const item = document.createElement('li');
+      item.append(resultButton(name, detail, go));
+      item.firstChild.dataset.row = row;
+      if (pressed !== undefined) item.firstChild.setAttribute('aria-pressed', pressed);
+      return item;
+    }));
+    $(`v-${list}`).previousElementSibling.hidden = !rows.length;
+  }
+  if (focused) $('summary').querySelector(`[data-row="${CSS.escape(focused)}"]`)?.focus();
+}
+$('summary').addEventListener('toggle', showSummary);
+
 function showStatus() {
   $('status').classList.toggle('problem', Boolean(problem));
   let text = problem;
   if (!text && updatedAt) {
-    const area = view();
-    let count = 0;
-    let all = 0;
-    for (const p of shown().values()) {
-      if (p.lat < area.south || p.lat > area.north || p.lon < area.west || p.lon > area.east) continue;
-      all++;
-      if (visible(p)) count++;
-    }
-    const total = passes ? ` of ${all.toLocaleString('en-US')}` : '';
+    const all = inView();
+    const count = all.filter(visible).length;
+    const total = passes ? ` of ${all.length.toLocaleString('en-US')}` : '';
     text = `${count.toLocaleString('en-US')}${total} aircraft in view, ${replayAt === null ? `updated ${Math.round((Date.now() - updatedAt) / 1000)} sec ago` : 'replayed'}`;
     if (loadedArea?.partial) text += '. Zoom in to see planes across the whole map.';
   }
@@ -1254,6 +1305,7 @@ $('ground').addEventListener('change', () => {
 });
 function showAll() {
   showStatus();
+  showSummary();
   showStrip();
   showTraffic();
   showReplay();

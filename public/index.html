@@ -19,7 +19,7 @@
         <input id="query" type="search" placeholder="Find a flight or airport" autocomplete="off" spellcheck="false" />
       </form>
       <div id="results" hidden></div>
-      <details id="filters">
+      <details id="filters" name="tools">
         <summary>Filters</summary>
         <form id="filter-form">
           <label class="wide">Airline, aircraft type or registration
@@ -41,13 +41,24 @@
           <button class="wide" type="reset">Clear filters</button>
         </form>
       </details>
-      <details id="replay">
+      <details id="replay" name="tools">
         <summary>Replay</summary>
         <div class="replay">
           <input id="r-time" type="range" aria-label="Moment to show" />
           <p id="r-clock"></p>
           <button id="r-play" type="button">Play</button>
           <button id="r-live" type="button">Back to live</button>
+        </div>
+      </details>
+      <details id="summary" name="tools">
+        <summary>What's in view</summary>
+        <div class="summary">
+          <h3>Busiest airlines</h3>
+          <ul id="v-airlines"></ul>
+          <h3>Commonest aircraft</h3>
+          <ul id="v-types"></ul>
+          <h3>Records</h3>
+          <ul id="v-records"></ul>
         </div>
       </details>
       <div id="alerts" aria-live="polite" hidden></div>

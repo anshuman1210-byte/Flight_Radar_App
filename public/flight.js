@@ -1,5 +1,5 @@
 // Pure flight maths and formatting, shared by the page and the tests.
-import { airlineCodes } from './airlines.js';
+import { AIRLINES, airlineCodes } from './airlines.js';
 import { feetText, heightText, pace, rateText } from './units.js';
 
 const RAD = Math.PI / 180;
@@ -68,6 +68,27 @@ export function shape(a) {
 
 export const emergencyText = (a) =>
   ({ 7500: 'Hijack code (7500)', 7600: 'Radio failure code (7600)', 7700: 'Emergency code (7700)' })[a.squawk] ?? null;
+
+/** Fire engines, tugs and control towers send positions too. */
+export const isVehicle = (a) => a.category >= 16 || ['GND', 'TWR'].includes(a.type);
+
+/** The commonest airlines and aircraft types as [code, how many], and the planes that are highest and fastest. */
+export function summaryOf(planes, length = 3) {
+  const airlines = new Map();
+  const types = new Map();
+  const best = { altitude: null, speed: null };
+  const count = (tally, code) => tally.set(code, (tally.get(code) ?? 0) + 1);
+  for (const plane of planes) {
+    if (isVehicle(plane)) continue;
+    const airline = /^([A-Z]{3})\d/.exec(plane.callsign)?.[1];
+    if (Object.hasOwn(AIRLINES, airline ?? '')) count(airlines, airline);
+    if (plane.type) count(types, plane.type);
+    if (plane.onGround) continue;
+    for (const key of Object.keys(best)) if (plane[key] != null && !(best[key]?.[key] >= plane[key])) best[key] = plane;
+  }
+  const top = (tally) => [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, length);
+  return { airlines: top(airlines), types: top(types), highest: best.altitude, fastest: best.speed };
+}
 
 /** Planes worth pointing out: those sending an emergency code first, then saved flights. */
 export function alertsFor(planes, savedCallsigns) {

@@ -1,5 +1,5 @@
 // Airports: finding them, the traffic around them, and putting weather reports into words.
-import { feet } from './flight.js';
+import { feet, isVehicle } from './flight.js';
 import { bearing, compassPoint, distanceNm } from './geo.js';
 import { heightText, knotsText } from './units.js';
 
@@ -47,8 +47,7 @@ export function searchAirports(list, query) {
 export function airportTraffic(airport, planes) {
   const traffic = { arriving: [], departed: [], ground: [] };
   for (const plane of planes) {
-    // Fire engines, tugs and control towers send positions too.
-    if (plane.category >= 16 || ['GND', 'TWR'].includes(plane.type)) continue;
+    if (isVehicle(plane)) continue;
     if (Math.abs(plane.lat - airport.lat) > 0.7) continue; // skip the slower sums for faraway planes
     const miles = distanceNm(airport, plane);
     if (plane.onGround) {

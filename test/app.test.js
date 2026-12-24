@@ -16,7 +16,7 @@ import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm
 import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
-import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText } from '../public/flight.js';
+import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -274,6 +274,19 @@ test('heights, speeds and distances follow the chosen units', () => {
   } finally {
     useUnits('aviation');
   }
+});
+
+test('the summary counts airlines and types, and finds the highest and fastest', () => {
+  const plane = (callsign, type, altitude, speed, more) => ({ id: callsign, callsign, type, altitude, speed, ...more });
+  const found = summaryOf([
+    plane('IGO12', 'A20N', 9000, 230), plane('IGO7', 'A21N', 11_000, 220), plane('AIC1', 'A20N', null, null),
+    plane('ZZZ1', 'B738', 5000, 250), plane('VTABC', null, 300, 40), plane('SVA5', 'A20N', 0, 300, { onGround: true }),
+    plane('TUG', 'GND', null, 5), plane('', null, 100, 10),
+  ]);
+  assert.deepEqual(found.airlines, [['IGO', 2], ['AIC', 1], ['SVA', 1]]); // unknown airlines and tail numbers are left out
+  assert.deepEqual(found.types, [['A20N', 3], ['A21N', 1], ['B738', 1]]);
+  assert.deepEqual([found.highest.id, found.fastest.id], ['IGO7', 'ZZZ1']);
+  assert.deepEqual(summaryOf([]), { airlines: [], types: [], highest: null, fastest: null });
 });
 
 test('the wind picks the runways that point into it', async () => {

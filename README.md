@@ -14,6 +14,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
 - Save flights and airports, and copy a link that opens one
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air
+- Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 - Feet and knots, or metres and km/h
 
