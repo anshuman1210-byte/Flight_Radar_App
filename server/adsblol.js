@@ -17,6 +17,21 @@ function category(code) {
 
 const scaled = (value, factor) => (typeof value === 'number' ? value * factor : null);
 
+const tidy = (value, digits) => (typeof value === 'number' ? Number(value.toFixed(digits)) : undefined);
+
+/** What newer planes also send about their instruments. Leaves out whatever is missing, or gives nothing at all. */
+function instruments(a) {
+  const { nav_altitude_mcp: panel, nav_altitude_fms: computer, mach, ias, ws, wd, oat } = a;
+  const known = Object.entries({
+    set: tidy(scaled(panel ?? computer, METRES_PER_FOOT), 0),
+    mach: tidy(mach, 2),
+    airspeed: tidy(scaled(ias, MS_PER_KNOT), 1),
+    wind: typeof ws === 'number' && typeof wd === 'number' ? [tidy(ws * MS_PER_KNOT, 1), wd] : undefined,
+    outside: tidy(oat, 0),
+  }).filter(([, value]) => value !== undefined);
+  return known.length && a.alt_baro !== 'ground' ? { instruments: Object.fromEntries(known) } : null;
+}
+
 export function toAircraft(a, now) {
   const onGround = a.alt_baro === 'ground';
   return {
@@ -35,6 +50,7 @@ export function toAircraft(a, now) {
     climb: scaled(a.baro_rate ?? a.geom_rate, METRES_PER_FOOT / 60),
     squawk: a.squawk ?? null,
     category: category(a.category),
+    ...instruments(a),
   };
 }
 

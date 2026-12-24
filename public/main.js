@@ -3,7 +3,7 @@ import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
-  BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, project,
+  BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
@@ -19,8 +19,8 @@ import {
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
-import { csvOf, download, kmlOf, pathParts } from './path.js';
-import { airText, findAir, needsAir } from './wind.js';
+import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
+import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
@@ -676,10 +676,14 @@ let airAskedAt = 0;
 
 function showAir(plane) {
   const flying = !plane.onGround && plane.altitude != null;
-  if (flying && !document.hidden && needsAir(air, plane) && Date.now() - airAskedAt > 60_000) loadAir(plane);
-  const text = flying && air ? airText(air, plane) : '';
-  $('s-air').hidden = !text;
+  const measured = flying && measuredAir(plane);
+  if (flying && !measured && !document.hidden && needsAir(air, plane) && Date.now() - airAskedAt > 60_000) loadAir(plane);
+  const text = measured ? `${airText(measured)}, measured by the plane` : flying && air ? airText(airAt(air, plane)) : '';
+  const instruments = instrumentsText(plane);
+  $('s-air').hidden = !text && !instruments;
+  $('s-air-credit').hidden = !text || Boolean(measured);
   if ($('s-air-text').textContent !== text) $('s-air-text').textContent = text;
+  if ($('s-instruments').textContent !== instruments) $('s-instruments').textContent = instruments;
 }
 
 async function loadAir(plane) {

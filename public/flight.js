@@ -1,6 +1,6 @@
 // Pure flight maths and formatting, shared by the page and the tests.
 import { AIRLINES, airlineCodes } from './airlines.js';
-import { feetText, heightText, pace, rateText } from './units.js';
+import { feetText, heightText, pace, rateText, unitsNow } from './units.js';
 
 const RAD = Math.PI / 180;
 const METRES_PER_DEGREE = 111_320;
@@ -51,6 +51,17 @@ export function climbText(a) {
   if (a.onGround) return 'None';
   if (a.climb == null) return 'Unknown';
   return rateText(a.climb) ?? 'Level';
+}
+
+/** What the instruments say, for planes that send it. */
+export function instrumentsText({ instruments, onGround }) {
+  if (!instruments || onGround) return '';
+  const { set, mach, airspeed } = instruments;
+  return [
+    set > 0 && `Pilots have set ${heightText(set, unitsNow().height === 'ft' ? 100 : 50)}`,
+    airspeed != null && `airspeed ${pace(airspeed)}`,
+    mach >= 0.4 && `Mach ${mach.toFixed(2)}`,
+  ].filter(Boolean).join(', ').replace(/^a/, 'A');
 }
 
 const CATEGORIES = {

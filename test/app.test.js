@@ -17,8 +17,8 @@ import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm
 import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
-import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
-import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
+import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
+import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -419,15 +419,20 @@ test('the wind at a plane is worked out between two heights', () => {
   const report = { lat: 50, lon: 0, askedAt: Date.now(), low: 250, high: 200, below: calm, above: west };
   const high = { lat: 50, lon: 0, altitude: 11_784, track: 90 };
   assert.equal(Math.round(airAt(report, high).along), 40);
-  assert.equal(airText(report, high), 'Tailwind of 78 kt (wind 78 kt from W), -50 °C outside');
-  assert.equal(airText(report, { ...high, track: 270 }), 'Headwind of 78 kt (wind 78 kt from W), -50 °C outside');
-  assert.equal(airText(report, { ...high, track: 0 }), 'Wind 78 kt from W, across the flight, -50 °C outside');
-  assert.equal(airText(report, { ...high, altitude: 10_365 }), 'Hardly any wind, -40 °C outside');
+  assert.equal(airText(airAt(report, high)), 'Tailwind of 78 kt (wind 78 kt from W), -50 °C outside');
+  assert.equal(airText(airAt(report, { ...high, track: 270 })), 'Headwind of 78 kt (wind 78 kt from W), -50 °C outside');
+  assert.equal(airText(airAt(report, { ...high, track: 0 })), 'Wind 78 kt from W, across the flight, -50 °C outside');
+  assert.equal(airText(airAt(report, { ...high, altitude: 10_365 })), 'Hardly any wind, -40 °C outside');
 
   // North-west and north-east winds meet as a north wind, not a south one.
   const turning = { ...report, below: { ...west, from: 315 }, above: { ...west, from: 45 } };
   const { from } = airAt(turning, { altitude: 11_050, track: null });
   assert.ok(from > 330 || from < 30, `from ${from}`);
+
+  // Where the plane measures the wind itself, that is used instead.
+  assert.equal(measuredAir({ track: 90 }), null);
+  assert.equal(airText(measuredAir({ track: 90, instruments: { wind: [40, 270], outside: -51 } })), 'Tailwind of 78 kt (wind 78 kt from W), -51 °C outside');
+  assert.equal(airText(measuredAir({ track: 90, instruments: { wind: [40, 60] } })), 'Headwind of 67 kt (wind 78 kt from NE)');
 
   assert.equal(needsAir(report, high), false);
   assert.equal(needsAir(report, { ...high, lat: 52 }), true); // 120 nautical miles on
@@ -569,6 +574,17 @@ test('adsb.lol aircraft are converted to the shared shape', () => {
   assert.equal(categoryText(toAircraft({ ...plane, category: 'A7' }, 0)), 'Helicopter');
   assert.equal(categoryText(toAircraft({ ...plane, category: 'B1' }, 0)), 'Glider');
   assert.equal(categoryText(toAircraft({ ...plane, category: 'C2' }, 0)), 'Service vehicle');
+});
+
+test('instrument readings are passed on where a plane sends them', () => {
+  const sent = { ...plane, nav_altitude_mcp: 38_016, mach: 0.784, ias: 262, ws: 45, wd: 270, oat: -52 };
+  const a = toAircraft(sent, 0);
+  assert.deepEqual(a.instruments, { set: 11_587, mach: 0.78, airspeed: 134.8, wind: [23.1, 270], outside: -52 });
+  assert.equal(instrumentsText(a), 'Pilots have set 38,000 ft, airspeed 262 kt, Mach 0.78');
+  assert.equal(instrumentsText({ instruments: { mach: 0.2, airspeed: 80 } }), 'Airspeed 156 kt');
+  assert.equal(instrumentsText(toAircraft(plane, 0)), '');
+  assert.equal('instruments' in toAircraft({ ...plane, lat: 1 }, 0), false);
+  assert.equal(toAircraft({ ...sent, alt_baro: 'ground' }, 0).instruments, undefined);
 });
 
 test('a circle always covers the view it was chosen for, unless it says otherwise', () => {
