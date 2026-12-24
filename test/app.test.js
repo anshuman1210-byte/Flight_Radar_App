@@ -249,6 +249,7 @@ test('height and speed graphs follow the reports', () => {
   const speeds = withSpeeds(path).map((p) => p.speed);
   assert.ok(Math.abs(speeds[0] - 185.3) < 0.5); // 6 nm in a minute
   assert.deepEqual(speeds.slice(1), [50, null]);
+  assert.equal(withSpeeds([{ time: 0, lat: 0, lon: 0 }, { time: 60, lat: 1, lon: 0 }])[0].speed, undefined); // a jump, not a flight
   assert.equal(graphOf(path.slice(0, 2), heightOf), null); // only a minute long
   assert.ok(graphOf(path.map((p) => ({ ...p, onGround: true })), heightOf).line.endsWith('300.0 40.0')); // never left the ground
 });

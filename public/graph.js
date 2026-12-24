@@ -3,6 +3,7 @@ import { distanceNm } from './geo.js';
 
 const METRES_PER_NM = 1852;
 export const GRAPH = { width: 300, height: 40 }; // drawing units, stretched to fit the page
+const FASTEST = 360; // metres a second, about 700 knots, which no airliner flies
 const LEAST = 120; // seconds a path must cover before a graph says anything
 
 export const heightOf = (p) => (p.onGround ? 0 : (p.altitude ?? null));
@@ -13,7 +14,8 @@ export const withSpeeds = (path) => path.map((p, i) => {
   const next = path[i + 1];
   const seconds = next ? next.time - p.time : 0;
   if (p.speed != null || seconds < 20) return p; // too close together for a fair answer
-  return { ...p, speed: (distanceNm(p, next) * METRES_PER_NM) / seconds };
+  const speed = (distanceNm(p, next) * METRES_PER_NM) / seconds;
+  return speed > FASTEST ? p : { ...p, speed }; // interference with GPS makes positions jump
 });
 
 /** The line for one measure over a whole path, or null when there is too little to draw. */
