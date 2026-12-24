@@ -32,8 +32,17 @@ export function band(a) {
   return BANDS.find((b) => feet(a.altitude) < b.below).id;
 }
 
+// Altitudes assume standard air pressure, so close to the ground they can come out below zero.
 export const altitudeText = (a) =>
-  a.onGround ? 'Ground' : a.altitude == null ? 'Unknown' : `${whole(feet(a.altitude))} ft`;
+  a.onGround ? 'Ground' : a.altitude == null ? 'Unknown' : `${whole(Math.max(0, feet(a.altitude)))} ft`;
+
+const CLIMBING_OUT = 250; // knots; planes this slow and far from landing are about to speed up
+
+/** Minutes left to fly, or null while the speed says nothing about the rest of the flight. */
+export function minutesLeft(miles, speed) {
+  const now = speed == null ? 0 : knots(speed);
+  return now > CLIMBING_OUT || (now > 0 && miles < 100) ? Math.round((miles / now) * 60) : null;
+}
 export const speedText = (a) => (a.speed == null ? 'Unknown' : `${whole(knots(a.speed))} kt`);
 export const headingText = (a) =>
   a.track == null ? 'Unknown' : `${String(Math.round(a.track) % 360).padStart(3, '0')}°`;

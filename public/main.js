@@ -3,7 +3,7 @@ import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import {
   BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, feet, filterFrom, headingText, project,
-  knots, searchAircraft, shape, speedText,
+  minutesLeft, searchAircraft, shape, speedText,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
 import {
@@ -524,7 +524,7 @@ function showRoute(plane) {
   }
   $('s-line').style.setProperty('--done', `${(progress.fraction * 100).toFixed(1)}%`);
   const miles = `${Math.round(progress.left).toLocaleString('en-US')} nm to go`;
-  const minutes = plane.speed ? Math.round((progress.left / knots(plane.speed)) * 60) : null;
+  const minutes = minutesLeft(progress.left, plane.speed);
   const text = plane.onGround
     ? 'Usual route'
     : `Usual route, ${miles}${minutes ? `, about ${durationText(minutes)}` : ''}`;
@@ -695,9 +695,7 @@ function closeAirport() {
 }
 $('a-close').addEventListener('click', closeAirport);
 
-// Altitudes assume standard air pressure, so close to the ground they can come out below zero.
-const inTheAir = ({ plane, miles }) =>
-  `${Math.round(miles)} nm, ${altitudeText({ ...plane, altitude: Math.max(0, plane.altitude) })}`;
+const inTheAir = ({ plane, miles }) => `${Math.round(miles)} nm, ${altitudeText(plane)}`;
 const BOARDS = {
   arriving: ['Landing soon', inTheAir],
   departed: ['Just left', inTheAir],
