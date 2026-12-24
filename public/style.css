@@ -248,6 +248,9 @@ button { cursor: pointer; }
 #c-close { right: var(--edge); min-height: 44px; padding: 0 16px; }
 #c-close:hover { background: var(--field); }
 
+@media (min-width: 961px) {
+  body:has(.strip:not([hidden])) .finder { max-height: max(230px, calc(100dvh - var(--edge) - 48px - var(--credits) - var(--panel, 0px))); }
+}
 @media (max-width: 1160px) {
   .legend { top: calc(var(--edge) + 134px); right: 10px; bottom: auto; }
   body:has(.strip:not([hidden])) .legend { display: none; }

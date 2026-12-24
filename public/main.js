@@ -665,7 +665,11 @@ function keepClear() {
   if (x < left || x > right || y < top - 24 || y > bottom) return;
   map.easeTo({ center: here, offset: clearOfPanel(), animate: !calm.matches });
 }
-const panelWatch = new ResizeObserver(keepClear);
+const panelWatch = new ResizeObserver(() => {
+  const height = Math.max($('strip').offsetHeight, $('airport').offsetHeight);
+  document.documentElement.style.setProperty('--panel', `${height}px`); // the search box ends above it
+  keepClear();
+});
 panelWatch.observe($('strip'));
 panelWatch.observe($('airport'));
 
