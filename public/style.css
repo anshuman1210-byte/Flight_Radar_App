@@ -64,7 +64,7 @@ button { cursor: pointer; }
 #results .wide { color: var(--magenta); font-weight: 700; }
 
 .finder details { font-size: 13px; }
-.finder summary { padding: 6px 14px; cursor: pointer; }
+.finder summary { padding: 6px 0 6px 14px; cursor: pointer; }
 .finder details.on summary { color: var(--magenta); font-weight: 700; }
 #filter-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-height: 50vh; overflow-y: auto; padding: 4px 14px 10px; border-bottom: 1px solid var(--line); }
 #filter-form .wide { grid-column: 1 / -1; }
