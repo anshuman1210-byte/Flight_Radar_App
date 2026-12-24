@@ -43,13 +43,17 @@ button { cursor: pointer; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .finder { z-index: 1; position: absolute; top: var(--edge); left: var(--edge); width: 320px; max-height: calc(100dvh - var(--edge) - 44px - var(--credits)); overflow-y: auto; background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
+/* The tools sit in two columns. One that is open or in use takes a whole row. */
+.finder { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: dense; align-content: start; }
+.finder > * { grid-column: 1 / -1; min-width: 0; }
+.finder > details:not([open], .on) { grid-column: auto; }
 .finder h1 { font-size: 18px; line-height: 1.2; padding: 12px 14px 8px; }
-.finder form { padding: 0 14px; }
+#search { padding: 0 14px 8px; }
 .finder input { width: 100%; height: 40px; padding: 0 10px; background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
 .finder input::placeholder { color: var(--ink-soft); }
 #status { padding: 9px 14px 11px; font-size: 13px; color: var(--ink-soft); }
 #status.problem { color: var(--magenta); }
-#results { max-height: 264px; overflow-y: auto; margin-top: 8px; border-block: 1px solid var(--line); }
+#results { max-height: 264px; overflow-y: auto; border-block: 1px solid var(--line); }
 #results button, #alerts button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 8px 14px; background: none; border: 0; text-align: left; }
 #results button:hover, #alerts button:hover { background: var(--field); }
 #results button:focus-visible, #alerts button:focus-visible { outline-offset: -3px; }
@@ -59,7 +63,6 @@ button { cursor: pointer; }
 #results p { padding: 10px 14px 2px; }
 #results .wide { color: var(--magenta); font-weight: 700; }
 
-#filters { margin-top: 8px; }
 .finder details { font-size: 13px; }
 .finder summary { padding: 6px 14px; cursor: pointer; }
 .finder details.on summary { color: var(--magenta); font-weight: 700; }
@@ -158,6 +161,7 @@ button { cursor: pointer; }
 .place { font-size: 13px; line-height: 1.25; color: var(--ink-soft); }
 .place b { display: block; font-size: 18px; color: var(--ink); }
 #s-to { text-align: right; }
+#s-lands { display: block; font-size: 12px; }
 .progress { text-align: center; font-size: 12px; color: var(--ink-soft); }
 .progress .line { position: relative; height: 2px; margin: 8px 6px 7px; background: linear-gradient(to right, var(--magenta) var(--done, 0%), var(--line) 0); }
 .progress i { position: absolute; top: 50%; left: var(--done, 0%); width: 10px; height: 10px; border-radius: 50%; background: var(--magenta); transform: translate(-50%, -50%); }
@@ -249,7 +253,7 @@ button { cursor: pointer; }
   .strip .actions button + button { border-top: 0; border-left: 1px solid var(--line); }
   /* Leave room for the map: only the search box stays, and the replay while it runs. */
   body:has(.strip:not([hidden])) .finder > :is(h1, details:not(.on), #alerts, #status) { display: none; }
-  body:has(.strip:not([hidden])) .finder { padding: 8px 0; }
+  body:has(.strip:not([hidden])) .finder { padding-top: 8px; }
   /* The map keeps its share of the screen: a long panel scrolls, with its buttons always in reach. */
   .strip { right: var(--edge); grid-template-columns: 132px 1fr; max-height: max(100dvh - 250px, 55dvh); overflow-y: auto; }
   .strip img { height: 88px; }
