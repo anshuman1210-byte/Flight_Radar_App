@@ -10,7 +10,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - 3D view from a plane, over real mountains and satellite photos
 - Graphs of a flight's height and speed
 - Replay of the last hour this page has seen
-- Satellite photos, rain radar, weather warnings for pilots, and shading where it is night
+- Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
 - Save flights and airports, and copy a link that opens one
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air
 - Filters for airline, aircraft type, registration, kind, altitude and speed
@@ -69,6 +69,7 @@ callsign, and flight paths start from the moment you select a plane.
 | Airport weather and warnings | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
 | Satellite photos | [EOxCloudless 2016](https://cloudless.eox.at) | Shared fairly between everyone | CC BY 4.0 |
 | Ground heights | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | No limit stated | Credit required |
+| Clouds | [EUMETView](https://view.eumetsat.int) | No limit stated, a new picture every 3 hours | CC BY 4.0, credit required |
 | Rain radar | [RainViewer](https://www.rainviewer.com/api.html) | 100 pictures a minute per visitor | Personal and small community use, credit required |
 | Map | [OpenFreeMap](https://openfreemap.org) | Unlimited | Credit required |
 

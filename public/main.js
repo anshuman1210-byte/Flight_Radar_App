@@ -1,4 +1,4 @@
-import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
+import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
 import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import {
@@ -12,11 +12,14 @@ import {
 import { openCockpit } from './cockpit.js';
 import { createHistory } from './history.js';
 import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
-import { PHOTOS, PHOTO_SEA, latestRain, nightRing, warningHeights, warningShapes, warningTitle } from './layers.js';
+import {
+  PHOTOS, PHOTO_SEA, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
+} from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
+addProtocol('clouds', cloudTile);
 
 const $ = (id) => document.getElementById(id);
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
@@ -339,6 +342,7 @@ map.on('load', () => {
   showAirports();
   showPhotos();
   showNight();
+  showClouds();
   showRain();
   showWarnings();
   loadAirports().then((list) => {
@@ -1019,7 +1023,36 @@ function showPhotos() {
   if (!map.getSource('photos')) return;
   for (const id of ['photos-sea', 'photos']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
 }
-$('show-photos').addEventListener('change', showPhotos);
+$('show-photos').addEventListener('change', () => {
+  showPhotos();
+  showClouds(); // white clouds would not show on the drawn map
+});
+
+let cloudsShown = '';
+
+async function showClouds() {
+  const on = $('show-clouds').checked;
+  if (map.getLayer('clouds')) map.setLayoutProperty('clouds', 'visibility', on ? 'visible' : 'none');
+  let name = 'Clouds';
+  if (on) {
+    try {
+      const taken = await latestClouds();
+      const tiles = cloudTiles(taken, $('show-photos').checked ? 'light' : 'dark');
+      if (!map.getSource('clouds')) {
+        const attribution = `Clouds: contains modified <a href="https://www.eumetsat.int/">EUMETSAT</a> Meteosat data ${taken.slice(0, 4)}`;
+        // Seen from above the equator, the poles are out of sight.
+        map.addSource('clouds', { type: 'raster', tiles: [tiles], tileSize: 512, maxzoom: 5, bounds: [-180, -62, 180, 66], attribution });
+        map.addLayer({ id: 'clouds', type: 'raster', source: 'clouds', paint: { 'raster-opacity': 0.8 } }, map.getLayer('rain') ? 'rain' : 'night');
+      } else if (tiles !== cloudsShown) map.getSource('clouds').setTiles([tiles]);
+      cloudsShown = tiles;
+      name += ` at ${clockText.format(new Date(taken))}`;
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-clouds').checked === on) $('clouds-name').textContent = name;
+}
+$('show-clouds').addEventListener('change', showClouds);
 
 function showNight() {
   const on = $('show-night').checked;
@@ -1086,6 +1119,7 @@ function openWarnings({ point, lngLat }) {
 setInterval(() => {
   if (document.hidden || !map.getSource('night')) return;
   showNight();
+  if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
 }, 5 * 60_000);

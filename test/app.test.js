@@ -10,7 +10,7 @@ import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
 import { createHistory } from '../public/history.js';
-import { nightRing, sunAt, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
+import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
@@ -249,6 +249,14 @@ test('height and speed graphs follow the reports', () => {
   assert.deepEqual(speeds.slice(1), [50, null]);
   assert.equal(graphOf(path.slice(0, 2), heightOf), null); // only a minute long
   assert.ok(graphOf(path.map((p) => ({ ...p, onGround: true })), heightOf).line.endsWith('300.0 40.0')); // never left the ground
+});
+
+test('cold cloud tops are drawn and warm ground is left clear', () => {
+  const pixels = Uint8ClampedArray.from([60, 60, 60, 255, 170, 170, 170, 255, 250, 250, 250, 255, 250, 250, 250, 0]);
+  const alphas = [...toClouds(pixels, [1, 2, 3])].filter((_, i) => i % 4 === 3);
+  assert.deepEqual(alphas, [0, 128, 255, 0]); // ground, thin cloud, thick cloud, outside the picture
+  assert.deepEqual([...pixels.slice(4, 7)], [1, 2, 3]);
+  assert.match(cloudTiles('2026-12-24T03:00:00Z', 'dark'), /^clouds:\/\/dark\/https:.*time=2026-12-24T03:00:00Z&bbox=\{bbox-epsg-3857\}$/);
 });
 
 test('emergencies come before saved flights in the alerts', () => {
