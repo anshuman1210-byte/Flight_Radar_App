@@ -319,14 +319,21 @@ map.on('load', () => {
   });
   addAirportIcon(map);
   map.addSource('airports', { type: 'geojson', data: collection([]) });
-  for (const [id, large, minzoom] of [['airports-small', false, 7.5], ['airports-large', true, 5]]) {
+  const byZoom = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
+  for (const [id, large, minzoom, size] of [
+    ['airports-small', false, 7.5, byZoom(7.5, 0.55, 11, 0.8)],
+    ['airports-large', true, 3.5, byZoom(3.5, 0.5, 6, 0.7, 9, 1)],
+  ]) {
     map.addLayer({
       id, minzoom, type: 'symbol', source: 'airports', filter: ['==', ['get', 'large'], large],
       layout: {
-        'icon-image': 'airport-ring', 'icon-allow-overlap': true, 'text-optional': true,
-        'text-field': ['get', 'iata'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-offset': [0, -0.7], 'text-anchor': 'bottom',
+        'icon-image': 'airport-pin', 'icon-anchor': 'bottom', 'icon-size': size,
+        'icon-allow-overlap': ['step', ['zoom'], false, 7, true], // far out, only as many as fit
+        'text-field': ['step', ['zoom'], '', 5, ['get', 'iata']], 'text-optional': true,
+        'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-anchor': 'bottom',
+        'text-offset': byZoom(5, ['literal', [0, -2]], 9, ['literal', [0, large ? -3.2 : -2.2]]),
       },
-      paint: { 'text-color': '#52607f', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+      paint: { 'text-color': '#14264f', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
     });
   }
   showAirports();
@@ -382,32 +389,32 @@ map.on('load', () => {
   load();
 });
 
-function nearestAt(point, layers) {
-  if (!map.getLayer('selected')) return null;
+const BADGE = 18; // pixels from an airport up to the middle of its badge, roughly
+
+/** The plane (with an id) or airport (with an icao code) closest to a place on the screen. */
+function nearestAt(point) {
+  if (!map.getLayer('selected')) return {};
   const pad = 8;
   const box = [[point.x - pad, point.y - pad], [point.x + pad, point.y + pad]];
-  const distance = (f) => {
-    const p = map.project(f.geometry.coordinates);
-    return Math.hypot(p.x - point.x, p.y - point.y);
+  const distance = ({ geometry, properties }) => {
+    const p = map.project(geometry.coordinates);
+    return Math.hypot(p.x - point.x, p.y - (properties.icao ? BADGE : 0) - point.y);
   };
-  return map.queryRenderedFeatures(box, { layers }).sort((a, b) => distance(a) - distance(b))[0]?.properties ?? null;
+  const found = map.queryRenderedFeatures(box, { layers: ['planes', 'selected', 'airports-small', 'airports-large'] });
+  return found.sort((a, b) => distance(a) - distance(b))[0]?.properties ?? {};
 }
-const planeAt = (point) => nearestAt(point, ['planes', 'selected'])?.id ?? null;
-const airportAt = (point) => nearestAt(point, ['airports-small', 'airports-large'])?.icao ?? null;
 
 map.on('click', (e) => {
-  const id = planeAt(e.point);
-  // Parked planes cover their airport until you zoom in. The airport's panel lists them anyway.
-  const parked = shown().get(id)?.onGround && map.getZoom() < 11;
-  const code = id && !parked ? null : airportAt(e.point);
-  if (code) openAirport(airports.find((a) => a.icao === code));
-  else {
-    closeAirport();
-    select(id);
-    if (!id) openWarnings(e);
-  }
+  const { id, icao } = nearestAt(e.point);
+  if (icao) return openAirport(airports.find((a) => a.icao === icao));
+  closeAirport();
+  select(id ?? null);
+  if (!id) openWarnings(e);
 });
-map.on('mousemove', (e) => (map.getCanvas().style.cursor = planeAt(e.point) || airportAt(e.point) ? 'pointer' : ''));
+map.on('mousemove', (e) => {
+  const { id, icao } = nearestAt(e.point);
+  map.getCanvas().style.cursor = id || icao ? 'pointer' : '';
+});
 map.on('dragstart', () => follow(false));
 
 // ---- Selected flight ----
