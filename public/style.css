@@ -78,6 +78,9 @@ button { cursor: pointer; }
 .legend legend, .legend p { color: var(--ink-soft); }
 .legend .units { margin-top: 6px; cursor: default; color: var(--ink-soft); }
 .legend select { flex: 1; width: 0; min-width: 0; height: 26px; padding: 0 4px; font: inherit; color: var(--ink); background: #eef3f7; border: 1px solid var(--line); border-radius: 3px; }
+.legend .scale { display: flex; flex-wrap: wrap; gap: 0 10px; max-width: 200px; padding: 0 0 4px 22px; }
+.legend .scale li { gap: 5px; min-height: 18px; }
+.legend .scale i { width: 10px; height: 10px; border-radius: 2px; }
 .legend .badge { width: 16px; height: 16px; fill: var(--ink); }
 .legend .badge path { fill: #fff; }
 .legend input { width: 14px; height: 14px; margin: 0; accent-color: var(--ink); }

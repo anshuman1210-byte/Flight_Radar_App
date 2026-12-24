@@ -10,6 +10,7 @@ import { flightsFrom } from '../server/trace.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
@@ -601,6 +602,37 @@ test('instrument readings are passed on where a plane sends them', () => {
   assert.equal(instrumentsText(toAircraft(plane, 0)), '');
   assert.equal('instruments' in toAircraft({ ...plane, lat: 1 }, 0), false);
   assert.equal(toAircraft({ ...sent, alt_baro: 'ground' }, 0).instruments, undefined);
+});
+
+test('planes that are unsure of their position mark GPS trouble', () => {
+  const sent = { hex: 'abc123', type: 'adsb_icao', lat: 41, lon: 29, alt_baro: 9000 };
+  const gps = (more) => toAircraft({ ...sent, ...more }, 0).gps;
+  assert.deepEqual([gps({ nac_p: 10 }), gps({ nac_p: 0 }), gps({}), gps({ nac_p: 0, type: 'mlat' })], ['good', 'bad', undefined, undefined]);
+  assert.equal(gps({ type: 'mlat', gpsOkBefore: 5 }), 'bad');
+  assert.deepEqual([gpsLevel(1, 3), gpsLevel(2, 30), gpsLevel(4, 12)], ['fine', 'some', 'many']);
+
+  const map = createGpsMap();
+  const plane = (id, more) => ({ id, lat: 41, lon: 29, positionTime: 1000, gps: 'good', ...more });
+  map.add([plane('a'), plane('b', { gps: 'bad' }), plane('c', { onGround: true, gps: 'bad' }), plane('d', { gps: undefined })]);
+  assert.deepEqual(map.cells(1000), []); // two planes are too few to tell
+  map.add([plane('b', { gps: 'bad' }), plane('e', { gps: 'bad' }), plane('f', { lon: 60 })]);
+  const [cell, ...others] = map.cells(1000);
+  assert.deepEqual([others.length, cell.bad, cell.total, cell.level], [0, 2, 3, 'many']);
+  assert.equal(gpsText(cell), '2 of the 3 planes seen here had poor GPS');
+  assert.deepEqual(map.cells(5000), []); // an hour later that is old news
+});
+
+test('hexagons cover the map without gaps', () => {
+  for (const place of [{ lat: 41, lon: 29 }, { lat: -33.9, lon: 151.2 }, { lat: 78, lon: -15.6 }, { lat: 0, lon: 0 }]) {
+    const ring = outlineOf(hexagonAt(place));
+    assert.deepEqual(ring[0], ring[6]);
+    const [lons, lats] = [0, 1].map((i) => ring.map((p) => p[i]));
+    assert.ok(Math.min(...lons) <= place.lon && Math.max(...lons) >= place.lon && Math.min(...lats) <= place.lat && Math.max(...lats) >= place.lat);
+    for (const [lon, lat] of ring) {
+      const middle = { lon: lon * 0.98 + place.lon * 0.02, lat: lat * 0.98 + place.lat * 0.02 };
+      assert.equal(hexagonAt(middle).join(), hexagonAt(place).join()); // almost at a corner, and still the same one
+    }
+  }
 });
 
 test('worldwide lists are shared, and hold only planes in the air, nearest first', async () => {

@@ -85,7 +85,7 @@ export function createHistory({ keep = 3600, limit = 250_000 } = {}) {
           now = { ...a, lon, lat };
         } else continue;
         // Nothing is left to work out: this is exactly where the plane was.
-        then.set(id, { ...plane, ...now, instruments: null, ease: null, still: true, positionTime: time, lastContact: a.time });
+        then.set(id, { ...plane, ...now, instruments: null, gps: null, ease: null, still: true, positionTime: time, lastContact: a.time });
       }
       return then;
     },

@@ -12,6 +12,7 @@ import {
   visibilityText, windText,
 } from './airports.js';
 import { openCockpit } from './cockpit.js';
+import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
 import { createHistory } from './history.js';
 import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import {
@@ -44,6 +45,7 @@ try {
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 const memory = createHistory();
+const gpsMap = createGpsMap();
 let replayAt = null; // the moment being replayed, in seconds, or null when the map is live
 let past = new Map(); // the aircraft as they were at that moment
 let playing = false;
@@ -155,6 +157,7 @@ function receive(aircraft, area) {
   const ms = performance.now();
   const next = new Map();
   memory.add(aircraft, time());
+  gpsMap.add(aircraft);
   for (const plane of aircraft) {
     const old = planes.get(plane.id);
     if (old && !calm.matches) {
@@ -200,6 +203,7 @@ async function load() {
     if (current !== request) return;
     clockOffset = data.time - Date.now() / 1000;
     receive(data.aircraft, data.area);
+    showGps();
     loadedArea = data.area;
     loadedFor = current.view;
     updatedAt = Date.now();
@@ -345,6 +349,13 @@ map.on('load', () => {
   addPlaneIcons(map);
   map.addSource('night', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1a3d', 'fill-opacity': 0.28, 'fill-antialias': false } });
+  map.addSource('gps', { type: 'geojson', data: collection([]) });
+  const byLevel = (of) => ['match', ['get', 'level'], ...Object.keys(GPS_LEVELS).flatMap((level) => [level, of(level)]), of('fine')];
+  map.addLayer({
+    id: 'gps', type: 'fill', source: 'gps',
+    paint: { 'fill-color': byLevel((level) => GPS_LEVELS[level].color), 'fill-opacity': byLevel((level) => (level === 'fine' ? 0.14 : 0.38)) },
+  });
+  map.addLayer({ id: 'gps-edge', type: 'line', source: 'gps', paint: { 'line-color': byLevel((level) => GPS_LEVELS[level].color), 'line-opacity': 0.5 } });
   map.addSource('warnings', { type: 'geojson', data: collection([]), attribution: 'Weather: <a href="https://aviationweather.gov/">Aviation Weather Center</a>' });
   map.addLayer({ id: 'warnings', type: 'fill', source: 'warnings', paint: { 'fill-color': WARNING, 'fill-opacity': 0.13 } });
   map.addLayer({ id: 'warnings-edge', type: 'line', source: 'warnings', paint: { 'line-color': WARNING, 'line-width': 1.5 } });
@@ -378,6 +389,7 @@ map.on('load', () => {
   showClouds();
   showRain();
   showWarnings();
+  showGps();
   loadAirports().then((list) => {
     airports = list;
     map.getSource('airports').setData(collection(list.map(({ iata, icao, large, lon, lat }) => ({
@@ -462,7 +474,7 @@ map.on('click', (e) => {
   if (icao) return openAirport(airports.find((a) => a.icao === icao));
   closeAirport();
   select(id ?? null);
-  if (!id) openWarnings(e);
+  if (!id) openNotes(e);
 });
 map.on('mousemove', (e) => {
   const { id, icao } = nearestAt(e.point);
@@ -730,7 +742,7 @@ function showStrip() {
   set('s-squawk', plane.squawk ?? 'None');
   const silent = Math.max(0, Math.round(moment() - plane.lastContact));
   set('s-seen', `${waitText(silent).replace('seconds', 'sec').replace('minutes', 'min')} ago`);
-  const alert = emergencyText(plane) ?? (silent > 60 ? 'Signal lost, showing last known position' : null);
+  const alert = emergencyText(plane) ?? (silent > 60 ? 'Signal lost, showing last known position' : plane.gps === 'bad' ? 'Its GPS is not reliable right now' : null);
   $('s-alert').hidden = !alert;
   set('s-alert', alert ?? '');
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
@@ -1205,6 +1217,17 @@ $('layers').addEventListener('change', () => {
   } catch {}
 });
 
+/** What the colours of a layer mean. */
+function showScale(id, levels) {
+  $(id).replaceChildren(...Object.values(levels).map(({ name, color }) => {
+    const item = document.createElement('li');
+    const swatch = document.createElement('i');
+    swatch.style.background = color;
+    item.append(swatch, name);
+    return item;
+  }));
+}
+
 /** The photos go over the drawn map, but under its names and borders. */
 function showPhotos() {
   const on = $('show-photos').checked;
@@ -1295,17 +1318,34 @@ async function showWarnings() {
 }
 $('show-warnings').addEventListener('change', showWarnings);
 
-/** Says what the warnings at a place are about. They often overlap. */
-function openWarnings({ point, lngLat }) {
-  const found = new Set(map.queryRenderedFeatures(point, { layers: ['warnings'] }).map((f) => f.properties.index));
-  if (!found.size) return;
+let gpsCells = [];
+
+function showGps() {
+  const on = $('show-gps').checked;
+  gpsCells = on ? gpsMap.cells(time()) : [];
+  $('gps-key').hidden = !gpsCells.length;
+  $('gps-none').hidden = !on || gpsCells.length > 0;
+  map.getSource('gps')?.setData(collection(gpsCells.map(({ ring, level }, index) => ({
+    type: 'Feature', properties: { index, level }, geometry: { type: 'Polygon', coordinates: [ring] },
+  }))));
+}
+$('show-gps').addEventListener('change', showGps);
+showScale('gps-key', GPS_LEVELS);
+
+/** Says what the warnings at a place are about, which often overlap, and how GPS does there. */
+function openNotes({ point, lngLat }) {
+  const at = (layer) => [...new Set(map.queryRenderedFeatures(point, { layers: [layer] }).map((f) => f.properties.index))];
+  const notes = [
+    ...at('warnings').map((i) => warnings[i]).map((w) => [warningTitle(w), `${warningHeights(w)}, until ${clockAt(w.until)}`]),
+    ...at('gps').map((i) => gpsCells[i]).map((cell) => [`GPS: ${GPS_LEVELS[cell.level].name.toLowerCase()}`, gpsText(cell)]),
+  ];
+  if (!notes.length) return;
   const list = document.createElement('ul');
-  for (const index of found) {
-    const warning = warnings[index];
+  for (const [name, text] of notes) {
     const item = document.createElement('li');
     const title = document.createElement('b');
-    title.textContent = warningTitle(warning);
-    item.append(title, `${warningHeights(warning)}, until ${clockAt(warning.until)}`);
+    title.textContent = name;
+    item.append(title, text);
     list.append(item);
   }
   new Popup({ maxWidth: '260px', className: 'warnings' }).setLngLat(lngLat).setDOMContent(list).addTo(map);
