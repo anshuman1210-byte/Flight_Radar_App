@@ -418,6 +418,7 @@ test("a plane's day is split into flights", () => {
     { timestamp: 1000, trace: [
       row(0, 'ground'), // parked all night
       row(30_000, 'ground', { flight: 'IGO1    ' }), row(30_300, 100), row(30_303, 200), row(33_000, 20_000, { flight: 'IGO1    ' }), row(36_000, 'ground'),
+      row(36_002, -150, { flight: 'IGO1    ' }), row(36_004, 'ground'), // a hop while slowing down is no new flight
       row(38_000, 'ground', { flight: 'IGO2    ' }), row(38_100, 100), row(38_200, 9000, { flight: 'IGO2    ' }),
       // Lands and leaves again where nobody sees it, and its new name comes late.
       row(45_000, 5000, { lon: 1 }), row(45_060, 4000, { flight: 'IGO3    ' }), row(45_100, 100),
