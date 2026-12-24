@@ -120,6 +120,63 @@ export function runwayWindText(list, weather) {
   return weather?.windSpeed == null ? '' : 'Too little steady wind to favour one';
 }
 
+const RECENT = 30 * 60; // seconds; the wind may have turned since
+const APPROACH = 12; // nautical miles in which landing planes are lined up
+const RAD = Math.PI / 180;
+
+/** The end of a runway a plane is lined up with, and how far past that end it is, in nautical miles. */
+function linedUp(list, plane) {
+  let best = null;
+  for (const [one, other, , , lat1, lon1, lat2, lon2] of list) {
+    if (lat2 === undefined) continue; // nobody noted where it is
+    const ends = [{ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 }];
+    for (const [name, from, to] of [[one, ...ends], [other, ends[1], ends[0]]]) {
+      const heading = bearing(from, to);
+      if (Math.abs(((plane.track - heading + 540) % 360) - 180) > 12) continue;
+      const length = distanceNm(from, to);
+      const away = distanceNm(from, plane);
+      const angle = (bearing(from, plane) - heading) * RAD;
+      const past = away * Math.cos(angle);
+      const aside = Math.abs(away * Math.sin(angle)); // runways side by side can be as close as 0.1
+      if (past < -APPROACH || past > length + 4 || aside > 0.1 + Math.max(0, -past) * 0.015) continue;
+      if (!best || aside < best.aside) best = { name, past, length, aside };
+    }
+  }
+  return best;
+}
+
+/** Which runway ends planes landed on and took off from lately, busiest first. `paths` holds each plane's reports. */
+export function runwayUse(airport, list, paths, now) {
+  const use = { landing: new Map(), takeoff: new Map() };
+  let planes = 0;
+  for (const path of paths) {
+    const last = {};
+    for (const p of path) {
+      if (p.time > now || now - p.time > RECENT || p.onGround || Math.abs(p.lat - airport.lat) > 0.3) continue;
+      if (p.altitude == null || p.track == null || p.climb == null) continue;
+      const height = feet(p.altitude) - airport.elevation;
+      if (height > 5000) continue;
+      const spot = linedUp(list, p);
+      if (!spot) continue;
+      if (spot.past < 0 && p.climb < 1 && height < 1200 - spot.past * 400) last.landing = spot.name;
+      if (spot.past > spot.length * 0.3 && p.climb > 2) last.takeoff = spot.name;
+    }
+    if (last.landing || last.takeoff) planes++;
+    for (const [kind, name] of Object.entries(last)) use[kind].set(name, (use[kind].get(name) ?? 0) + 1);
+  }
+  const names = (counts) => [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([name]) => name);
+  return { landing: names(use.landing), takeoff: names(use.takeoff), planes };
+}
+
+export function runwayUseText({ landing, takeoff, planes }) {
+  if (!planes) return '';
+  const same = landing.length && landing.join() === takeoff.join();
+  const parts = same
+    ? [`${landing.join(', ')} for landing and take-off`]
+    : [landing.length && `${landing.join(', ')} for landing`, takeoff.length && `${takeoff.join(', ')} for take-off`].filter(Boolean);
+  return `In use: ${parts.join('; ')} (${planes} ${planes === 1 ? 'plane' : 'planes'} seen)`;
+}
+
 const CONDITIONS = {
   TS: 'thunderstorm', RA: 'rain', DZ: 'drizzle', SN: 'snow', SG: 'snow grains', PL: 'ice pellets', GR: 'hail', GS: 'small hail',
   FG: 'fog', BR: 'mist', HZ: 'haze', FU: 'smoke', DU: 'dust', SA: 'sand', SS: 'sandstorm', DS: 'dust storm', SQ: 'squalls',

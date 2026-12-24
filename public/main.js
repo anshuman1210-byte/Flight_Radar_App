@@ -8,8 +8,8 @@ import {
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
 import {
-  airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayWindText, runwaysText, searchAirports, temperatureText,
-  visibilityText, windText,
+  airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
+  temperatureText, visibilityText, windText,
 } from './airports.js';
 import { openCockpit } from './cockpit.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
@@ -911,6 +911,14 @@ function showWeather() {
   $('a-runways').hidden = !runways.length;
   $('a-runway-list').textContent = runwaysText(runways);
   $('a-runway-wind').textContent = runwayWindText(runways, weather);
+  showRunwayUse();
+}
+
+/** Which runways planes were seen using, which says more than the wind does. */
+function showRunwayUse() {
+  const text = runways.length ? runwayUseText(runwayUse(airport, runways, memory.paths(), moment())) : '';
+  $('a-runway-use').hidden = !text;
+  if ($('a-runway-use').textContent !== text) $('a-runway-use').textContent = text;
 }
 
 function closeAirport() {
@@ -931,6 +939,7 @@ let boardsShown = '';
 
 function showTraffic() {
   if (!airport) return;
+  showRunwayUse();
   const traffic = airportTraffic(airport, shown().values());
   const rows = Object.entries(BOARDS).map(([board, [title, detail]]) => [
     board, `${title}: ${traffic[board].length}`, traffic[board].slice(0, 4).map((t) => [t.plane.id, nameOf(t.plane), detail(t)]),

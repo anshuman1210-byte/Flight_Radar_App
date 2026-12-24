@@ -15,7 +15,7 @@ import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
-import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { cityNear, worldRows } from '../public/world.js';
@@ -335,6 +335,25 @@ test('the wind picks the runways that point into it', async () => {
   const all = JSON.parse(await readFile(new URL('../public/runways.json', import.meta.url)));
   assert.ok(Object.keys(all).length > 3000);
   assert.ok(Object.values(all).flat().every(([one, other, length, heading]) => one && other && length >= 0 && heading >= 0 && heading < 360));
+});
+
+test('planes show which runways are in use, even where two lie side by side', async () => {
+  const runways = JSON.parse(await readFile(new URL('../public/runways.json', import.meta.url), 'utf8')).EGLL;
+  const heathrow = { lat: 51.4706, lon: -0.4619, elevation: 83 };
+  const plane = (more) => ({ time: 1000, onGround: false, track: 270, climb: -3.5, altitude: 300, ...more });
+  const paths = [
+    [plane({ lat: 51.4652, lon: -0.32 })], // in line with the southern runway, coming down
+    [plane({ lat: 51.4652, lon: -0.28 }), plane({ lat: 51.4651, lon: -0.38, altitude: 150, time: 1020 })], // counts once
+    [plane({ lat: 51.4776, lon: -0.5, climb: 9 })], // leaving the northern one
+    [plane({ lat: 51.4776, lon: -0.32, altitude: 3000, climb: 0 })], // passing high above
+    [plane({ lat: 51.4652, lon: -0.32, track: 200 })], // crossing
+    [plane({ lat: 51.4776, lon: -0.6, track: 90, time: -2000 })], // long ago, the other way round
+  ];
+  const use = runwayUse(heathrow, runways, paths, 1030);
+  assert.deepEqual(use, { landing: ['27L'], takeoff: ['27R'], planes: 3 });
+  assert.equal(runwayUseText(use), 'In use: 27L for landing; 27R for take-off (3 planes seen)');
+  assert.equal(runwayUseText({ landing: ['09'], takeoff: ['09'], planes: 1 }), 'In use: 09 for landing and take-off (1 plane seen)');
+  assert.equal(runwayUseText(runwayUse(heathrow, runways.map((r) => r.slice(0, 4)), paths, 1030)), '');
 });
 
 test('a path is drawn in pieces by height, and stretches nobody saw are marked', () => {
