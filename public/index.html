@@ -3,9 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#fff" />
     <title>Flight radar</title>
     <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'; } catch {}</script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-full-180.png" />
+    <link rel="manifest" href="/app.webmanifest" />
     <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/main.js"></script>
@@ -158,6 +161,7 @@
             <option value="dark">Dark</option>
           </select>
         </label>
+        <button id="install" type="button" hidden>Install as an app</button>
       </details>
     </section>
 

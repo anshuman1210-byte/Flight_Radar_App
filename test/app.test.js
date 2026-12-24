@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { gzipSync } from 'node:zlib';
 import { createApp } from '../server/app.js';
 import { handleApi, parseBbox } from '../server/api.js';
@@ -715,6 +716,11 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   const status = async (p) => (await fetch(`http://127.0.0.1:${app.address().port}${p}`)).status;
   assert.equal(await status('/'), 200);
   assert.equal(await status('/vendor/maplibre/maplibre-gl.mjs'), 200);
+  const manifest = await (await fetch(`http://127.0.0.1:${app.address().port}/app.webmanifest`)).json();
+  for (const { src, type } of manifest.icons) {
+    const icon = await fetch(`http://127.0.0.1:${app.address().port}${src}`);
+    assert.deepEqual([icon.status, icon.headers.get('content-type')], [200, type]);
+  }
   assert.equal(await status('/..%2fpackage.json'), 404);
   assert.equal(await status('/%zz'), 400);
   assert.equal(await status('/api/aircraft?south=x'), 400);
@@ -722,6 +728,39 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   assert.equal(await status('/api/track?id=4bc8d4'), 200);
   assert.equal(await status('/api/search?q=%2e%2e%2fx'), 400);
   assert.equal(await status('/api/nothing'), 404);
+});
+
+test('without a connection the app opens from its kept files, and live data is never kept', async () => {
+  const on = {};
+  const kept = new Map();
+  let online = true;
+  const files = { put: async (path, response) => void kept.set(path, response), match: async (path) => kept.get(path) };
+  runInNewContext(await readFile(new URL('../public/sw.js', import.meta.url), 'utf8'), {
+    URL, caches: { open: async () => files },
+    self: { location: { origin: 'https://radar.test' }, addEventListener: (type, run) => (on[type] = run) },
+    fetch: async ({ url }) => {
+      if (!online) throw new Error('No connection');
+      return new Response(`new ${url}`, { status: url.endsWith('gone.js') ? 404 : 200 });
+    },
+  });
+  const ask = async (path, method = 'GET') => {
+    let answer = null;
+    const later = [];
+    on.fetch({ request: { url: `https://radar.test${path}`, method }, respondWith: (a) => (answer = a), waitUntil: (p) => later.push(p) });
+    const text = await answer?.then((r) => r.text());
+    await Promise.all(later);
+    return text;
+  };
+  kept.set('/main.js', new Response('old'));
+  assert.equal(await ask('/main.js'), 'new https://radar.test/main.js'); // fresh, although an old one is kept
+  await ask('/?w=1#flight=SWR1');
+  await ask('/gone.js');
+  assert.deepEqual([...kept.keys()], ['/main.js', '/']);
+  assert.equal(await ask('/api/aircraft?south=1'), undefined); // left to the browser
+  assert.equal(await ask('/main.js', 'POST'), undefined);
+  online = false;
+  assert.equal(await ask('/'), 'new https://radar.test/?w=1#flight=SWR1');
+  await assert.rejects(ask('/new.js'));
 });
 
 // ---- adsb.lol and combining providers ----

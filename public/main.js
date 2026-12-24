@@ -1950,8 +1950,8 @@ function showSummary() {
 $('summary').addEventListener('toggle', showSummary);
 
 function showStatus() {
-  $('status').classList.toggle('problem', Boolean(problem));
-  let text = problem;
+  $('status').classList.toggle('problem', Boolean(problem) || !navigator.onLine);
+  let text = navigator.onLine ? problem : 'You are offline. Planes come back when you are connected.';
   if (!text && updatedAt) {
     const all = inView();
     const count = all.filter(visible).length;
@@ -1997,6 +1997,8 @@ $('units').addEventListener('change', () => {
 function showTheme() {
   const dark = isDark();
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  // The bar around the page on phones, and the title bar of the installed app.
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
   for (const layer of map.getStyle()?.layers ?? []) {
     for (const [property, color] of Object.entries(darkPaint(layer))) {
       map.setPaintProperty(layer.id, property, dark ? color : lightPaint.get(layer.id)?.[property]);
@@ -2036,3 +2038,37 @@ function showAll() {
   loadFar();
 }
 setInterval(showAll, 1000);
+
+addEventListener('online', () => {
+  if (map.getSource('planes')) load();
+  else location.reload(); // the map itself never got here
+});
+
+// ---- Installed as an app ----
+
+let installer = null; // the browser's own question, for browsers that let the page ask it
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installer = e;
+  $('install').hidden = false;
+});
+$('install').addEventListener('click', () => {
+  $('install').hidden = true; // it can be asked once, and comes back if the answer was no
+  installer?.prompt();
+});
+addEventListener('appinstalled', () => ($('install').hidden = true));
+
+/** Keeps the page's files for opening it without a connection. On later visits sw.js does that by itself. */
+async function keepFiles() {
+  const mine = performance.getEntriesByType('resource').map(({ name }) => new URL(name))
+    .filter(({ origin, pathname }) => origin === location.origin && !pathname.startsWith('/api/'));
+  await (await caches.open('files')).addAll([...new Set(['/', ...mine.map(({ pathname }) => pathname)])]);
+}
+addEventListener('load', async () => {
+  if (!navigator.serviceWorker) return;
+  try {
+    const first = !navigator.serviceWorker.controller;
+    await navigator.serviceWorker.register('/sw.js');
+    if (first) await keepFiles();
+  } catch {} // private windows may not allow it, and the app works without
+});
