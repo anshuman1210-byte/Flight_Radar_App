@@ -27,7 +27,16 @@ export function createSource({ near, wide }) {
       throw soonest(errors);
     },
 
-    getTrack: async (id) => (wide ? wide.getTrack(id) : { path: [] }),
+    /** adsb.lol knows a plane's whole day. OpenSky, where it can be used, knows only the flight it is on. */
+    async getTrack(id) {
+      try {
+        const track = await near.getTrack(id);
+        if (track.path.length || !wide) return track;
+      } catch (error) {
+        if (!error.status || !wide) throw error;
+      }
+      return wide.getTrack(id);
+    },
 
     /** Look for the exact callsign first, then for partial matches where OpenSky is available. */
     async search(query) {

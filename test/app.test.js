@@ -6,6 +6,7 @@ import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
+import { flightsFrom } from '../server/trace.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
@@ -14,7 +15,7 @@ import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, 
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
-import { csvOf, kmlOf } from '../public/path.js';
+import { csvOf, kmlOf, pathParts } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
@@ -325,6 +326,70 @@ test('the wind picks the runways that point into it', async () => {
   const all = JSON.parse(await readFile(new URL('../public/runways.json', import.meta.url)));
   assert.ok(Object.keys(all).length > 3000);
   assert.ok(Object.values(all).flat().every(([one, other, length, heading]) => one && other && length >= 0 && heading >= 0 && heading < 360));
+});
+
+test('a path is drawn in pieces by height, and stretches nobody saw are marked', () => {
+  const at = (time, lon, altitude, onGround = false) => ({ time, lat: 0, lon, altitude, onGround });
+  const parts = pathParts([
+    at(0, 0, null, true), at(60, 0.1, 500), at(120, 0.2, 1000), at(180, 0.3, 4000),
+    at(4000, 5, 11_000), // over an hour later
+    at(8000, 5.01, 11_000), // hardly moved since
+  ]);
+  assert.deepEqual(parts.map((p) => p.kind), ['low', 'mid', 'unseen', 'high']);
+  assert.deepEqual(parts[0].coordinates, [[0, 0], [0.1, 0], [0.2, 0]]);
+  assert.deepEqual(parts[1].coordinates[0], [0.2, 0]); // no gap between the pieces
+  assert.equal(parts[2].coordinates.length, 25);
+  assert.deepEqual(pathParts([at(0, 0, 0)]), []);
+});
+
+test("a plane's day is split into flights", () => {
+  const row = (after, height, { flight, flags = 0, lon = 0 } = {}) => [after, 10, lon, height, 100, 90, flags, 0, flight ? { flight } : null];
+  const flights = flightsFrom([
+    { timestamp: 1000, trace: [
+      row(0, 'ground'), // parked all night
+      row(30_000, 'ground', { flight: 'IGO1    ' }), row(30_300, 100), row(30_303, 200), row(33_000, 20_000, { flight: 'IGO1    ' }), row(36_000, 'ground'),
+      row(38_000, 'ground', { flight: 'IGO2    ' }), row(38_100, 100), row(38_200, 9000, { flight: 'IGO2    ' }),
+      // Lands and leaves again where nobody sees it, and its new name comes late.
+      row(45_000, 5000, { lon: 1 }), row(45_060, 4000, { flight: 'IGO3    ' }), row(45_100, 100),
+    ] },
+    { timestamp: 46_000, trace: [row(0, 100), row(100, 100), row(3000, 200, { flags: 2 }), [3100, null, null, 0, 0, 0, 0, 0, null]] },
+  ]);
+  assert.deepEqual(flights.map((f) => [f.callsign, f.path[0].time, f.path.at(-1).time]), [
+    ['IGO1', 31_000, 37_000], ['IGO2', 39_000, 39_200], ['IGO3', 46_000, 46_100], ['', 49_000, 49_000],
+  ]);
+  assert.equal(flights[0].path.length, 4); // two reports three seconds apart are one too many
+  assert.deepEqual(flights[1].path[1], { time: 39_100, lat: 10, lon: 0, altitude: 30, speed: 51.4, onGround: false });
+  assert.deepEqual(flightsFrom([{ timestamp: 0, trace: [row(0, 'ground')] }]), []);
+});
+
+test('the whole path comes from adsb.lol, and never at the cost of the live map', async () => {
+  const asked = [];
+  const answers = {
+    full: { timestamp: 0, desc: 'ATR-72-600', year: '2017', trace: [[0, 10, 20, 1000, 100, 90, 0, 0, null], [20, 10, 21, 1000, 100, 90, 0, 0, null]] },
+    recent: { timestamp: 0, trace: [[900, 10, 22, 1000, 100, 90, 0, 0, null]] },
+  };
+  let left = '500';
+  const near = createAdsbLol({
+    now: () => 1_000_000,
+    fetch: async (url) => {
+      const kind = /trace\/(\w+)/.exec(url)?.[1] ?? 'live';
+      asked.push(kind);
+      if (kind !== 'live' && url.endsWith('aaaaaa')) return reply({}, { status: 404 });
+      if (kind !== 'live' && url.endsWith('bbbbbb')) return reply({}, { status: 500 });
+      return reply(answers[kind] ?? { now: 1_000_000, ac: [] }, { headers: { 'x-ratelimit-remaining': left } });
+    },
+  });
+  const track = await near.getTrack('801465');
+  assert.deepEqual([track.path.map((p) => p.lon), track.earlier, track.model, track.built], [[20, 21, 22], [], 'ATR-72-600', 2017]);
+  await near.getTrack('801465');
+  assert.deepEqual(asked, ['full', 'recent']); // the recent one only because the whole one ran late
+  assert.deepEqual(await near.getTrack('aaaaaa'), { path: [], earlier: [] });
+  await assert.rejects(near.getTrack('bbbbbb'), { status: 502 });
+  left = '99';
+  await near.getAircraft(swiss); // still answers after that failure
+  await assert.rejects(near.getTrack('cccccc'), { status: 429 });
+  const wide = { getTrack: async () => ({ path: ['OpenSky'] }) };
+  assert.deepEqual(await createSource({ near, wide }).getTrack('cccccc'), { path: ['OpenSky'] });
 });
 
 test('the wind at a plane is worked out between two heights', () => {

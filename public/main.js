@@ -19,7 +19,7 @@ import {
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
-import { csvOf, download, kmlOf } from './path.js';
+import { csvOf, download, kmlOf, pathParts } from './path.js';
 import { airText, findAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
 
@@ -250,19 +250,36 @@ const visible = (plane) =>
   plane.id === selectedId || ((!plane.onGround || $('ground').checked) && (!passes || passes(plane)));
 
 /** A line, split where it crosses the date line so it does not streak across the map. */
-function lines(points) {
+function lines(points, properties = {}) {
   const parts = [[]];
   points.forEach((p, i) => {
     if (i && Math.abs(p[0] - points[i - 1][0]) > 180) parts.push([]);
     parts.at(-1).push(p);
   });
   return collection(parts.filter((p) => p.length > 1).map((coordinates) => ({
-    type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates },
+    type: 'Feature', properties, geometry: { type: 'LineString', coordinates },
   })));
 }
 
+const pathLines = (path) => collection(pathParts(path).flatMap(({ kind, coordinates }) => lines(coordinates, { kind }).features));
+
 let drawn = 0; // planes on or near the screen
-let pathDrawn = false;
+let pathDrawn = ''; // which path the map shows
+
+/** The path up to the last report changes only now and then, so it is not sent to the map again with every frame. */
+function drawPath(selected, here) {
+  const path = selected ? flown() : [];
+  const now = selected ? `${selectedId} ${path.length} ${path[0]?.time}` : '';
+  if (now !== pathDrawn) {
+    pathDrawn = now;
+    map.getSource('trail').setData(pathLines(path));
+  }
+  const last = path.at(-1);
+  const tip = last ? [last, { ...selected, time: moment(), lon: here[0], lat: here[1] }] : [];
+  map.getSource('tip').setData(pathLines(tip));
+  const ahead = here && route && !selected.onGround && routeProgress(route, { lon: here[0], lat: here[1] });
+  map.getSource('ahead').setData(lines(ahead ? greatCircle({ lon: here[0], lat: here[1] }, route.destination) : []));
+}
 
 function draw() {
   const source = map.getSource('planes');
@@ -294,12 +311,7 @@ function draw() {
 
   const selected = shown().get(selectedId);
   const here = selected && displayed(selected, t, ms);
-  if (here || pathDrawn) {
-    pathDrawn = Boolean(here);
-    map.getSource('trail').setData(lines(here ? [...flown().map((p) => [p.lon, p.lat]), here] : []));
-    const ahead = here && route && !selected.onGround && routeProgress(route, { lon: here[0], lat: here[1] });
-    map.getSource('ahead').setData(lines(ahead ? greatCircle({ lon: here[0], lat: here[1] }, route.destination) : []));
-  }
+  if (here || pathDrawn) drawPath(selected, here);
   if (following && here && !map.isMoving()) map.easeTo({ center: here, offset: clearOfPanel(), duration: 0 });
 }
 
@@ -364,18 +376,27 @@ map.on('load', () => {
     openLink();
   });
   map.addSource('trail', { type: 'geojson', data: collection([]) });
+  map.addSource('tip', { type: 'geojson', data: collection([]) }); // from the last report to the plane
   map.addSource('ahead', { type: 'geojson', data: collection([]) });
   map.addSource('planes', { type: 'geojson', data: collection([]) });
   map.addLayer({
     id: 'ahead', type: 'line', source: 'ahead',
     paint: { 'line-color': SELECTED, 'line-width': 1.5, 'line-dasharray': [2, 3] },
   });
-  map.addLayer({
-    id: 'trail', type: 'line', source: 'trail',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': SELECTED, 'line-width': 2.5 },
-  });
-  const layout = {
+  const seen = ['!=', ['get', 'kind'], 'unseen'];
+  const layout = { 'line-cap': 'round', 'line-join': 'round' };
+  const byHeight = ['match', ['get', 'kind'], ...BANDS.flatMap(({ id, color }) => [id, color]), BANDS[0].color];
+  for (const source of ['trail', 'tip']) {
+    map.addLayer({ id: `${source}-edge`, type: 'line', source, layout, filter: seen, paint: { 'line-color': '#fff', 'line-width': 6 } });
+  }
+  for (const source of ['trail', 'tip']) {
+    map.addLayer({ id: source, type: 'line', source, layout, filter: seen, paint: { 'line-color': byHeight, 'line-width': 3 } });
+    map.addLayer({
+      id: `${source}-unseen`, type: 'line', source, filter: ['!', seen],
+      paint: { 'line-color': BANDS[0].color, 'line-width': 2, 'line-dasharray': [1, 2] },
+    });
+  }
+  const looks = {
     'icon-image': ['get', 'icon'],
     'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.35, 6, 0.65, 10, 1],
     'icon-rotate': ['get', 'track'],
@@ -392,13 +413,13 @@ map.on('load', () => {
   const paint = { 'text-color': '#14264f', 'text-halo-color': '#fff', 'text-halo-width': 1.5 };
   map.addLayer({
     id: 'planes', type: 'symbol', source: 'planes', filter: ['!', ['get', 'chosen']], paint,
-    layout: { ...layout, 'symbol-sort-key': ['case', ['get', 'ground'], 0, 1] },
+    layout: { ...looks, 'symbol-sort-key': ['case', ['get', 'ground'], 0, 1] },
   });
   // The selected plane gets its own layer, so it and its name are never hidden by others.
   map.addLayer({
     id: 'selected', type: 'symbol', source: 'planes', filter: ['get', 'chosen'],
     paint: { ...paint, 'text-color': SELECTED },
-    layout: { ...layout, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
+    layout: { ...looks, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
   });
   requestAnimationFrame(frame);
   load();
@@ -515,7 +536,7 @@ function foldCredits() {
   credits?.removeAttribute('open');
 }
 
-/** Earlier positions, where OpenSky has them. Otherwise the path starts from now. */
+/** The flight so far, where a free source has it. Otherwise the path starts from now. */
 async function loadPath(id) {
   if (!/^[0-9a-f]{6}$/.test(id)) return;
   try {

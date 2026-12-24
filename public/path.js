@@ -1,8 +1,32 @@
-// Turns the path a flight has flown into files that other programs open.
+// The path a flight has flown: drawn on the map, and turned into files that other programs open.
+import { band } from './flight.js';
+import { distanceNm, greatCircle } from './geo.js';
 import { unitsNow } from './units.js';
+
+const UNSEEN = 5 * 60; // seconds without a report before a stretch of the path counts as a guess
+const FAR = 20; // nautical miles. Planes that hardly moved leave nothing to guess
 
 const CREDIT = 'Positions from adsb.lol (ODbL 1.0) and The OpenSky Network';
 const escaped = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * The path in pieces to draw, each at one height band. Stretches where nobody picked up the plane come back as
+ * `unseen`, along the shortest way.
+ */
+export function pathParts(path) {
+  const parts = [];
+  path.forEach((to, i) => {
+    const from = path[i - 1];
+    if (!from) return;
+    const unseen = to.time - from.time > UNSEEN && distanceNm(from, to) > FAR;
+    const kind = unseen ? 'unseen' : band(to);
+    if (parts.at(-1)?.kind !== kind) parts.push({ kind, coordinates: [[from.lon, from.lat]] });
+    const line = parts.at(-1).coordinates;
+    if (unseen) line.push(...greatCircle(from, to, 24).slice(1));
+    else line.push([to.lon, to.lat]);
+  });
+  return parts;
+}
 
 /** For Google Earth and other map programs. */
 export function kmlOf(name, path) {
