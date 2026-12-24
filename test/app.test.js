@@ -18,6 +18,7 @@ import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
+import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
 import { cityNear, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
@@ -652,6 +653,23 @@ test('hexagons cover the map without gaps', () => {
       assert.equal(hexagonAt(middle).join(), hexagonAt(place).join()); // almost at a corner, and still the same one
     }
   }
+});
+
+test('planes in the sky come with where to look', () => {
+  const home = { lat: 47, lon: 8, height: 400 };
+  const above = lookAt(home, { lat: 47, lon: 8, altitude: 10_400 });
+  assert.deepEqual([Math.round(above.up), Math.round(above.miles * 1852)], [90, 10_000]);
+  const north = lookAt(home, { lat: 47 + 10 / 60, lon: 8, altitude: 400 + 18_520 }); // 10 miles off and 10 miles up
+  assert.ok(Math.abs(north.up - 45) < 0.2 && (north.direction < 0.1 || north.direction > 359.9));
+  assert.ok(lookAt(home, { lat: 47, lon: 11, altitude: 400 }).up < 0); // behind the curve of the earth
+  assert.equal(whereText({ direction: 268, up: 34.4 }), 'W, 34° up');
+  assert.equal(whereText({ direction: 268, up: 86 }), 'Straight up');
+  assert.deepEqual(onDome({ direction: 90, up: 0 }).map(Math.round), [100, -0]);
+  assert.deepEqual(onDome({ direction: 180, up: 45 }).map(Math.round), [0, 50]);
+
+  const plane = (id, more) => ({ id, lat: 47, lon: 8, altitude: 10_000, ...more });
+  const list = [plane('far', { lat: 47.9 }), plane('low', { lat: 47.3, altitude: 900 }), plane('parked', { onGround: true }), plane('east', { lon: 8.2 }), plane('top')];
+  assert.deepEqual(planesInSky(home, list, (p) => [p.lon, p.lat]).map(({ plane: { id } }) => id), ['top', 'east']);
 });
 
 test('worldwide lists are shared, and hold only planes in the air, nearest first', async () => {

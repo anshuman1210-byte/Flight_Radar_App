@@ -63,6 +63,14 @@ button { cursor: pointer; }
 .summary select { width: calc(100% - 16px); height: 34px; margin: 2px 8px 6px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--ink); background: #eef3f7; border: 1px solid var(--line); border-radius: 3px; }
 #w-planes button > b { flex: none; }
 #w-planes button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.summary .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 6px 8px; }
+.summary .pair button { display: block; height: 34px; padding: 0; text-align: center; border: 1px solid var(--ink); border-radius: 3px; }
+#n-sky { display: block; width: 210px; height: 210px; margin: 2px auto 0; }
+.summary .caption { padding-bottom: 4px; font-size: 12px; text-align: center; }
+#n-sky circle, #n-sky > path { fill: none; stroke: var(--line); vector-effect: non-scaling-stroke; }
+#n-sky circle:first-child { fill: #eef3f7; stroke: var(--ink-soft); }
+#n-sky text { font-size: 10px; text-anchor: middle; fill: var(--ink-soft); }
+#n-dots path { stroke: #fff; stroke-width: 2; paint-order: stroke; cursor: pointer; }
 .summary button:focus-visible { outline-offset: -3px; }
 
 .maplibregl-ctrl-bottom-left { bottom: var(--credits); }

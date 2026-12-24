@@ -70,6 +70,23 @@
           <ul id="w-planes"></ul>
         </div>
       </details>
+      <details id="near" name="tools">
+        <summary>Planes near you</summary>
+        <div class="summary">
+          <p id="n-note">Shows the planes in the sky around you, and where to look.</p>
+          <div class="pair">
+            <button id="n-here" type="button">Use my location</button>
+            <button id="n-middle" type="button">Use map centre</button>
+          </div>
+          <svg id="n-sky" viewBox="-112 -112 224 224" role="img" aria-label="The sky above, with north at the top" hidden>
+            <circle r="100" /><circle r="66.7" /><circle r="33.3" /><path d="M-100 0H100M0-100V100" />
+            <text y="-103">N</text><text x="107" y="3">E</text><text y="110">S</text><text x="-107" y="3">W</text>
+            <g id="n-dots"></g>
+          </svg>
+          <p id="n-caption" class="caption" hidden>The middle is straight up, the edge is the horizon.</p>
+          <ul id="n-planes"></ul>
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>

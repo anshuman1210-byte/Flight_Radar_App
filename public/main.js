@@ -1,5 +1,5 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
+import { SELECTED, SHAPES, addAirportIcon, addPlaneIcons } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
@@ -19,6 +19,7 @@ import {
   PHOTOS, PHOTO_SEA, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
+import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
@@ -397,6 +398,11 @@ map.on('load', () => {
     }))));
     openLink();
   });
+  map.addSource('here', { type: 'geojson', data: collection([]) });
+  map.addLayer({
+    id: 'here', type: 'circle', source: 'here', layout: { visibility: 'none' },
+    paint: { 'circle-radius': 7, 'circle-color': SELECTED, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 },
+  });
   map.addSource('trail', { type: 'geojson', data: collection([]) });
   map.addSource('tip', { type: 'geojson', data: collection([]) }); // from the last report to the plane
   map.addSource('ahead', { type: 'geojson', data: collection([]) });
@@ -558,7 +564,7 @@ function foldLists() {
   if (!panel) return;
   const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
   if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['filters', 'summary', 'world']) $(id).open = false;
+  for (const id of ['filters', 'summary', 'world', 'near']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -1418,6 +1424,87 @@ async function showWorld() {
 $('world').addEventListener('toggle', showWorld);
 $('w-list').addEventListener('change', showWorld);
 
+// ---- Planes near you ----
+
+let watcher = null; // where to look from; stays in this page
+
+/** Moves the map along, since only planes around the middle of the map are loaded. */
+function lookFrom(place) {
+  watcher = place;
+  const nearest = airports.reduce((best, a) => {
+    const miles = Math.abs(a.lat - place.lat) < 2 ? distanceNm(a, place) : Infinity;
+    return miles < best.miles ? { miles, elevation: a.elevation } : best;
+  }, { miles: 60, elevation: 0 });
+  watcher.height ??= nearest.elevation * 0.3048;
+  map.getSource('here')?.setData({ type: 'Point', coordinates: [watcher.lon, watcher.lat] });
+  replay(null);
+  const { x, y } = map.project([watcher.lon, watcher.lat]);
+  if (map.getZoom() < 7 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
+    map.flyTo({ center: [watcher.lon, watcher.lat], zoom: Math.max(map.getZoom(), 8.5), animate: !calm.matches });
+  }
+  showNear();
+}
+
+$('n-middle').addEventListener('click', () => {
+  const { lng, lat } = map.getCenter();
+  lookFrom({ lon: lng, lat });
+});
+$('n-here').addEventListener('click', () => {
+  if (!navigator.geolocation) return void ($('n-note').textContent = 'This browser cannot tell where you are. Use the map centre instead.');
+  $('n-note').textContent = 'Asking your browser where you are';
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => lookFrom({ lat: coords.latitude, lon: coords.longitude, height: coords.altitude ?? undefined }),
+    ({ code }) => {
+      $('n-note').textContent = code === 1
+        ? 'Your browser did not share your location. Allow it in the address bar, or use the map centre.'
+        : 'Your browser could not find your location. Try again, or use the map centre.';
+    },
+    { timeout: 15_000, maximumAge: 60_000 },
+  );
+});
+
+let nearShown = '';
+
+function showNear() {
+  const open = $('near').open;
+  if (map.getLayer('here')) map.setLayoutProperty('here', 'visibility', open ? 'visible' : 'none');
+  if (!open || !watcher) return;
+  const t = moment();
+  const seen = planesInSky(watcher, [...shown().values()].filter((p) => t - p.lastContact < 60), (p) => displayed(p));
+  for (const id of ['n-sky', 'n-caption']) $(id).removeAttribute('hidden');
+  const note = seen.length
+    ? `${seen.length} in the sky here, highest first. A fist held out at arm's length covers about 10°.`
+    : request || !updatedAt ? 'Loading planes' : 'No planes in the sky here right now.';
+  if ($('n-note').textContent !== note) $('n-note').textContent = note;
+
+  $('n-dots').replaceChildren(...seen.map((spot) => {
+    const { plane } = spot;
+    const mark = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const color = plane.id === selectedId ? SELECTED : BANDS.find(({ id }) => id === band(plane)).color;
+    const [x, y] = onDome(spot);
+    mark.setAttribute('d', SHAPES[shape(plane)]);
+    mark.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${plane.track ?? 0}) scale(.6)`);
+    mark.setAttribute('fill', color);
+    mark.addEventListener('click', () => goTo(plane));
+    return mark;
+  }));
+
+  const rows = seen.slice(0, 8).map((spot) => [spot.plane.id, nameOf(spot.plane), `${whereText(spot)}, ${distanceText(spot.miles)}`]);
+  // Rebuilding the list would take the focus away from a button, so only do it when something changed.
+  const now = JSON.stringify(rows);
+  if (now === nearShown) return;
+  nearShown = now;
+  const focused = document.activeElement?.dataset?.near;
+  $('n-planes').replaceChildren(...rows.map(([id, name, text]) => {
+    const item = document.createElement('li');
+    item.append(resultButton(name, text, () => shown().has(id) && goTo(shown().get(id))));
+    item.firstChild.dataset.near = id;
+    return item;
+  }));
+  if (focused) $('near').querySelector(`[data-near="${CSS.escape(focused)}"]`)?.focus();
+}
+$('near').addEventListener('toggle', showNear);
+
 // ---- Status and key ----
 
 function inView() {
@@ -1525,6 +1612,7 @@ $('ground').addEventListener('change', () => {
 function showAll() {
   showStatus();
   showSummary();
+  showNear();
   showStrip();
   showTraffic();
   showReplay();
