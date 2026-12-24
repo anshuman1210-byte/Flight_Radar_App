@@ -71,6 +71,26 @@
           <ul id="w-planes"></ul>
         </div>
       </details>
+      <details id="versus" name="tools">
+        <summary>Compare flights</summary>
+        <div class="summary">
+          <p id="k-note"></p>
+          <table id="k-table" hidden>
+            <thead><tr><th scope="col">Flight</th><th scope="col">Height</th><th scope="col">Speed</th><td></td></tr></thead>
+            <tbody id="k-rows"></tbody>
+          </table>
+          <div id="k-graphs" hidden>
+            <div class="graph">
+              <p id="k-height-text"></p>
+              <svg id="k-height" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><g></g><line y1="0" y2="40" /></svg>
+            </div>
+            <div class="graph">
+              <p id="k-speed-text"></p>
+              <svg id="k-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><g></g><line y1="0" y2="40" /></svg>
+            </div>
+          </div>
+        </div>
+      </details>
       <details id="near" name="tools">
         <summary>Planes near you</summary>
         <div class="summary">
@@ -161,6 +181,7 @@
         <button id="follow" type="button" aria-pressed="false">Follow</button>
         <button id="save" type="button" aria-pressed="false">Save</button>
         <button id="share" type="button">Copy link</button>
+        <button id="compare" type="button" aria-pressed="false">Compare</button>
         <button id="look" type="button">3D view</button>
         <button id="close" type="button">Close</button>
       </div>

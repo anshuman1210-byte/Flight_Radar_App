@@ -10,6 +10,7 @@ import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
+import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
@@ -305,6 +306,47 @@ test('height and speed graphs follow the reports', () => {
   assert.equal(withSpeeds([{ time: 0, lat: 0, lon: 0 }, { time: 60, lat: 1, lon: 0 }])[0].speed, undefined); // a jump, not a flight
   assert.equal(graphOf(path.slice(0, 2), heightOf), null); // only a minute long
   assert.ok(graphOf(path.map((p) => ({ ...p, onGround: true })), heightOf).line.endsWith('300.0 40.0')); // never left the ground
+});
+
+test('compared flights share one time and one scale', () => {
+  const path = (from, heights) => heights.map((altitude, i) => ({ time: from + i * 100, altitude }));
+  const long = path(1000, [0, 5000, 10_000, null, 10_000]);
+  const late = path(1200, [2500, 5000]);
+  const graph = sharedGraph([long, late, [], path(1300, [100])], heightOf);
+  assert.deepEqual([graph.from, graph.span, graph.top], [1000, 400, 10_000]);
+  assert.deepEqual(graph.lines, ['M0.0 40.0L75.0 20.0L150.0 0.0L300.0 0.0', 'M150.0 30.0L225.0 20.0', '', '']);
+  assert.deepEqual(valuesAt(graph, 1210), [10_000, 2500, null, 100]);
+  assert.deepEqual(valuesAt(graph, 1950), [10_000, null, null, null]); // too long after the others were heard
+  assert.equal(sharedGraph([path(1000, [5, 5])], heightOf), null);
+  assert.equal(sharedGraph([], heightOf), null);
+
+  const flights = COLORS.map((color) => ({ color }));
+  assert.equal(freeColor([]), COLORS[0]);
+  assert.equal(freeColor([flights[0], flights[2]]), COLORS[1]); // a colour someone gave back
+  assert.equal(freeColor(flights), undefined);
+
+  const [a, b] = [{ lat: 50, lon: 8, altitude: 10_000 }, { lat: 51, lon: 8, altitude: 9_390 }];
+  assert.equal(apartText(a, b), '60 nm apart, and 2,000 ft in height.');
+  assert.equal(apartText(a, { ...b, altitude: null }), '60 nm apart.');
+  assert.equal(apartText(a, { ...b, onGround: true }), '');
+});
+
+test('several planes are asked for at once, and only with proper ids', async () => {
+  const asked = [];
+  const near = createAdsbLol({
+    now: () => 1_000_000,
+    fetch: async (url) => {
+      asked.push(url.split('/v2')[1]);
+      return reply({ now: 1_000_000, ac: [plane] });
+    },
+  });
+  const source = createSource({ near });
+  const planes = (ids) => handleApi(source, new URL(`http://x/api/planes?ids=${ids}`));
+  const [first] = await Promise.all([planes('4d2414,3c6444'), planes('3c6444,4d2414')]);
+  assert.deepEqual(asked, ['/hex/3c6444,4d2414']);
+  assert.equal(first.body.aircraft[0].callsign, 'EWG3592');
+  const refused = ['', '4d2414,', '../x', '4d2414,3c6444,4d2414,3c6444,4d2414,3c6444'];
+  assert.deepEqual((await Promise.all(refused.map(planes))).map(({ status }) => status), refused.map(() => 400));
 });
 
 test('cold cloud tops are drawn and warm ground is left clear', () => {

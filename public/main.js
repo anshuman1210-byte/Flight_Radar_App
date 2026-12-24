@@ -14,6 +14,7 @@ import {
 import { openCockpit } from './cockpit.js';
 import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
+import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from './compare.js';
 import { createHistory } from './history.js';
 import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import {
@@ -64,6 +65,7 @@ let earlier = []; // the flights it made before this one
 let earlierShown = null; // the one of those drawn on the map
 let facts = {}; // its model and the year it was built, where known
 let route = null; // where the selected plane is going, if known
+const compared = []; // flights side by side, as { id, color, path, route }
 let airports = [];
 let airport = null; // the one whose panel is open
 let passes = null; // the filter, when one is set
@@ -161,16 +163,17 @@ function displayed(plane, t = time(), ms = performance.now()) {
   return [lon + plane.ease.lon * k, lat + plane.ease.lat * k];
 }
 
-/** Planes just outside the new area, kept so that scrolling back does not show an empty map. */
-function beyond(plane, area) {
-  if (time() - plane.lastContact > 60) return false;
-  if (area.radius) return distanceNm(area, plane) > area.radius;
-  return plane.lat < area.south || plane.lat > area.north || plane.lon < area.west || plane.lon > area.east;
-}
+const outside = (plane, area) => (area.radius
+  ? distanceNm(area, plane) > area.radius
+  : plane.lat < area.south || plane.lat > area.north || plane.lon < area.west || plane.lon > area.east);
 
+/** The planes someone picked, which stay whether or not there is news of them. */
+const picked = () => [...new Set([selectedId, ...compared.map(({ id }) => id)])].filter((id) => planes.has(id));
+
+/** Takes in new reports. Those of an area replace what was known there, and those of single planes add to it. */
 function receive(aircraft, area) {
   const ms = performance.now();
-  const next = new Map();
+  const next = new Map(area ? [] : planes);
   memory.add(aircraft, time());
   gpsMap.add(aircraft);
   for (const plane of aircraft) {
@@ -183,23 +186,42 @@ function receive(aircraft, area) {
     }
     next.set(plane.id, plane);
   }
-  for (const plane of planes.values()) if (!next.has(plane.id) && beyond(plane, area)) next.set(plane.id, plane);
-  const known = planes.get(selectedId);
-  const latest = next.get(selectedId);
-  if (known && !latest) next.set(selectedId, known);
-  if (latest) {
+  // Planes just outside the new area stay, so that scrolling back does not show an empty map.
+  if (area) for (const plane of planes.values()) if (!next.has(plane.id) && time() - plane.lastContact < 60 && outside(plane, area)) next.set(plane.id, plane);
+  for (const id of picked()) {
+    const known = planes.get(id);
+    if (!next.has(id)) next.set(id, known);
+    const latest = next.get(id);
     // The two providers know different things, so keep what we already had.
-    latest.registration ??= known?.registration;
-    latest.type ??= known?.type;
-    extendTrail(latest);
+    latest.registration ??= known.registration;
+    latest.type ??= known.type;
+    if (id === selectedId) extend(trail, latest);
+    for (const flight of compared) if (flight.id === id) extend(flight.path, latest);
   }
   planes = next;
 }
 
-function extendTrail(plane) {
-  const last = trail.at(-1);
-  const { positionTime, lat, lon, altitude, speed, onGround } = plane;
-  if (!last || positionTime > last.time) trail.push({ time: positionTime, lat, lon, altitude, speed, onGround });
+function extend(path, { positionTime, lat, lon, altitude, speed, onGround }) {
+  const last = path.at(-1);
+  if (!last || positionTime > last.time) path.push({ time: positionTime, lat, lon, altitude, speed, onGround });
+}
+
+let farAgain = 0; // when to ask for them next
+
+/** Picked planes that the map has moved away from are asked for on their own. */
+async function loadFar() {
+  if (document.hidden || !loadedArea || Date.now() < farAgain) return;
+  const far = picked().filter((id) => /^[0-9a-f]{6}$/.test(id) && time() - planes.get(id).lastContact > 45 && outside(planes.get(id), loadedArea));
+  if (!far.length) return;
+  const later = (seconds) => (farAgain = Date.now() + seconds * 1000);
+  later(60);
+  try {
+    const { aircraft } = await api('/api/planes', { ids: far.join(',') });
+    if (!aircraft.length) return later(5 * 60); // out of reach of everyone, like over an ocean
+    receive(aircraft);
+  } catch (error) {
+    later(Math.max(60, error.retryAfter ?? 0));
+  }
 }
 
 function schedule(seconds) {
@@ -275,7 +297,7 @@ document.addEventListener('visibilitychange', () => {
 
 const collection = (features) => ({ type: 'FeatureCollection', features });
 const visible = (plane) =>
-  plane.id === selectedId || ((!plane.onGround || $('ground').checked) && (!passes || passes(plane)));
+  plane.id === selectedId || compared.some(({ id }) => id === plane.id) || ((!plane.onGround || $('ground').checked) && (!passes || passes(plane)));
 
 /** A line, split where it crosses the date line so it does not streak across the map. */
 function lines(points, properties = {}) {
@@ -293,6 +315,25 @@ const pathLines = (path) => collection(pathParts(path).flatMap(({ kind, coordina
 
 let drawn = 0; // planes on or near the screen
 let pathDrawn = ''; // which path the map shows
+let comparedDrawn = ''; // and which compared ones
+
+const colored = (path, color) => pathLines(path).features.map((f) => ({ ...f, properties: { ...f.properties, color } }));
+
+/** The paths of the compared flights, and a ring in the same colour around each plane. */
+function drawCompared(t, ms) {
+  const paths = compared.map(({ id, color, path }) => ({ id, color, path: until(path) }));
+  const now = paths.map(({ id, path }) => `${id} ${path.length} ${path[0]?.time}`).join();
+  if (now === '' && comparedDrawn === '') return;
+  if (now !== comparedDrawn) map.getSource('compared').setData(collection(paths.flatMap(({ color, path }) => colored(path, color))));
+  comparedDrawn = now;
+  map.getSource('compared-now').setData(collection(paths.flatMap(({ id, color, path }) => {
+    const plane = shown().get(id);
+    if (!plane) return [];
+    const [lon, lat] = displayed(plane, t, ms);
+    const ring = { type: 'Feature', properties: { color }, geometry: { type: 'Point', coordinates: [lon, lat] } };
+    return [...colored(path.length ? [path.at(-1), { ...plane, time: moment(), lon, lat }] : [], color), ring];
+  })));
+}
 
 /** The path up to the last report changes only now and then, so it is not sent to the map again with every frame. */
 function drawPath(selected, here) {
@@ -341,11 +382,13 @@ function draw() {
   const selected = shown().get(selectedId);
   const here = selected && displayed(selected, t, ms);
   if (here || pathDrawn) drawPath(selected, here);
+  drawCompared(t, ms);
   if (following && here && !map.isMoving()) map.easeTo({ center: here, offset: clearOfPanel(), duration: 0 });
 }
 
-/** The selected plane's path, up to the moment on the map. */
-const flown = () => (replayAt === null ? trail : trail.filter((p) => p.time <= replayAt));
+/** A path up to the moment on the map. */
+const until = (path) => (replayAt === null ? path : path.filter((p) => p.time <= replayAt));
+const flown = () => until(trail);
 
 let lastDraw = 0;
 function frame(ms) {
@@ -431,6 +474,18 @@ map.on('load', () => {
     map.addLayer({ id: `${source}-guess`, type: 'line', source, filter: unseen, paint: { 'line-color': color, 'line-width': 2, 'line-dasharray': [1, 2] } });
   };
   const byHeight = ['match', ['get', 'kind'], ...BANDS.flatMap(({ id, color }) => [id, color]), BANDS[0].color];
+  const ownColor = ['get', 'color'];
+  for (const source of ['compared', 'compared-now']) {
+    map.addSource(source, { type: 'geojson', data: collection([]) });
+    const known = ['all', ['==', ['geometry-type'], 'LineString'], seen];
+    map.addLayer({ id: `${source}-edge`, type: 'line', source, layout, filter: known, paint: { 'line-color': '#fff', 'line-width': 6 } });
+    map.addLayer({ id: source, type: 'line', source, layout, filter: known, paint: { 'line-color': ownColor, 'line-width': 3 } });
+    guess(source, ownColor);
+  }
+  map.addLayer({
+    id: 'compared-ring', type: 'circle', source: 'compared-now', filter: ['==', ['geometry-type'], 'Point'],
+    paint: { 'circle-radius': 17, 'circle-color': '#fff', 'circle-opacity': 0.35, 'circle-stroke-color': ownColor, 'circle-stroke-width': 3 },
+  });
   map.addSource('earlier', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'earlier-edge', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': '#fff', 'line-width': 6 } });
   map.addLayer({ id: 'earlier', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': EARLIER, 'line-width': 3 } });
@@ -578,7 +633,7 @@ function foldLists() {
   if (!panel) return;
   const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
   if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['filters', 'summary', 'world', 'near']) $(id).open = false;
+  for (const id of ['filters', 'summary', 'world', 'versus', 'near']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -587,6 +642,12 @@ function foldCredits() {
   const credits = document.querySelector('.maplibregl-ctrl-attrib');
   credits?.classList.remove('maplibregl-compact-show');
   credits?.removeAttribute('open');
+}
+
+/** A path from the server, with the reports that this page saw itself. */
+function joined(path, reports) {
+  const known = (p) => reports.some((q) => Math.abs(q.time - p.time) < 15);
+  return [...withSpeeds(path).filter((p) => !known(p)), ...reports].sort((a, b) => a.time - b.time);
 }
 
 /** The flight so far, where a free source has it. Otherwise the path starts from now. */
@@ -602,8 +663,7 @@ async function loadPath(id, tries = 3) {
       showEarlier();
     }
     showStrip();
-    const known = (p) => trail.some((q) => Math.abs(q.time - p.time) < 15);
-    trail = [...withSpeeds(path).filter((p) => !known(p)), ...trail].sort((a, b) => a.time - b.time);
+    trail = joined(path, trail);
     if (partial) again(20);
   } catch (error) {
     if (error.retryAfter <= 120) again(error.retryAfter);
@@ -749,6 +809,7 @@ function showStrip() {
   const plane = shown().get(selectedId);
   $('strip').hidden = !plane;
   if (!plane) return;
+  $('compare').setAttribute('aria-pressed', compared.some(({ id }) => id === selectedId));
   const set = (id, text) => {
     if ($(id).textContent !== text) $(id).textContent = text;
   };
@@ -803,12 +864,13 @@ function showGraphs() {
   }
 }
 
-function pointAt(fraction) {
-  pointedAt = fraction === null ? null : Math.min(1, Math.max(0, fraction));
-  showGraphs();
-}
-for (const id of Object.keys(GRAPHS)) {
-  const svg = $(`g-${id}`);
+/** Lets people read a graph by pointing at it or with the arrow keys. `show` gets how far along that is, or null. */
+function readable(svg, show) {
+  let at = null;
+  const pointAt = (fraction) => {
+    at = fraction === null ? null : Math.min(1, Math.max(0, fraction));
+    show(at);
+  };
   const toPointer = (e) => {
     const box = svg.getBoundingClientRect();
     pointAt((e.clientX - box.left) / box.width);
@@ -821,7 +883,13 @@ for (const id of Object.keys(GRAPHS)) {
     const step = { ArrowLeft: -0.05, ArrowRight: 0.05 }[e.key];
     if (!step) return;
     e.preventDefault();
-    pointAt((pointedAt ?? 1) + step);
+    pointAt((at ?? 1) + step);
+  });
+}
+for (const id of Object.keys(GRAPHS)) {
+  readable($(`g-${id}`), (at) => {
+    pointedAt = at;
+    showGraphs();
   });
 }
 
@@ -845,6 +913,163 @@ $('follow').addEventListener('click', () => {
   }
 });
 $('close').addEventListener('click', () => select(null));
+
+// ---- Flights side by side ----
+
+$('compare').addEventListener('click', () => {
+  const plane = shown().get(selectedId);
+  if (!plane) return;
+  if (compared.some(({ id }) => id === plane.id)) return void stopComparing(plane.id);
+  const color = freeColor(compared);
+  if (!color) {
+    $('compare').textContent = `Only ${COLORS.length} fit`;
+    setTimeout(() => ($('compare').textContent = 'Compare'), 2000);
+    return;
+  }
+  const flight = { id: plane.id, color, path: [...trail], route };
+  compared.push(flight);
+  loadCompared(flight, plane.callsign);
+  showCompared();
+  $('versus').open = true;
+  foldLists();
+  showStrip();
+  draw();
+});
+
+/** What the flight's own panel would show too. By now the server mostly has it at hand. */
+async function loadCompared(flight, callsign, tries = 3) {
+  findRoute(callsign).then((found) => (flight.route = found));
+  if (!/^[0-9a-f]{6}$/.test(flight.id)) return;
+  let wait = 0;
+  try {
+    const { path, partial } = await api('/api/track', { id: flight.id });
+    flight.path = joined(path, flight.path);
+    if (partial) wait = 20;
+  } catch (error) {
+    wait = error.retryAfter;
+  }
+  if (wait > 0 && wait <= 120 && tries > 1) setTimeout(() => compared.includes(flight) && loadCompared(flight, callsign, tries - 1), wait * 1000);
+  showCompared();
+}
+
+function stopComparing(id) {
+  compared.splice(compared.findIndex((flight) => flight.id === id), 1);
+  showCompared();
+  showStrip();
+  draw();
+}
+
+const swatch = (color) => {
+  const mark = document.createElement('i');
+  mark.style.background = color;
+  return mark;
+};
+
+/** The type, the route and how far is left, or that the plane has gone quiet. */
+function aboutCompared(plane, flight) {
+  const silent = Math.round(moment() - plane.lastContact);
+  const [lon, lat] = displayed(plane);
+  const progress = flight.route && routeProgress(flight.route, { lon, lat });
+  return [
+    plane.type,
+    progress && `${flight.route.origin.code} to ${flight.route.destination.code}`,
+    silent > 90 ? `last seen ${waitText(silent)} ago` : progress && !plane.onGround && `${distanceText(progress.left)} to go`,
+  ].filter(Boolean).join(', ');
+}
+
+let comparedShown = '';
+
+function showCompared() {
+  $('versus').classList.toggle('on', compared.length > 0);
+  $('versus').firstElementChild.textContent = compared.length ? `Comparing ${compared.length === 1 ? '1 flight' : `${compared.length} flights`}` : 'Compare flights';
+  if (!$('versus').open) return;
+  const flights = compared.map((flight) => ({ flight, plane: shown().get(flight.id) }));
+  const [one, two] = flights.map(({ plane }) => plane);
+  $('k-note').textContent = !compared.length
+    ? `Open a flight and press Compare. Up to ${COLORS.length} fit here, each with its own colour on the map.`
+    : compared.length === 1 ? 'Now open another flight and press Compare.' : compared.length === 2 && one && two ? apartText(one, two) : '';
+  $('k-table').hidden = !compared.length;
+  const rows = flights.map(({ flight, plane }) => {
+    const { id, color } = flight;
+    const climb = plane ? climbText(plane) : '';
+    const direction = climb.startsWith('Up') ? ' ↑' : climb.startsWith('Down') ? ' ↓' : '';
+    return { id, color, name: nameOf(plane ?? planes.get(id)), cells: plane ? [altitudeText(plane) + direction, speedText(plane)] : ['', ''], about: plane ? aboutCompared(plane, flight) : 'Not seen at this moment' };
+  });
+  showComparedGraphs();
+  // Rebuilding the table would take the focus away from a button, so only do it when something changed.
+  const now = JSON.stringify(rows);
+  if (now === comparedShown) return;
+  comparedShown = now;
+  const focused = document.activeElement?.dataset?.compared;
+  $('k-rows').replaceChildren(...rows.flatMap(({ id, color, name, cells, about }) => {
+    const [row, more] = [document.createElement('tr'), document.createElement('tr')];
+    const head = document.createElement('th');
+    head.scope = 'row';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.dataset.compared = `open ${id}`;
+    open.append(swatch(color), name);
+    open.addEventListener('click', () => shown().has(id) && goTo(shown().get(id)));
+    head.append(open);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.dataset.compared = `remove ${id}`;
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `Stop comparing ${name}`);
+    remove.addEventListener('click', () => stopComparing(id));
+    row.append(head, ...[...cells, remove].map((content) => {
+      const cell = document.createElement('td');
+      cell.append(content);
+      return cell;
+    }));
+    const note = document.createElement('td');
+    note.colSpan = 4;
+    note.textContent = about;
+    more.append(note);
+    return [row, more];
+  }));
+  if (focused) $('versus').querySelector(`[data-compared="${CSS.escape(focused)}"]`)?.focus();
+}
+
+let comparedAt = null; // how far along the graphs the reader is pointing, from 0 to 1
+
+function showComparedGraphs() {
+  const graphs = Object.entries(GRAPHS).map(([id, { measure, words }]) => [id, words, sharedGraph(compared.map(({ path }) => until(path)), measure)]);
+  $('k-graphs').hidden = !compared.length || graphs.some(([, , graph]) => !graph);
+  if ($('k-graphs').hidden) return;
+  for (const [id, words, graph] of graphs) {
+    const [lines, mark] = $(`k-${id}`).children;
+    lines.replaceChildren(...graph.lines.map((d, i) => {
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      line.setAttribute('d', d);
+      line.setAttribute('stroke', compared[i].color);
+      return line;
+    }));
+    const name = document.createElement('b');
+    name.textContent = id === 'height' ? 'Height' : 'Speed';
+    const whole = `up to ${words(graph.top)} since ${today(graph.from)}`;
+    $(`k-${id}`).setAttribute('aria-label', `${name.textContent} of each flight, ${whole}. Use the arrow keys to read it.`);
+    mark.style.visibility = comparedAt === null ? 'hidden' : 'visible';
+    if (comparedAt === null) {
+      $(`k-${id}-text`).replaceChildren(name, ` ${whole}`);
+      continue;
+    }
+    for (const end of ['x1', 'x2']) mark.setAttribute(end, comparedAt * GRAPH.width);
+    const at = graph.from + comparedAt * graph.span;
+    $(`k-${id}-text`).replaceChildren(name, ` at ${clockAt(at)}`, ...valuesAt(graph, at).map((value, i) => {
+      const reading = document.createElement('span');
+      reading.append(swatch(compared[i].color), value === null ? 'unknown' : words(value));
+      return reading;
+    }));
+  }
+}
+for (const id of Object.keys(GRAPHS)) {
+  readable($(`k-${id}`), (at) => {
+    comparedAt = at;
+    showComparedGraphs();
+  });
+}
+$('versus').addEventListener('toggle', showCompared);
 
 // ---- 3D view ----
 
@@ -1679,11 +1904,13 @@ function showAll() {
   showStatus();
   showSummary();
   showNear();
+  showCompared();
   showStrip();
   showTraffic();
   showReplay();
   showAlerts();
   if (!map.isMoving()) keepClear();
   if (endCockpit) showCockpit();
+  loadFar();
 }
 setInterval(showAll, 1000);

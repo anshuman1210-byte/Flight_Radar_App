@@ -4,7 +4,7 @@ import { distanceNm } from './geo.js';
 const METRES_PER_NM = 1852;
 export const GRAPH = { width: 300, height: 40 }; // drawing units, stretched to fit the page
 const FASTEST = 360; // metres a second, about 700 knots, which no airliner flies
-const LEAST = 120; // seconds a path must cover before a graph says anything
+export const LEAST = 120; // seconds a path must cover before a graph says anything
 
 export const heightOf = (p) => (p.onGround ? 0 : (p.altitude ?? null));
 export const speedOf = (p) => p.speed ?? null;
