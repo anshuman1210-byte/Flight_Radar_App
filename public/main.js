@@ -131,6 +131,8 @@ function clearOfCredits() {
   const { left, height } = credits.getBoundingClientRect();
   const across = left < 130 && !credits.classList.contains('maplibregl-compact'); // the scale is up to 110 px wide
   document.documentElement.style.setProperty('--credits', `${across ? Math.ceil(height) : 0}px`);
+  const unfolded = credits.classList.contains('maplibregl-compact-show'); // on small maps, until the map is moved
+  document.documentElement.style.setProperty('--unfolded', `${unfolded ? Math.ceil(height) + 18 : 0}px`);
 }
 const creditsWatch = new ResizeObserver(clearOfCredits);
 creditsWatch.observe(document.querySelector('.maplibregl-ctrl-attrib'));

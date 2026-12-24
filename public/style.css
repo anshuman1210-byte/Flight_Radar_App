@@ -276,7 +276,7 @@ button { cursor: pointer; }
 }
 @media (max-width: 560px) {
   .finder { right: 58px; width: auto; }
-  .legend { top: auto; bottom: 76px; max-height: calc(100dvh - 376px); } /* between the search box and the credits */
+  .legend { top: auto; bottom: max(76px, var(--unfolded, 0px)); max-height: calc(100dvh - 300px - max(76px, var(--unfolded, 0px))); } /* between the search box and the credits */
   .route { gap: 8px; padding: 6px 10px; }
   .place { font-size: 12px; }
   .strip { grid-template-columns: 112px 1fr; }
