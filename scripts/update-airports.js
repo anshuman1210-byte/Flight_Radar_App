@@ -3,21 +3,7 @@
 import { writeFile } from 'node:fs/promises';
 import lookUpZone from '@photostructure/tz-lookup';
 import { bearing, distanceNm } from '../public/geo.js';
-
-/** Splits one CSV line, where fields may be quoted and hold commas. */
-const fields = (line) =>
-  [...line.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map(([, v]) => (v.startsWith('"') ? v.slice(1, -1).replaceAll('""', '"') : v));
-
-async function table(file) {
-  const res = await fetch(`https://davidmegginson.github.io/ourairports-data/${file}.csv`);
-  if (!res.ok) throw new Error(`OurAirports returned an error (${res.status}).`);
-  const [head, ...lines] = (await res.text()).trim().split(/\r?\n/);
-  const names = fields(head).filter(Boolean);
-  return lines.map((line) => {
-    const values = fields(line);
-    return Object.fromEntries(names.map((name, i) => [name, values[i]]));
-  });
-}
+import { table } from './csv.js';
 
 const save = (file, text) => writeFile(new URL(`../public/${file}.json`, import.meta.url), text);
 const round = (v, digits) => Number(Number(v).toFixed(digits));

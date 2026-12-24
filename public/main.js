@@ -12,6 +12,7 @@ import {
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { landingText, localTimeText } from './clock.js';
+import { areaAt, loadAreas } from './airspace.js';
 import { openCockpit } from './cockpit.js';
 import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
@@ -423,6 +424,13 @@ map.on('load', () => {
     paint: { 'fill-color': byLevel((level) => GPS_LEVELS[level].color), 'fill-opacity': byLevel((level) => (level === 'fine' ? 0.14 : 0.38)) },
   });
   map.addLayer({ id: 'gps-edge', type: 'line', source: 'gps', paint: { 'line-color': byLevel((level) => GPS_LEVELS[level].color), 'line-opacity': 0.5 } });
+  map.addSource('areas', { type: 'geojson', data: collection([]), attribution: 'Control areas: <a href="https://github.com/vatsimnetwork/vatspy-data-project">VATSIM</a> (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>)' });
+  map.addLayer({ id: 'areas', type: 'line', source: 'areas', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': AIR, 'line-width': 1.2, 'line-opacity': 0.75 } });
+  map.addLayer({
+    id: 'areas-name', type: 'symbol', source: 'areas', filter: ['==', ['geometry-type'], 'Point'],
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 7 },
+    paint: { 'text-color': AIR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
   map.addSource('warnings', { type: 'geojson', data: collection([]), attribution: 'Weather: <a href="https://aviationweather.gov/">Aviation Weather Center</a>' });
   map.addLayer({ id: 'warnings', type: 'fill', source: 'warnings', paint: { 'fill-color': WARNING, 'fill-opacity': 0.13 } });
   map.addLayer({ id: 'warnings-edge', type: 'line', source: 'warnings', paint: { 'line-color': WARNING, 'line-width': 1.5 } });
@@ -457,6 +465,7 @@ map.on('load', () => {
   showRain();
   showWarnings();
   showGps();
+  showAreas();
   loadAirports().then((list) => {
     airports = list;
     drawAirports();
@@ -645,8 +654,10 @@ function select(id) {
     loadRoute(plane);
     loadAircraft(plane);
     loadPhoto(id);
+    loadAreas().then((list) => (areas = list), () => {}); // for the panel, which does without if need be
     foldCredits();
   }
+  creditAreas();
   showOpened(plane && flightItem(plane), 'save', 'share');
   showStrip();
   $('strip').scrollTop = 0;
@@ -895,6 +906,8 @@ function showStrip() {
   $('s-alert').hidden = !alert;
   set('s-alert', alert ?? '');
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
+  const area = !plane.onGround && areaAt(areas, plane);
+  set('s-area', area ? `In the ${area.name} control area` : '');
   showRoute(plane);
   showAir(plane);
   showGraphs();
@@ -1567,11 +1580,13 @@ $('r-live').addEventListener('click', () => replay(null));
 // ---- Map layers ----
 
 const WARNING = '#c25700';
+const AIR = '#6a4fb0'; // for everything out of pilots' charts
 const LAYERS = [...$('layers').querySelectorAll('input')];
 try {
   const saved = JSON.parse(localStorage.getItem('layers')) ?? {};
   for (const box of LAYERS) if (typeof saved[box.id] === 'boolean') box.checked = saved[box.id];
 } catch {}
+$('air-layers').open = Boolean($('air-layers').querySelector(':checked'));
 $('layers').addEventListener('change', () => {
   try {
     localStorage.setItem('layers', JSON.stringify(Object.fromEntries(LAYERS.map((box) => [box.id, box.checked]))));
@@ -1693,12 +1708,43 @@ function showGps() {
 $('show-gps').addEventListener('change', showGps);
 showScale('gps-key', GPS_LEVELS);
 
-/** Says what the warnings at a place are about, which often overlap, and how GPS does there. */
+let areas = []; // who guides planes where, once needed
+
+async function showAreas() {
+  const on = $('show-areas').checked;
+  let name = 'Control areas';
+  if (on) {
+    try {
+      areas = await loadAreas();
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-areas').checked !== on) return; // switched while loading
+  $('areas-name').textContent = name;
+  creditAreas();
+  map.getSource('areas')?.setData(collection(on ? areas.flatMap(({ name, label, rings }) => [
+    ...rings.map((ring) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } })),
+    { type: 'Feature', properties: { name }, geometry: { type: 'Point', coordinates: label } },
+  ]) : []));
+}
+$('show-areas').addEventListener('change', showAreas);
+
+/** The map credits whatever its visible layers use, and the flight panel uses these areas too. */
+function creditAreas() {
+  const used = $('show-areas').checked || Boolean(selectedId);
+  if (!map.getLayer('areas') || (map.getLayoutProperty('areas', 'visibility') !== 'none') === used) return;
+  for (const id of ['areas', 'areas-name']) map.setLayoutProperty(id, 'visibility', used ? 'visible' : 'none');
+}
+
+/** Says what the warnings at a place are about, which often overlap, and what else is known about it. */
 function openNotes({ point, lngLat }) {
   const at = (layer) => [...new Set(map.queryRenderedFeatures(point, { layers: [layer] }).map((f) => f.properties.index))];
   const notes = [
     ...at('warnings').map((i) => warnings[i]).map((w) => [warningTitle(w), `${warningHeights(w)}, until ${clockAt(w.until)}`]),
     ...at('gps').map((i) => gpsCells[i]).map((cell) => [`GPS: ${GPS_LEVELS[cell.level].name.toLowerCase()}`, gpsText(cell)]),
+    ...[$('show-areas').checked && areaAt(areas, { lon: lngLat.wrap().lng, lat: lngLat.lat })].filter(Boolean)
+      .map(({ id, name }) => [`${name} control area`, `${id} on charts. Its controllers guide the planes here.`]),
   ];
   if (!notes.length) return;
   const list = document.createElement('ul');

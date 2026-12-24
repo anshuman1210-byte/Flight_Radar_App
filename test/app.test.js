@@ -19,6 +19,7 @@ import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
+import { areaAt, isInside, toArea } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
@@ -728,6 +729,18 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   assert.equal(await status('/api/track?id=4bc8d4'), 200);
   assert.equal(await status('/api/search?q=%2e%2e%2fx'), 400);
   assert.equal(await status('/api/nothing'), 404);
+});
+
+test('control areas say who guides planes at a place', async () => {
+  const areas = JSON.parse(await readFile(new URL('../public/areas.json', import.meta.url), 'utf8')).map(toArea);
+  const at = (lat, lon) => areaAt(areas, { lat, lon })?.name;
+  assert.deepEqual(
+    [[13, 80.2], [51.5, 0], [48.9, 2.4], [49.9, -97.2], [40.6, -73.8], [32.3, -64.7], [53, -25], [53, -45], [-33.9, 151.2], [45.7, 16]].map((place) => at(...place)),
+    ['Chennai', 'London', 'Paris', 'Winnipeg', 'New York', 'New York Oceanic', 'Shanwick Oceanic', 'Gander Oceanic', 'Melbourne', 'Zagreb'],
+  );
+  assert.ok(areas.every(({ id, name, label, rings }) => id && name && label.every(Number.isFinite) && rings.length));
+  const holed = toArea(['X', 'Holed', 0, 0, [[0, 0, 10, 0, 10, 10, 0, 10], [4, 4, 6, 4, 6, 6, 4, 6]]]);
+  assert.deepEqual([[1, 1], [5, 5], [11, 1]].map(([lon, lat]) => isInside(holed, lon, lat)), [true, false, false]);
 });
 
 test('without a connection the app opens from its kept files, and live data is never kept', async () => {
