@@ -1,4 +1,5 @@
-// The wind and temperature around a flying plane, from Open-Meteo's worldwide forecast for the current hour.
+// The wind and temperature around a flying plane: as the plane measures them where it says so, and otherwise from
+// Open-Meteo's worldwide forecast for the current hour.
 import { temperatureText } from './airports.js';
 import { compassPoint, distanceNm } from './geo.js';
 import { pace } from './units.js';
@@ -62,11 +63,17 @@ export function airAt({ low, high, below, above }, { altitude, track }) {
   };
 }
 
-export function airText(report, plane) {
-  const { speed, from, along, temperature } = airAt(report, plane);
+/** The air as the plane measures it, or null when it does not say. */
+export function measuredAir({ instruments, track }) {
+  if (!instruments?.wind) return null;
+  const [speed, from] = instruments.wind;
+  return { speed, from, along: track == null ? null : -speed * Math.cos((from - track) * RAD), temperature: instruments.outside ?? null };
+}
+
+export function airText({ speed, from, along, temperature }) {
   const wind = `${pace(speed)} from ${compassPoint(from)}`;
-  const outside = `${temperatureText({ temperature })} outside`;
-  if (speed < 3) return `Hardly any wind, ${outside}`;
-  if (along === null || Math.abs(along) < speed * 0.3) return `Wind ${wind}${along === null ? '' : ', across the flight'}, ${outside}`;
-  return `${along > 0 ? 'Tailwind' : 'Headwind'} of ${pace(Math.abs(along))} (wind ${wind}), ${outside}`;
+  const outside = temperature === null ? '' : `, ${temperatureText({ temperature })} outside`;
+  if (speed < 3) return `Hardly any wind${outside}`;
+  if (along === null || Math.abs(along) < speed * 0.3) return `Wind ${wind}${along === null ? '' : ', across the flight'}${outside}`;
+  return `${along > 0 ? 'Tailwind' : 'Headwind'} of ${pace(Math.abs(along))} (wind ${wind})${outside}`;
 }

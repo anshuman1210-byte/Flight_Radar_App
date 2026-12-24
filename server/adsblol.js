@@ -1,8 +1,13 @@
 // adsb.lol: open community data under ODbL 1.0. One request covers a circle of up to 250 nm.
 import { circleFor } from '../public/geo.js';
+import { LISTS } from '../public/world.js';
 import { cleanCallsign, createCache, createGate, SourceError, USER_AGENT } from './shared.js';
+import { flightsFrom } from './trace.js';
 
-const API = 'https://api.adsb.lol/v2';
+const API = 'https://api.adsb.lol';
+const LOW = 100; // requests left for the day at which only the live map may still ask
+const BURST = 5 * 60; // a wait in seconds this short means too many requests at once, not a used-up day
+const LATE = 5 * 60; // seconds a plane's whole trace may lag before its recent one is worth asking for too
 const METRES_PER_FOOT = 0.3048;
 const MS_PER_KNOT = 0.514444;
 
@@ -13,6 +18,21 @@ function category(code) {
 }
 
 const scaled = (value, factor) => (typeof value === 'number' ? value * factor : null);
+
+const tidy = (value, digits) => (typeof value === 'number' ? Number(value.toFixed(digits)) : undefined);
+
+/** What newer planes also send about their instruments. Leaves out whatever is missing, or gives nothing at all. */
+function instruments(a) {
+  const { nav_altitude_mcp: panel, nav_altitude_fms: computer, mach, ias, ws, wd, oat } = a;
+  const known = Object.entries({
+    set: tidy(scaled(panel ?? computer, METRES_PER_FOOT), 0),
+    mach: tidy(mach, 2),
+    airspeed: tidy(scaled(ias, MS_PER_KNOT), 1),
+    wind: typeof ws === 'number' && typeof wd === 'number' ? [tidy(ws * MS_PER_KNOT, 1), wd] : undefined,
+    outside: tidy(oat, 0),
+  }).filter(([, value]) => value !== undefined);
+  return known.length && a.alt_baro !== 'ground' ? { instruments: Object.fromEntries(known) } : null;
+}
 
 export function toAircraft(a, now) {
   const onGround = a.alt_baro === 'ground';
@@ -32,6 +52,7 @@ export function toAircraft(a, now) {
     climb: scaled(a.baro_rate ?? a.geom_rate, METRES_PER_FOOT / 60),
     squawk: a.squawk ?? null,
     category: category(a.category),
+    ...instruments(a),
   };
 }
 
@@ -45,8 +66,11 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
   let remaining = null;
   let activeKey = apiKey;
 
-  async function request(path) {
+  /** With `extra`, a failure says nothing about the live map, so that carries on. Gives null where there is no answer. */
+  async function download(path, extra = false) {
     gate.check();
+    if (extra && remaining !== null && remaining < LOW) throw new SourceError(429, 'The free flight data for today is nearly used up, so the rest is kept for the map.', 3600);
+    const failed = (message) => (extra ? new SourceError(502, message, 60) : gate.close(502, message, 60));
     const key = activeKey;
     let res;
     try {
@@ -55,7 +79,7 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
         signal: AbortSignal.timeout(12_000),
       });
     } catch {
-      throw gate.close(502, 'adsb.lol could not be reached.', 60);
+      throw failed('adsb.lol could not be reached.');
     }
     if ((res.status === 401 || res.status === 403) && key) {
       // Keys expire, and adsb.lol refuses anonymous ones from Cloudflare. The keyless allowance is
@@ -63,19 +87,26 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
       const reason = (await res.text()).replaceAll(key, '(key)').slice(0, 200).trim();
       console.warn(`adsb.lol refused the API key (${reason}), so carrying on without it. Run "npm run set-key" to replace it.`);
       activeKey = null;
-      return request(path);
+      return download(path, extra);
     }
     const left = res.headers.get('x-ratelimit-remaining');
     if (left !== null) remaining = Number(left);
     if (res.status === 429) {
-      remaining = 0;
       const seconds = Number(res.headers.get('retry-after')) || 60;
+      // Asking a lot in one go is refused too, but only for a moment.
+      if (seconds <= BURST) throw gate.close(429, 'Too many requests at once for the free flight data.', seconds);
+      remaining = 0;
       const wait = sharedAddress && !key ? Math.min(seconds, 300) : seconds;
       throw gate.close(429, 'The free flight data allowance is used up for now.', wait);
     }
-    if (res.status >= 500) throw gate.close(502, `adsb.lol returned an error (${res.status}).`, 60);
+    if (res.status === 404 && extra) return null;
+    if (res.status >= 500) throw failed(`adsb.lol returned an error (${res.status}).`);
     if (!res.ok) throw new SourceError(502, `adsb.lol returned an error (${res.status}).`);
-    const body = await res.json();
+    return res.json();
+  }
+
+  async function request(path, extra) {
+    const body = (await download(`/v2${path}`, extra)) ?? { now: now() };
     const time = body.now / 1000;
     return {
       time,
@@ -85,7 +116,7 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
 
   /** Every request costs the same, so only slow down as the daily allowance runs low. */
   function pollSeconds() {
-    if (remaining === null || remaining >= 100) return 20;
+    if (remaining === null || remaining >= LOW) return 20;
     return remaining >= 40 ? 40 : 80;
   }
 
@@ -100,6 +131,27 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
     async findCallsign(callsign) {
       const path = `/callsign/${callsign}`;
       return (await cached(path, 15_000, () => request(path))).aircraft;
+    },
+    /** One of the lists in public/world.js. Planes that send no position are left out. */
+    getWorld(list) {
+      return cached(`world/${list}`, 2 * 60_000, async () => {
+        const answers = await Promise.all(LISTS[list].paths.map((path) => request(path, true)));
+        return { time: answers[0].time, aircraft: answers.flatMap((answer) => answer.aircraft) };
+      });
+    },
+    /** What one plane did in the past day: the flight it is on, the ones before, and when it was built where known. */
+    getTrack(id) {
+      const keep = ({ partial }) => (partial ? 15_000 : 5 * 60_000);
+      return cached(`track/${id}`, keep, async () => {
+        const full = await download(`/1/trace/full/${id}`, true);
+        if (!full) return { path: [], earlier: [] };
+        const end = full.timestamp + (full.trace?.at(-1)?.[0] ?? 0);
+        const late = now() / 1000 - end > LATE;
+        let partial = false; // without the last minutes, the rest is still worth having
+        const recent = late ? await download(`/1/trace/recent/${id}`, true).catch(() => void (partial = true)) : null;
+        const flights = flightsFrom([full, recent].filter(Boolean));
+        return { path: flights.pop()?.path ?? [], earlier: flights.slice(-6), model: full.desc ?? null, built: Number(full.year) || null, partial };
+      });
     },
   };
 }

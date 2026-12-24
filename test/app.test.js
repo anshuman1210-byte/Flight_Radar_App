@@ -6,6 +6,7 @@ import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
+import { flightsFrom } from '../server/trace.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
@@ -14,10 +15,11 @@ import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, 
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
-import { csvOf, kmlOf } from '../public/path.js';
+import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
-import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
-import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
+import { cityNear, worldRows } from '../public/world.js';
+import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
+import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -40,6 +42,13 @@ test('altitude bands and wording', () => {
   assert.equal(altitudeText({ altitude: 10972.8 }), '36,000 ft');
   assert.equal(climbText({ climb: 0.3 }), 'Level');
   assert.equal(climbText({ climb: -5.08 }), 'Down 1,000 ft/min');
+});
+
+test('labels say what was asked for, and never stay empty by accident', () => {
+  const a = { id: 'abc123', callsign: 'IGO1', registration: 'VT-IZA', type: 'A20N', altitude: 10_668, speed: 230 };
+  assert.deepEqual(Object.values(LABELS).map((label) => label.text(a)), ['IGO1', 'IGO1\nA20N', 'VT-IZA', 'IGO1\n35,000 ft\n447 kt', '']);
+  const unknown = { id: 'abc123', callsign: '', onGround: true, altitude: null, speed: null };
+  assert.deepEqual(Object.values(LABELS).map((label) => label.text(unknown)), ['ABC123', 'ABC123', 'ABC123', 'ABC123', '']);
 });
 
 test('search puts callsigns that start with the query first', () => {
@@ -327,6 +336,94 @@ test('the wind picks the runways that point into it', async () => {
   assert.ok(Object.values(all).flat().every(([one, other, length, heading]) => one && other && length >= 0 && heading >= 0 && heading < 360));
 });
 
+test('a path is drawn in pieces by height, and stretches nobody saw are marked', () => {
+  const at = (time, lon, altitude, onGround = false) => ({ time, lat: 0, lon, altitude, onGround });
+  const parts = pathParts([
+    at(0, 0, null, true), at(60, 0.1, 500), at(120, 0.2, 1000), at(180, 0.3, 4000),
+    at(4000, 5, 11_000), // over an hour later
+    at(8000, 5.01, 11_000), // hardly moved since
+  ]);
+  assert.deepEqual(parts.map((p) => p.kind), ['low', 'mid', 'unseen', 'high']);
+  assert.deepEqual(parts[0].coordinates, [[0, 0], [0.1, 0], [0.2, 0]]);
+  assert.deepEqual(parts[1].coordinates[0], [0.2, 0]); // no gap between the pieces
+  assert.equal(parts[2].coordinates.length, 25);
+  assert.deepEqual(pathParts([at(0, 0, 0)]), []);
+});
+
+test("a plane's day is split into flights", () => {
+  const row = (after, height, { flight, flags = 0, lon = 0 } = {}) => [after, 10, lon, height, 100, 90, flags, 0, flight ? { flight } : null];
+  const flights = flightsFrom([
+    { timestamp: 1000, trace: [
+      row(0, 'ground'), // parked all night
+      row(30_000, 'ground', { flight: 'IGO1    ' }), row(30_300, 100), row(30_303, 200), row(33_000, 20_000, { flight: 'IGO1    ' }), row(36_000, 'ground'),
+      row(38_000, 'ground', { flight: 'IGO2    ' }), row(38_100, 100), row(38_200, 9000, { flight: 'IGO2    ' }),
+      // Lands and leaves again where nobody sees it, and its new name comes late.
+      row(45_000, 5000, { lon: 1 }), row(45_060, 4000, { flight: 'IGO3    ' }), row(45_100, 100),
+    ] },
+    { timestamp: 46_000, trace: [row(0, 100), row(100, 100), row(3000, 200, { flags: 2 }), [3100, null, null, 0, 0, 0, 0, 0, null]] },
+  ]);
+  assert.deepEqual(flights.map((f) => [f.callsign, f.path[0].time, f.path.at(-1).time]), [
+    ['IGO1', 31_000, 37_000], ['IGO2', 39_000, 39_200], ['IGO3', 46_000, 46_100], ['', 49_000, 49_000],
+  ]);
+  assert.equal(flights[0].path.length, 4); // two reports three seconds apart are one too many
+  assert.deepEqual(flights[1].path[1], { time: 39_100, lat: 10, lon: 0, altitude: 30, speed: 51.4, onGround: false });
+  assert.deepEqual(flightsFrom([{ timestamp: 0, trace: [row(0, 'ground')] }]), []);
+});
+
+test('an earlier flight says where and when it went', async () => {
+  const airports = JSON.parse(await readFile(new URL('../public/airports.json', import.meta.url))).map(toAirport);
+  const clock = (seconds) => `at ${seconds}`;
+  const bengaluru = { lat: 13.2, lon: 77.7 };
+  const kochi = { lat: 10.15, lon: 76.38 };
+  const path = [
+    { ...bengaluru, time: 1, onGround: true }, { ...bengaluru, time: 2, altitude: 1000 },
+    { lat: 11.5, lon: 77, time: 3, altitude: 8000 }, { ...kochi, time: 4, altitude: 99 },
+  ];
+  assert.equal(tripText(path, airports, clock), 'BLR to COK, landed at 4');
+  assert.equal(tripText(path.slice(2), airports, clock), 'to COK, landed at 4');
+  assert.equal(tripText(path.slice(0, 3), airports, clock), 'from BLR, left at 2');
+  assert.equal(tripText(path.slice(2, 3), airports, clock), 'seen at 3');
+  assert.equal(tripText([{ ...kochi, time: 5, altitude: 11_000 }], airports, clock), 'seen at 5'); // high above it
+});
+
+test('the whole path comes from adsb.lol, and never at the cost of the live map', async () => {
+  const asked = [];
+  const answers = {
+    full: { timestamp: 0, desc: 'ATR-72-600', year: '2017', trace: [[0, 10, 20, 1000, 100, 90, 0, 0, null], [20, 10, 21, 1000, 100, 90, 0, 0, null]] },
+    recent: { timestamp: 0, trace: [[900, 10, 22, 1000, 100, 90, 0, 0, null]] },
+  };
+  let left = '500';
+  let clock = 1_000_000;
+  const near = createAdsbLol({
+    now: () => clock,
+    fetch: async (url) => {
+      const kind = /trace\/(\w+)/.exec(url)?.[1] ?? 'live';
+      asked.push(kind);
+      if (kind !== 'live' && url.endsWith('aaaaaa')) return reply({}, { status: 404 });
+      if (kind !== 'live' && url.endsWith('bbbbbb')) return reply({}, { status: 500 });
+      if (answers[kind] === null) return reply({}, { status: 500 });
+      return reply(answers[kind] ?? { now: 1_000_000, ac: [] }, { headers: { 'x-ratelimit-remaining': left } });
+    },
+  });
+  const track = await near.getTrack('801465');
+  assert.deepEqual([track.path.map((p) => p.lon), track.earlier, track.model, track.built], [[20, 21, 22], [], 'ATR-72-600', 2017]);
+  await near.getTrack('801465');
+  assert.deepEqual(asked, ['full', 'recent']); // the recent one only because the whole one ran late
+  answers.recent = null; // fails for a moment, so the path is asked for again soon
+  const cut = await near.getTrack('dddddd');
+  assert.deepEqual([cut.partial, cut.path.length], [true, 2]);
+  clock += 16_000;
+  answers.recent = { timestamp: 0, trace: [[900, 10, 22, 1000, 100, 90, 0, 0, null]] };
+  assert.deepEqual([(await near.getTrack('dddddd')).path.length, (await near.getTrack('801465')).partial], [3, false]);
+  assert.deepEqual(await near.getTrack('aaaaaa'), { path: [], earlier: [] });
+  await assert.rejects(near.getTrack('bbbbbb'), { status: 502 });
+  left = '99';
+  await near.getAircraft(swiss); // still answers after that failure
+  await assert.rejects(near.getTrack('cccccc'), { status: 429 });
+  const wide = { getTrack: async () => ({ path: ['OpenSky'] }) };
+  assert.deepEqual(await createSource({ near, wide }).getTrack('cccccc'), { path: ['OpenSky'] });
+});
+
 test('the wind at a plane is worked out between two heights', () => {
   assert.equal(Math.round(pressureAt(0)), 1013);
   assert.equal(Math.round(pressureAt(11_887)), 197); // 39,000 ft
@@ -338,15 +435,20 @@ test('the wind at a plane is worked out between two heights', () => {
   const report = { lat: 50, lon: 0, askedAt: Date.now(), low: 250, high: 200, below: calm, above: west };
   const high = { lat: 50, lon: 0, altitude: 11_784, track: 90 };
   assert.equal(Math.round(airAt(report, high).along), 40);
-  assert.equal(airText(report, high), 'Tailwind of 78 kt (wind 78 kt from W), -50 °C outside');
-  assert.equal(airText(report, { ...high, track: 270 }), 'Headwind of 78 kt (wind 78 kt from W), -50 °C outside');
-  assert.equal(airText(report, { ...high, track: 0 }), 'Wind 78 kt from W, across the flight, -50 °C outside');
-  assert.equal(airText(report, { ...high, altitude: 10_365 }), 'Hardly any wind, -40 °C outside');
+  assert.equal(airText(airAt(report, high)), 'Tailwind of 78 kt (wind 78 kt from W), -50 °C outside');
+  assert.equal(airText(airAt(report, { ...high, track: 270 })), 'Headwind of 78 kt (wind 78 kt from W), -50 °C outside');
+  assert.equal(airText(airAt(report, { ...high, track: 0 })), 'Wind 78 kt from W, across the flight, -50 °C outside');
+  assert.equal(airText(airAt(report, { ...high, altitude: 10_365 })), 'Hardly any wind, -40 °C outside');
 
   // North-west and north-east winds meet as a north wind, not a south one.
   const turning = { ...report, below: { ...west, from: 315 }, above: { ...west, from: 45 } };
   const { from } = airAt(turning, { altitude: 11_050, track: null });
   assert.ok(from > 330 || from < 30, `from ${from}`);
+
+  // Where the plane measures the wind itself, that is used instead.
+  assert.equal(measuredAir({ track: 90 }), null);
+  assert.equal(airText(measuredAir({ track: 90, instruments: { wind: [40, 270], outside: -51 } })), 'Tailwind of 78 kt (wind 78 kt from W), -51 °C outside');
+  assert.equal(airText(measuredAir({ track: 90, instruments: { wind: [40, 60] } })), 'Headwind of 67 kt (wind 78 kt from NE)');
 
   assert.equal(needsAir(report, high), false);
   assert.equal(needsAir(report, { ...high, lat: 52 }), true); // 120 nautical miles on
@@ -490,6 +592,45 @@ test('adsb.lol aircraft are converted to the shared shape', () => {
   assert.equal(categoryText(toAircraft({ ...plane, category: 'C2' }, 0)), 'Service vehicle');
 });
 
+test('instrument readings are passed on where a plane sends them', () => {
+  const sent = { ...plane, nav_altitude_mcp: 38_016, mach: 0.784, ias: 262, ws: 45, wd: 270, oat: -52 };
+  const a = toAircraft(sent, 0);
+  assert.deepEqual(a.instruments, { set: 11_587, mach: 0.78, airspeed: 134.8, wind: [23.1, 270], outside: -52 });
+  assert.equal(instrumentsText(a), 'Pilots have set 38,000 ft, airspeed 262 kt, Mach 0.78');
+  assert.equal(instrumentsText({ instruments: { mach: 0.2, airspeed: 80 } }), 'Airspeed 156 kt');
+  assert.equal(instrumentsText(toAircraft(plane, 0)), '');
+  assert.equal('instruments' in toAircraft({ ...plane, lat: 1 }, 0), false);
+  assert.equal(toAircraft({ ...sent, alt_baro: 'ground' }, 0).instruments, undefined);
+});
+
+test('worldwide lists are shared, and hold only planes in the air, nearest first', async () => {
+  const asked = [];
+  const near = createAdsbLol({
+    now: () => 1_000_000,
+    fetch: async (url) => {
+      asked.push(url.split('/v2')[1]);
+      const squawk = url.slice(-4);
+      return reply({ now: 1_000_000, ac: [{ ...plane, squawk, hex: `aaaa${squawk.slice(0, 2)}` }, { hex: 'bbbbbb' }] });
+    },
+  });
+  const source = createSource({ near });
+  const [{ aircraft }] = await Promise.all([source.getWorld('emergency'), source.getWorld('emergency')]);
+  assert.deepEqual(asked, ['/sqk/7700', '/sqk/7600']);
+  assert.deepEqual(aircraft.map((a) => a.squawk), ['7700', '7600']);
+  const world = (list) => handleApi(source, new URL(`http://x/api/world?list=${list}`));
+  assert.deepEqual([(await world('emergency')).status, (await world('A320')).status, (await world('constructor')).status], [200, 400, 400]);
+
+  const airports = JSON.parse(await readFile(new URL('../public/airports.json', import.meta.url))).map(toAirport);
+  const geneva = { ...aircraft[0], lat: 46.3, lon: 6.2 };
+  const rows = worldRows('emergency', [aircraft[1], { ...geneva, onGround: true }, geneva], airports, { south: 46, north: 46.4, west: 6, east: 6.4 });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].text, 'Emergency, near Geneva');
+  assert.match(rows[1].text, /^Radio failure, near /);
+  assert.match(worldRows('A388', [geneva], airports, swiss)[0].text, /^39,000 ft, near /);
+  assert.equal(cityNear(airports, { lat: 24.9, lon: 55.16 }), 'Dubai'); // not "Dubai(Jebel Ali)"
+  assert.equal(cityNear(airports, { lat: -45, lon: -120 }), null); // the South Pacific
+});
+
 test('a circle always covers the view it was chosen for, unless it says otherwise', () => {
   for (let lat = -80; lat <= 80; lat += 7) {
     for (const size of [0.2, 0.9, 2, 4, 6]) {
@@ -558,6 +699,16 @@ test('OpenSky takes over when adsb.lol runs out, and adsb.lol is left alone unti
   assert.equal((await source.getAircraft(swiss)).source, 'OpenSky');
   assert.equal(calls, 1);
   await assert.rejects(createSource({ near }).getAircraft(swiss), { status: 429, retryAfter: 900 });
+});
+
+test('asking too much at once is not taken for a used-up day', async () => {
+  let clock = 0;
+  const answers = [reply({ now: 0, ac: [] }, { headers: { 'x-ratelimit-remaining': '340' } }), reply({}, { status: 429, headers: { 'Retry-After': '20' } }), reply({ now: 0, ac: [plane] })];
+  const near = createAdsbLol({ now: () => clock, fetch: async () => answers.shift() });
+  await near.getAircraft(swiss);
+  await assert.rejects(near.getWorld('A388'), { status: 429, retryAfter: 20, message: /at once/ });
+  clock = 21_000;
+  assert.equal((await near.getWorld('A388')).aircraft.length, 1);
 });
 
 test('on shared addresses a long wait is shortened, but a key of our own is respected', async () => {

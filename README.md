@@ -4,8 +4,10 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 
 - Live aircraft worldwide, moving smoothly between updates
 - Altitude, speed, heading, squawk, registration and aircraft model
-- Usual route with progress, the path flown so far, and a photo
-- Wind and temperature around a flight, and how much the wind helps or slows it
+- Usual route with progress, the whole path flown so far coloured by height, and a photo
+- Earlier flights that day by the same plane, each drawn on the map when picked
+- What a plane's instruments say: the height the pilots have set, airspeed and Mach number
+- Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
 - Search by callsign or airport, and a follow mode
 - Airports with their weather, runways and which way the wind has planes landing, and the planes landing, leaving and on the ground
 - 3D view from a plane, over real mountains and satellite photos
@@ -16,6 +18,8 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Save flights and airports, and copy a link that opens one
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
+- Lists from around the world: emergency codes, military aircraft, and rare types like the Airbus A380
+- Choice of labels next to each plane
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 - Feet and knots, or metres and km/h
 
@@ -58,15 +62,19 @@ the whole key only in the examples under "how to use it" on https://www.adsb.lol
 example is fine either way, because the command finds the key in it.
 
 The online version cannot use OpenSky, which does not answer requests from Cloudflare. So online, views
-wider than 250 nautical miles only show planes near the middle, worldwide search needs the full
-callsign, and flight paths start from the moment you select a plane.
+wider than 250 nautical miles only show planes near the middle, and worldwide search needs the full
+callsign.
+
+Selecting a plane takes one or two of the day's requests for its path, and a worldwide list takes one or two
+more. Answers are shared between visitors for a few minutes. When fewer than 100 requests are left for the
+day, only the live map may use them.
 
 ## Where the data comes from
 
 | Data | Source | Free allowance | Conditions |
 | --- | --- | --- | --- |
-| Live aircraft | [adsb.lol](https://www.adsb.lol/docs/open-data/api/) | 500 requests a day, 1,000 with an ad hoc key | ODbL 1.0, credit required |
-| Wide views, paths, backup | [OpenSky](https://openskynetwork.github.io/opensky-api/rest.html) | 400 credits a day, 4,000 with a free account | Research and non-commercial use |
+| Live aircraft, paths, worldwide lists | [adsb.lol](https://www.adsb.lol/docs/open-data/api/) | 500 requests a day, 1,000 with an ad hoc key | ODbL 1.0, credit required |
+| Wide views, backup | [OpenSky](https://openskynetwork.github.io/opensky-api/rest.html) | 400 credits a day, 4,000 with a free account | Research and non-commercial use |
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
 | Airports and runways | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json` and `public/runways.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
@@ -85,6 +93,7 @@ the tab is hidden. Copy `.env.example` to `.env` to add free keys. They stay on 
 
 - `server/source.js`: picks a provider for each request and falls back to the other
 - `server/adsblol.js` and `server/opensky.js`: the two providers, with caching and limit handling
+- `server/trace.js`: sorts a plane's day into flights
 - `server/api.js`: the app's API, shared by both ways of running it
 - `server/app.js`: the local web server
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object

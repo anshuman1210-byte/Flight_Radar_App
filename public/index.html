@@ -62,6 +62,14 @@
           <ul id="v-records"></ul>
         </div>
       </details>
+      <details id="world" name="tools">
+        <summary>Around the world</summary>
+        <div class="summary">
+          <select id="w-list" aria-label="Planes to list"></select>
+          <p id="w-note" aria-live="polite"></p>
+          <ul id="w-planes"></ul>
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>
@@ -69,6 +77,7 @@
     <section class="legend" aria-label="Map key">
       <details id="key" open>
         <summary>Map key</summary>
+        <p>Height of planes and paths</p>
         <ul id="bands"></ul>
         <fieldset id="layers">
           <legend>Show on the map</legend>
@@ -80,6 +89,9 @@
           <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
           <label><input id="show-night" type="checkbox" /> Night</label>
         </fieldset>
+        <label class="units">Labels
+          <select id="labels"></select>
+        </label>
         <label class="units">Units
           <select id="units">
             <option value="aviation">Feet and knots</option>
@@ -123,7 +135,16 @@
         <button id="look" type="button">3D view</button>
         <button id="close" type="button">Close</button>
       </div>
-      <p id="s-air" class="air" hidden><span id="s-air-text"></span> <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
+      <p id="s-air" class="air" hidden>
+        <span id="s-air-text"></span>
+        <a id="s-air-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>
+        <span id="s-instruments"></span>
+      </p>
+      <div class="earlier">
+        <h3 id="s-earlier-title" hidden>Earlier flights</h3>
+        <ul id="s-earlier" hidden></ul>
+        <p id="s-files" class="files" hidden>Download path: <button id="s-kml" type="button">Google Earth</button>, <button id="s-csv" type="button">spreadsheet</button></p>
+      </div>
       <div id="graphs" class="graphs" hidden>
         <div class="graph">
           <p><b>Height</b> <span id="g-height-text"></span></p>
@@ -133,7 +154,6 @@
           <p><b>Speed</b> <span id="g-speed-text"></span></p>
           <svg id="g-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><path class="area" /><path class="line" /><line y1="0" y2="40" /></svg>
         </div>
-        <p class="files">Download the path for <button id="s-kml" type="button">Google Earth</button> or <button id="s-csv" type="button">a spreadsheet</button></p>
       </div>
     </section>
 

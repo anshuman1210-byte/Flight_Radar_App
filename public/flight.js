@@ -1,6 +1,6 @@
 // Pure flight maths and formatting, shared by the page and the tests.
 import { AIRLINES, airlineCodes } from './airlines.js';
-import { feetText, heightText, pace, rateText } from './units.js';
+import { feetText, heightText, pace, rateText, unitsNow } from './units.js';
 
 const RAD = Math.PI / 180;
 const METRES_PER_DEGREE = 111_320;
@@ -52,6 +52,31 @@ export function climbText(a) {
   if (a.climb == null) return 'Unknown';
   return rateText(a.climb) ?? 'Level';
 }
+
+/** What the instruments say, for planes that send it. */
+export function instrumentsText({ instruments, onGround }) {
+  if (!instruments || onGround) return '';
+  const { set, mach, airspeed } = instruments;
+  return [
+    set > 0 && `Pilots have set ${heightText(set, unitsNow().height === 'ft' ? 100 : 50)}`,
+    airspeed != null && `airspeed ${pace(airspeed)}`,
+    mach >= 0.4 && `Mach ${mach.toFixed(2)}`,
+  ].filter(Boolean).join(', ').replace(/^a/, 'A');
+}
+
+export const nameOf = (plane) => plane.callsign || plane.registration || plane.id.toUpperCase();
+
+/** What can be written next to each plane on the map. */
+export const LABELS = {
+  flight: { name: 'Flight', text: nameOf },
+  type: { name: 'Flight and type', text: (a) => [nameOf(a), a.type].filter(Boolean).join('\n') },
+  registration: { name: 'Registration', text: (a) => a.registration || nameOf(a) },
+  numbers: {
+    name: 'Height and speed',
+    text: (a) => [nameOf(a), !a.onGround && a.altitude != null && altitudeText(a), a.speed != null && speedText(a)].filter(Boolean).join('\n'),
+  },
+  none: { name: 'Nothing', text: () => '' },
+};
 
 const CATEGORIES = {
   2: 'Light aircraft', 3: 'Small aircraft', 4: 'Large aircraft', 5: 'Large aircraft',
