@@ -15,6 +15,7 @@ import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/sav
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
+import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
@@ -273,6 +274,32 @@ test('heights, speeds and distances follow the chosen units', () => {
   } finally {
     useUnits('aviation');
   }
+});
+
+test('the wind at a plane is worked out between two heights', () => {
+  assert.equal(Math.round(pressureAt(0)), 1013);
+  assert.equal(Math.round(pressureAt(11_887)), 197); // 39,000 ft
+  const at = (metres) => (({ low, high }) => [low, high])(levelsAround(metres));
+  assert.deepEqual([at(-50), at(10_668), at(40_000)], [[1000, 975], [250, 200], [50, 30]]);
+
+  const calm = { speed: 0, from: 0, temperature: -40 };
+  const west = { speed: 40, from: 270, temperature: -50 };
+  const report = { lat: 50, lon: 0, askedAt: Date.now(), low: 250, high: 200, below: calm, above: west };
+  const high = { lat: 50, lon: 0, altitude: 11_784, track: 90 };
+  assert.equal(Math.round(airAt(report, high).along), 40);
+  assert.equal(airText(report, high), 'Tailwind of 78 kt (wind 78 kt from W), -50 °C outside');
+  assert.equal(airText(report, { ...high, track: 270 }), 'Headwind of 78 kt (wind 78 kt from W), -50 °C outside');
+  assert.equal(airText(report, { ...high, track: 0 }), 'Wind 78 kt from W, across the flight, -50 °C outside');
+  assert.equal(airText(report, { ...high, altitude: 10_365 }), 'Hardly any wind, -40 °C outside');
+
+  // North-west and north-east winds meet as a north wind, not a south one.
+  const turning = { ...report, below: { ...west, from: 315 }, above: { ...west, from: 45 } };
+  const { from } = airAt(turning, { altitude: 11_050, track: null });
+  assert.ok(from > 330 || from < 30, `from ${from}`);
+
+  assert.equal(needsAir(report, high), false);
+  assert.equal(needsAir(report, { ...high, lat: 52 }), true); // 120 nautical miles on
+  assert.equal(needsAir(report, { ...high, altitude: 9000 }), true);
 });
 
 test('emergencies come before saved flights in the alerts', () => {

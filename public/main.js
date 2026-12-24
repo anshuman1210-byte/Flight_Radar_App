@@ -17,6 +17,7 @@ import {
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
+import { airText, findAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
@@ -448,6 +449,8 @@ function select(id) {
   selectedId = id;
   trail = [];
   route = null;
+  air = null;
+  airAskedAt = 0;
   follow(false);
   const plane = shown().get(id);
   $('s-route').textContent = 'Looking up the route';
@@ -560,6 +563,25 @@ function showRoute(plane) {
   if ($('s-route').textContent !== text) $('s-route').textContent = text;
 }
 
+let air = null; // the forecast around the selected plane
+let airAskedAt = 0;
+
+function showAir(plane) {
+  const flying = !plane.onGround && plane.altitude != null;
+  if (flying && !document.hidden && needsAir(air, plane) && Date.now() - airAskedAt > 60_000) loadAir(plane);
+  const text = flying && air ? airText(air, plane) : '';
+  $('s-air').hidden = !text;
+  if ($('s-air-text').textContent !== text) $('s-air-text').textContent = text;
+}
+
+async function loadAir(plane) {
+  airAskedAt = Date.now();
+  const found = await findAir(plane);
+  if (selectedId !== plane.id) return;
+  air = found;
+  showStrip();
+}
+
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
 function showStrip() {
@@ -584,6 +606,7 @@ function showStrip() {
   set('s-alert', alert ?? '');
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
   showRoute(plane);
+  showAir(plane);
   showGraphs();
 }
 

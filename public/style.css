@@ -107,6 +107,9 @@ button { cursor: pointer; }
 .actions button:hover { background: #eef3f7; }
 .actions button[aria-pressed='true'] { background: var(--magenta); color: #fff; }
 
+.air { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 6px 12px; font-size: 13px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.air[hidden] { display: none; }
+.air a { font-size: 12px; color: var(--ink-soft); }
 .graphs { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
 .graph { min-width: 0; padding: 7px 12px 9px; }
 .graph + .graph { border-left: 1px solid var(--line); }

@@ -1,6 +1,6 @@
 // Airports: finding them, the traffic around them, and putting weather reports into words.
 import { feet } from './flight.js';
-import { bearing, distanceNm } from './geo.js';
+import { bearing, compassPoint, distanceNm } from './geo.js';
 import { knotsText } from './units.js';
 
 export const toAirport = ([iata, icao, name, city, country, lat, lon, elevation, large]) => ({
@@ -93,12 +93,10 @@ export function conditionsText({ conditions, cloud }) {
   return text ? text[0].toUpperCase() + text.slice(1) : (CLOUD[cloud] ?? 'Not reported');
 }
 
-const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-
 export function windText({ windFrom, windSpeed, windGust }) {
   if (windSpeed == null) return 'Not reported';
   if (!windSpeed) return 'Calm';
-  const from = windFrom == null ? '' : ` from ${POINTS[Math.round(windFrom / 45) % 8]}`;
+  const from = windFrom == null ? '' : ` from ${compassPoint(windFrom)}`;
   return `${knotsText(windSpeed)}${from}${windGust ? `, gusts ${knotsText(windGust).split(' ')[0]}` : ''}`;
 }
 
