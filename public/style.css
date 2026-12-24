@@ -126,6 +126,16 @@ button { cursor: pointer; }
 .boards span { color: var(--ink-soft); white-space: nowrap; }
 .airport .note { grid-column: 1 / -1; padding: 0 12px 7px; font-size: 12px; color: var(--ink-soft); }
 
+#cockpit { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: #12213b; }
+#c-view { position: absolute; inset: 0; cursor: grab; touch-action: none; user-select: none; }
+#c-view:active { cursor: grabbing; }
+.hud, #c-close { position: absolute; top: var(--edge); color: var(--ink); background: var(--paper); border: 1px solid var(--ink); border-radius: 4px; }
+.hud { left: var(--edge); max-width: calc(100% - 190px); padding: 10px 14px; border-left: 12px solid var(--magenta); font-variant-numeric: tabular-nums; }
+.hud h2 { font-size: 21px; line-height: 1.2; }
+.hud .hint { margin-top: 4px; font-size: 12px; color: var(--ink-soft); }
+#c-close { right: var(--edge); min-height: 44px; padding: 0 16px; }
+#c-close:hover { background: #eef3f7; }
+
 @media (max-width: 1160px) {
   .legend { top: calc(var(--edge) + 134px); right: 10px; bottom: auto; }
 }

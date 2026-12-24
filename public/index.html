@@ -97,6 +97,7 @@
         <button id="follow" type="button" aria-pressed="false">Follow</button>
         <button id="save" type="button" aria-pressed="false">Save</button>
         <button id="share" type="button">Copy link</button>
+        <button id="look" type="button">3D view</button>
         <button id="close" type="button">Close</button>
       </div>
       <div id="graphs" class="graphs" hidden>
@@ -135,5 +136,15 @@
       </div>
       <p class="note">Worked out from live positions, not airline timetables.</p>
     </section>
+
+    <dialog id="cockpit" aria-labelledby="c-name">
+      <div id="c-view"></div>
+      <div class="hud">
+        <h2 id="c-name"></h2>
+        <p id="c-about"></p>
+        <p class="hint">Drag or use the arrow keys to look around.</p>
+      </div>
+      <button id="c-close" type="button">Back to the map</button>
+    </dialog>
   </body>
 </html>

@@ -9,6 +9,7 @@ import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProg
 import {
   airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
 } from './airports.js';
+import { openCockpit } from './cockpit.js';
 import { createHistory } from './history.js';
 import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import { PHOTOS, PHOTO_SEA, latestRain, nightRing, warningHeights, warningShapes, warningTitle } from './layers.js';
@@ -287,7 +288,7 @@ function frame(ms) {
   if (ms - lastDraw >= gap) {
     if (playing) playOn(Math.min(1000, ms - lastDraw));
     lastDraw = ms;
-    draw();
+    if (!endCockpit) draw(); // the 3D view covers the map
   }
   requestAnimationFrame(frame);
 }
@@ -617,6 +618,33 @@ $('follow').addEventListener('click', () => {
   }
 });
 $('close').addEventListener('click', () => select(null));
+
+// ---- 3D view ----
+
+let endCockpit = null;
+
+function showCockpit() {
+  const plane = shown().get(selectedId);
+  if (!plane) return $('cockpit').close();
+  $('c-name').textContent = nameOf(plane);
+  $('c-about').textContent = [altitudeText(plane), speedText(plane), `heading ${headingText(plane)}`].join(', ');
+}
+
+$('look').addEventListener('click', () => {
+  $('cockpit').showModal();
+  showCockpit();
+  endCockpit = openCockpit($('c-view'), () => {
+    const plane = shown().get(selectedId);
+    if (!plane) return null;
+    const [lon, lat] = displayed(plane);
+    return { lon, lat, altitude: heightOf(plane) ?? 0, heading: plane.track ?? 0 };
+  });
+});
+$('c-close').addEventListener('click', () => $('cockpit').close());
+$('cockpit').addEventListener('close', () => {
+  endCockpit?.();
+  endCockpit = null;
+});
 
 // ---- Selected airport ----
 
@@ -1082,5 +1110,6 @@ function showAll() {
   showStrip();
   showTraffic();
   showReplay();
+  if (endCockpit) showCockpit();
 }
 setInterval(showAll, 1000);
