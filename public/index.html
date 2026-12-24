@@ -148,6 +148,7 @@
           <details id="air-layers">
             <summary>Airspace</summary>
             <label><input id="show-areas" type="checkbox" /> <span id="areas-name">Control areas</span></label>
+            <label><input id="show-delays" type="checkbox" /> <span id="delays-name">Delays at US airports</span></label>
             <label><input id="show-tracks" type="checkbox" /> <span id="tracks-name">Ocean tracks</span></label>
             <button id="tracks-go" type="button" hidden>Go to the North Atlantic</button>
             <label><input id="show-beacons" type="checkbox" /> <span id="beacons-name">Radio beacons</span></label>
@@ -254,6 +255,7 @@
         <button id="a-close" type="button">Close</button>
       </div>
       <p id="a-runways" class="air" hidden><span id="a-runway-list"></span> <span id="a-runway-wind"></span> <b id="a-runway-use" hidden></b></p>
+      <p id="a-delays" class="air" hidden></p>
       <div class="boards">
         <div><h3 id="a-arriving-title"></h3><ul id="a-arriving"></ul></div>
         <div><h3 id="a-departed-title"></h3><ul id="a-departed"></ul></div>

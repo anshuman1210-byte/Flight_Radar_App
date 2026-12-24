@@ -9,6 +9,7 @@ const OWN = {
   'warnings-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   areas: { 'line-color': AIR },
   'areas-name': { 'text-color': AIR, 'text-halo-color': SEA },
+  'delays-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   tracks: { 'line-color': AIR },
   'tracks-later': { 'line-color': AIR },
   'tracks-name': { 'text-color': AIR, 'text-halo-color': SEA },

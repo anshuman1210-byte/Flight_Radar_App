@@ -10,7 +10,8 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
-import { createFaa, toTracks } from '../server/faa.js';
+import { createFaa, toDelays, toTracks } from '../server/faa.js';
+import { delayLabel, delayText, reasonText } from '../public/delays.js';
 import { SourceError } from '../server/shared.js';
 import { landingText, localTimeText, minutesAhead } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
@@ -765,6 +766,29 @@ test('ocean tracks are read out of the messages for pilots', async () => {
   const line = trackLine(r, new Map([['RESNO', [-15, 55]], ['NETKI', [-14, 55]]])); // NEEKO's place is not known
   assert.deepEqual([line[0], line.at(-1).map(Math.round)], [[-50, 54], [-14, 55]]);
   assert.ok(line.length === 37 && line.every((point) => point.every(Number.isFinite)));
+});
+
+test('delays at US airports in plain words', () => {
+  const now = Date.parse('2026-12-24T19:22:00Z') / 1000;
+  const day = { startTime: '2026-12-24T16:09:00Z', endTime: '2026-12-25T04:59:00Z' };
+  const delays = toDelays([
+    { airportId: 'JFK', groundDelay: { ...day, impactingCondition: 'wind', avgDelay: 93, maxDelay: 243 }, deicing: { eventTime: day.startTime, expTime: day.endTime } },
+    { airportId: 'FLL', departureDelay: { reason: 'TM Initiatives:MIT:WX', arrivalDeparture: { min: '16 minutes', max: '1 hour and 30 minutes', trend: 'Increasing' } } },
+    { airportId: 'SFO', groundStop: { startTime: day.startTime, endTime: day.endTime, impactingCondition: 'low ceilings' } },
+    { airportId: 'CDW', airportClosure: { ...day, text: '' } },
+    { airportId: 'LAS', airportClosure: { ...day, text: 'TO NON SKED TRANSIENT GA ACFT' } }, // still open to airlines
+    { airportId: 'ORD', groundStop: { ...day, endTime: '2026-12-24T19:00:00Z' } }, // over
+    { airportId: 'MSP', groundDelay: { ...day, startTime: '2026-12-24T20:00:00Z' } }, // still to come
+  ], now);
+  const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 16);
+  assert.deepEqual(Object.fromEntries(Object.entries(delays).map(([code, list]) => [code, [delayLabel(list), ...list.map((delay) => delayText(delay, clock))]])), {
+    JFK: ['About 1 h 33 min', 'Flights to here wait before take-off because of wind: 1 h 33 min on average, and up to 4 h 3 min. This goes on until 04:59.', 'Ice is being removed from planes before they leave.'],
+    FLL: ['Up to 1 h 30 min', 'Flights leave 16 min to 1 h 30 min late because of weather. It is getting worse.'],
+    SFO: ['Flights stopped', 'No flights may leave for here until 04:59 because of low ceilings.'],
+    CDW: ['Closed', 'Closed until 04:59.'],
+  });
+  assert.equal(delayLabel([{ kind: 'deicing' }]), '');
+  assert.deepEqual(['TM Initiatives:STOP:VOL', 'RWY:XYZ', undefined].map(reasonText), ['many flights', '', '']);
 });
 
 test('the FAA is asked once for everyone, and left alone for a minute after a failure', async () => {

@@ -1,10 +1,12 @@
-// The US Federal Aviation Administration: tracks over the North Atlantic, free and without a key. Its answers do not
-// allow calls straight from a web page.
+// The US Federal Aviation Administration: tracks over the North Atlantic and delays at US airports, free and without a
+// key. Its answers do not allow calls straight from a web page.
 import { createCache, createGate, USER_AGENT } from './shared.js';
 
 const TRACKS = 'https://nms.aim.faa.gov/datanat/nat.json';
+const DELAYS = 'https://nasstatus.faa.gov/api/airport-events';
 const PATIENCE = 10_000; // milliseconds
 const KEEP_TRACKS = 15 * 60_000; // new ones come twice a day
+const KEEP_DELAYS = 3 * 60_000;
 
 const seconds = (text) => {
   const ms = Date.parse(text);
@@ -36,6 +38,35 @@ export function toTracks(messages, now) {
   });
 }
 
+/** "1 hour and 33 minutes" in minutes. */
+function minutes(text) {
+  const [hours, rest] = ['hour', 'minute'].map((unit) => Number(new RegExp(`(\\d+) ${unit}`).exec(text ?? '')?.[1] ?? 0));
+  return hours * 60 + rest || null;
+}
+
+/** Sorts what the FAA announces by airport, leaving out what is over or has yet to begin. `now` is in seconds. */
+export function toDelays(events, now) {
+  const delays = {};
+  for (const { airportId, airportClosure, groundStop, groundDelay, arrivalDelay, departureDelay, deicing } of events) {
+    const late = (kind, { reason, arrivalDeparture: range, trend }) => (
+      { kind, reason, least: minutes(range?.min), most: minutes(range?.max), trend: (range?.trend ?? trend)?.toLowerCase() });
+    const during = (from, until, item) => ((seconds(from) ?? 0) <= now && (seconds(until) ?? Infinity) > now ? { ...item, until: seconds(until) } : null);
+    const list = [
+      // With a text, it is only closed to some, like small planes without a permit.
+      airportClosure && !airportClosure.text && during(airportClosure.startTime, airportClosure.endTime, { kind: 'closed' }),
+      groundStop && during(groundStop.startTime, groundStop.endTime, { kind: 'stopped', reason: groundStop.impactingCondition }),
+      groundDelay && during(groundDelay.startTime, groundDelay.endTime, {
+        kind: 'held', reason: groundDelay.impactingCondition, average: Math.round(groundDelay.avgDelay) || null, most: Math.round(groundDelay.maxDelay) || null,
+      }),
+      arrivalDelay && late('arrivals', arrivalDelay),
+      departureDelay && late('departures', departureDelay),
+      deicing && during(deicing.eventTime, deicing.expTime, { kind: 'deicing' }),
+    ].filter(Boolean);
+    if (list.length && /^[A-Z0-9]{3,4}$/.test(airportId)) delays[airportId] = list;
+  }
+  return delays;
+}
+
 export function createFaa({ fetch = globalThis.fetch, now = Date.now } = {}) {
   const cached = createCache(now);
 
@@ -53,11 +84,16 @@ export function createFaa({ fetch = globalThis.fetch, now = Date.now } = {}) {
     };
   }
   const readTracks = reader(TRACKS, 'the ocean tracks');
+  const readDelays = reader(DELAYS, 'airport delays');
 
   return {
     async getTracks() {
       const messages = await cached('tracks', KEEP_TRACKS, readTracks);
       return { tracks: toTracks(messages, now() / 1000) };
+    },
+    async getDelays() {
+      const events = await cached('delays', KEEP_DELAYS, readDelays);
+      return { delays: toDelays(events, now() / 1000) };
     },
   };
 }

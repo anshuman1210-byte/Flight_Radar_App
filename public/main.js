@@ -16,6 +16,7 @@ import {
   areaAt, beaconIcon, beaconText, loadAreas, loadBeacons, loadOceanPoints, trackLine, trackText, trackWay,
 } from './airspace.js';
 import { openCockpit } from './cockpit.js';
+import { delayLabel, delayText } from './delays.js';
 import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from './compare.js';
@@ -500,6 +501,7 @@ map.on('load', () => {
     airports = list;
     drawAirports();
     showSky();
+    showDelays();
     openLink();
   });
   map.addSource('here', { type: 'geojson', data: collection([]) });
@@ -582,6 +584,20 @@ map.on('load', () => {
     paint: { ...paint, 'text-color': SELECTED },
     layout: { ...looks, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
   });
+  // Above the planes, which crowd around the very airports with delays.
+  map.addSource('delays', { type: 'geojson', data: collection([]), attribution: 'Delays: <a href="https://nasstatus.faa.gov/">FAA</a>' });
+  map.addLayer({
+    id: 'delays', type: 'circle', source: 'delays',
+    paint: { 'circle-radius': 7, 'circle-color': WARNING, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 },
+  });
+  map.addLayer({
+    id: 'delays-name', type: 'symbol', source: 'delays',
+    layout: {
+      'text-field': ['format', ['get', 'iata'], {}, '\n', {}, ['get', 'label'], { 'font-scale': 0.9 }], 'text-font': ['Noto Sans Bold'], 'text-size': 13,
+      'text-variable-anchor': ['right', 'left', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-justify': 'auto', // New York alone has three
+    },
+    paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 2.5 },
+  });
   for (const { id, paint } of map.getStyle().layers) if (!lightPaint.has(id)) lightPaint.set(id, paint ?? {});
   showTheme();
   requestAnimationFrame(frame);
@@ -603,10 +619,11 @@ function nearestAt(point) {
   const box = [[point.x - pad, point.y - pad], [point.x + pad, point.y + pad]];
   const distance = ({ geometry, properties }) => {
     const p = spotOf(geometry.coordinates);
-    return Math.hypot(p.x - point.x, p.y - (properties.icao ? BADGE : 0) - point.y);
+    return Math.hypot(p.x - point.x, p.y - (properties.icao && !properties.label ? BADGE : 0) - point.y);
   };
-  const found = map.queryRenderedFeatures(box, { layers: ['planes', 'selected', 'airports-small', 'airports-large'] });
-  return found.sort((a, b) => distance(a) - distance(b))[0]?.properties ?? {};
+  const found = map.queryRenderedFeatures(box, { layers: ['planes', 'selected', 'airports-small', 'airports-large', 'delays'] });
+  const over = found.filter(({ layer }) => layer.id === 'delays'); // these marks cover the planes below them
+  return (over.length ? over : found).sort((a, b) => distance(a) - distance(b))[0]?.properties ?? {};
 }
 
 map.on('click', (e) => {
@@ -1276,6 +1293,7 @@ async function openAirport(chosen) {
   foldCredits();
   showTraffic();
   loadWeather(chosen);
+  loadDelays(chosen);
   const found = await loadRunways(chosen.icao);
   if (airport !== chosen) return;
   runways = found;
@@ -1296,6 +1314,22 @@ async function loadWeather(chosen) {
   showWeather();
   const age = weather?.time && waitText(Math.max(60, Math.round(time() - weather.time)));
   $('a-report').textContent = weather ? (age ? `Weather reported ${age} ago` : '') : note;
+}
+
+/** The FAA's word on flights to and from an airport, for those in the United States. */
+async function loadDelays(chosen) {
+  $('a-delays').hidden = true;
+  if (chosen.country !== 'US') return;
+  let text;
+  try {
+    const { delays } = await api('/api/delays', {});
+    text = delays[chosen.iata]?.map((delay) => delayText(delay, today)).join(' ') ?? 'The FAA reports no delays here.';
+  } catch {
+    return; // the panel does without
+  }
+  if (airport !== chosen) return;
+  $('a-delays').textContent = text;
+  $('a-delays').hidden = false;
 }
 
 function showWeather() {
@@ -1742,6 +1776,34 @@ function showGps() {
 $('show-gps').addEventListener('change', showGps);
 showScale('gps-key', GPS_LEVELS);
 
+/** US airports where flights are late or stopped. */
+async function lateAirports() {
+  const { delays } = await api('/api/delays', {});
+  return airports.filter(({ country, iata }) => country === 'US' && Object.hasOwn(delays, iata))
+    .map((place) => ({ place, label: delayLabel(delays[place.iata]) })).filter(({ label }) => label);
+}
+
+async function showDelays() {
+  const on = $('show-delays').checked;
+  let name = 'Delays at US airports';
+  let late = [];
+  if (on) {
+    try {
+      late = await lateAirports();
+      if (!late.length && airports.length) name += ' (none now)';
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-delays').checked !== on) return; // switched while loading
+  $('delays-name').textContent = name;
+  for (const id of ['delays', 'delays-name']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  map.getSource('delays')?.setData(collection(late.map(({ place, label }) => ({
+    type: 'Feature', properties: { icao: place.icao, iata: place.iata, label }, geometry: { type: 'Point', coordinates: [place.lon, place.lat] },
+  }))));
+}
+$('show-delays').addEventListener('change', showDelays);
+
 let areas = []; // who guides planes where, once needed
 
 async function showAreas() {
@@ -1866,6 +1928,8 @@ setInterval(() => {
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
   if ($('show-tracks').checked) showTracks();
+  if ($('show-delays').checked) showDelays();
+  if (airport) loadDelays(airport);
   if ($('show-sky').checked) showSky();
 }, 5 * 60_000);
 
@@ -1942,6 +2006,14 @@ $('x-form').addEventListener('submit', (e) => {
 // ---- Around the world ----
 
 for (const [list, { name }] of Object.entries(LISTS)) $('w-list').append(new Option(name[0].toUpperCase() + name.slice(1), list));
+$('w-list').append(new Option('Delays at US airports', 'delays'));
+
+const worldRow = (name, text, go) => {
+  const item = document.createElement('li');
+  item.append(resultButton(name, text, go));
+  item.firstChild.title = text;
+  return item;
+};
 
 async function showWorld() {
   if (!$('world').open) return;
@@ -1949,18 +2021,20 @@ async function showWorld() {
   $('w-note').textContent = 'Looking around the world';
   $('w-planes').replaceChildren();
   try {
+    if (list === 'delays') {
+      const late = await lateAirports();
+      if ($('w-list').value !== list) return;
+      $('w-note').textContent = late.length ? 'As announced by the FAA. Open an airport to see why.' : 'The FAA reports no delays right now.';
+      $('w-planes').replaceChildren(...late.map(({ place, label }) => worldRow(`${place.iata} ${place.city || place.name}`, label, () => goToAirport(place))));
+      return;
+    }
     const { time: checked, aircraft } = await api('/api/world', { list });
     if ($('w-list').value !== list) return;
     const rows = worldRows(list, aircraft, airports, view());
     $('w-note').textContent = rows.length
       ? `${rows.length} in the air at ${clockAt(checked)}, nearest to the map first${rows.length > MOST ? `. These are the first ${MOST}` : ''}.`
       : LISTS[list].none;
-    $('w-planes').replaceChildren(...rows.slice(0, MOST).map(({ plane, text }) => {
-      const item = document.createElement('li');
-      item.append(resultButton(nameOf(plane), text, () => goTo(plane)));
-      item.firstChild.title = text;
-      return item;
-    }));
+    $('w-planes').replaceChildren(...rows.slice(0, MOST).map(({ plane, text }) => worldRow(nameOf(plane), text, () => goTo(plane))));
   } catch (error) {
     if ($('w-list').value === list) $('w-note').textContent = `${error.message}${error.retryAfter ? ` Try again in ${waitText(error.retryAfter)}.` : ''}`;
   }
