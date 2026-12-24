@@ -1,5 +1,17 @@
-// Extra map layers: rain radar, weather warnings, and the side of the Earth where it is night.
+// Extra map layers: satellite photos, rain radar, weather warnings, and the side of the Earth where it is night.
 const RAD = Math.PI / 180;
+
+/** Cloudless photos of the whole Earth. The 2017 set only covers Europe, and later ones are not for commercial use. */
+export const PHOTOS = {
+  type: 'raster',
+  tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
+  tileSize: 256,
+  maxzoom: 13,
+  attribution: '<a href="https://cloudless.eox.at">EOxCloudless</a> by EOX (contains modified Copernicus Sentinel data 2016, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)',
+};
+
+/** There are no close-up photos of open sea, so this colour from the wider ones fills in. */
+export const PHOTO_SEA = '#12213b';
 
 /** The latest worldwide radar picture from RainViewer. A new one comes every ten minutes. */
 export async function latestRain() {

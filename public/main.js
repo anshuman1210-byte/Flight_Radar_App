@@ -9,7 +9,7 @@ import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProg
 import {
   airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
 } from './airports.js';
-import { latestRain, nightRing, warningHeights, warningShapes, warningTitle } from './layers.js';
+import { PHOTOS, PHOTO_SEA, latestRain, nightRing, warningHeights, warningShapes, warningTitle } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 
@@ -301,6 +301,7 @@ map.on('load', () => {
     });
   }
   showAirports();
+  showPhotos();
   showNight();
   showRain();
   showWarnings();
@@ -828,6 +829,20 @@ $('layers').addEventListener('change', () => {
     localStorage.setItem('layers', JSON.stringify(Object.fromEntries(LAYERS.map((box) => [box.id, box.checked]))));
   } catch {}
 });
+
+/** The photos go over the drawn map, but under its names and borders. */
+function showPhotos() {
+  const on = $('show-photos').checked;
+  if (on && !map.getSource('photos')) {
+    const above = map.getStyle().layers.find((layer) => layer.type === 'symbol' || layer.id.startsWith('boundary'));
+    map.addSource('photos', PHOTOS);
+    map.addLayer({ id: 'photos-sea', type: 'background', paint: { 'background-color': PHOTO_SEA } }, above?.id);
+    map.addLayer({ id: 'photos', type: 'raster', source: 'photos' }, above?.id);
+  }
+  if (!map.getSource('photos')) return;
+  for (const id of ['photos-sea', 'photos']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+}
+$('show-photos').addEventListener('change', showPhotos);
 
 function showNight() {
   const on = $('show-night').checked;
