@@ -10,6 +10,7 @@ import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
+import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
@@ -237,6 +238,23 @@ test('airports are sorted by their weather for landing', async () => {
   assert.deepEqual(await Promise.all([getSky(), getSky()]), [{ sky }, { sky }]); // no answer, then half of one, then all of it
   assert.equal(calls, 3);
   assert.deepEqual((await handleApi({ getSky }, new URL('http://x/api/sky'))).body, { sky });
+});
+
+test('the dark map changes colours and nothing else', () => {
+  const layers = [
+    { id: 'background', type: 'background', paint: { 'background-color': 'white' } },
+    { id: 'highway_minor', type: 'line', layout: { 'line-cap': 'round' }, paint: { 'line-color': 'grey', 'line-width': 2 } },
+    { id: 'label_city', type: 'symbol' },
+    { id: 'road_shield_us', type: 'symbol' }, // a white sign, which suits both
+    { id: 'gps', type: 'fill', paint: { 'fill-color': 'red' } },
+    { id: 'photos', type: 'raster' },
+  ];
+  const dark = darkened(layers);
+  assert.deepEqual(dark.map((l) => l.id), layers.map((l) => l.id));
+  assert.deepEqual([dark[1].paint['line-width'], dark[1].layout], [2, layers[1].layout]);
+  assert.notEqual(dark[1].paint['line-color'], 'grey');
+  assert.deepEqual(layers.map((l) => Object.keys(darkPaint(l)).length), [1, 1, 2, 0, 0, 0]);
+  assert.equal(dark[4].paint['fill-color'], 'red');
 });
 
 test('traffic seen earlier can be replayed', () => {

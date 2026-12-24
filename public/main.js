@@ -12,6 +12,7 @@ import {
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { openCockpit } from './cockpit.js';
+import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
 import { createHistory } from './history.js';
 import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
@@ -43,6 +44,8 @@ try {
   const saved = localStorage.getItem('labels');
   if (Object.hasOwn(LABELS, saved ?? '')) $('labels').value = saved;
 } catch {}
+
+$('theme').value = document.documentElement.dataset.theme ?? 'light';
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 const memory = createHistory();
@@ -81,9 +84,20 @@ function savedView() {
   return { center: [8.4, 47.2], zoom: 6.8 };
 }
 
+const isDark = () => $('theme').value === 'dark';
+const lightPaint = new Map(); // layer id -> its colours on the light map
+
+/** Runs before the map first shows, so a dark map does not start with a white flash. */
+function dressed(_, style) {
+  const layers = style.layers.map((layer) => (layer.id === 'water' ? { ...layer, paint: { ...layer.paint, 'fill-color': '#bcd6e6' } } : layer));
+  for (const { id, paint } of layers) lightPaint.set(id, paint ?? {});
+  return { ...style, layers: isDark() ? darkened(layers) : layers };
+}
+
 const map = new MapView({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/positron',
+  transformStyle: dressed,
   ...savedView(),
   minZoom: 1.5,
   renderWorldCopies: false,
@@ -346,7 +360,6 @@ function frame(ms) {
 }
 
 map.on('load', () => {
-  if (map.getLayer('water')) map.setPaintProperty('water', 'fill-color', '#bcd6e6');
   addPlaneIcons(map);
   map.addSource('night', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1a3d', 'fill-opacity': 0.28, 'fill-antialias': false } });
@@ -455,6 +468,8 @@ map.on('load', () => {
     paint: { ...paint, 'text-color': SELECTED },
     layout: { ...looks, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
   });
+  for (const { id, paint } of map.getStyle().layers) if (!lightPaint.has(id)) lightPaint.set(id, paint ?? {});
+  showTheme();
   requestAnimationFrame(frame);
   load();
 });
@@ -1301,7 +1316,7 @@ async function showClouds() {
   if (on) {
     try {
       const taken = await latestClouds();
-      const tiles = cloudTiles(taken, $('show-photos').checked ? 'light' : 'dark');
+      const tiles = cloudTiles(taken, $('show-photos').checked || isDark() ? 'light' : 'dark');
       if (!map.getSource('clouds')) {
         const attribution = `Clouds: contains modified <a href="https://www.eumetsat.int/">EUMETSAT</a> Meteosat data ${taken.slice(0, 4)}`;
         // Seen from above the equator, the poles are out of sight.
@@ -1629,6 +1644,23 @@ $('units').addEventListener('change', () => {
   showWeather();
   applyFilters();
   showAll();
+});
+/** Dark or light, for the map and the panels. */
+function showTheme() {
+  const dark = isDark();
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  for (const layer of map.getStyle()?.layers ?? []) {
+    for (const [property, color] of Object.entries(darkPaint(layer))) {
+      map.setPaintProperty(layer.id, property, dark ? color : lightPaint.get(layer.id)?.[property]);
+    }
+  }
+}
+$('theme').addEventListener('change', () => {
+  try {
+    localStorage.setItem('theme', $('theme').value);
+  } catch {}
+  showTheme();
+  showClouds(); // white clouds would not show on the light map
 });
 $('labels').addEventListener('change', () => {
   try {

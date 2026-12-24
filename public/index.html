@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Flight radar</title>
+    <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'; } catch {}</script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="/style.css" />
@@ -118,6 +119,12 @@
           <select id="units">
             <option value="aviation">Feet and knots</option>
             <option value="metric">Metres and km/h</option>
+          </select>
+        </label>
+        <label class="units">Colours
+          <select id="theme">
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
           </select>
         </label>
       </details>
