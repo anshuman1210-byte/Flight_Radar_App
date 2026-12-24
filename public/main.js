@@ -1,4 +1,4 @@
-import { Map as MapView, NavigationControl, GeolocateControl, ScaleControl, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
+import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
 import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import {
@@ -9,7 +9,7 @@ import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProg
 import {
   airportTraffic, conditionsText, isCode, loadAirports, searchAirports, temperatureText, visibilityText, windText,
 } from './airports.js';
-import { latestRain, nightRing } from './layers.js';
+import { latestRain, nightRing, warningHeights, warningShapes, warningTitle } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 
@@ -280,6 +280,14 @@ map.on('load', () => {
   addPlaneIcons(map);
   map.addSource('night', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1a3d', 'fill-opacity': 0.28, 'fill-antialias': false } });
+  map.addSource('warnings', { type: 'geojson', data: collection([]), attribution: 'Weather: <a href="https://aviationweather.gov/">Aviation Weather Center</a>' });
+  map.addLayer({ id: 'warnings', type: 'fill', source: 'warnings', paint: { 'fill-color': WARNING, 'fill-opacity': 0.13 } });
+  map.addLayer({ id: 'warnings-edge', type: 'line', source: 'warnings', paint: { 'line-color': WARNING, 'line-width': 1.5 } });
+  map.addLayer({
+    id: 'warnings-name', type: 'symbol', source: 'warnings',
+    layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
+    paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
   addAirportIcon(map);
   map.addSource('airports', { type: 'geojson', data: collection([]) });
   for (const [id, large, minzoom] of [['airports-small', false, 7.5], ['airports-large', true, 5]]) {
@@ -295,6 +303,7 @@ map.on('load', () => {
   showAirports();
   showNight();
   showRain();
+  showWarnings();
   loadAirports().then((list) => {
     airports = list;
     map.getSource('airports').setData(collection(list.map(({ iata, icao, large, lon, lat }) => ({
@@ -365,6 +374,7 @@ map.on('click', (e) => {
   else {
     closeAirport();
     select(id);
+    if (!id) openWarnings(e);
   }
 });
 map.on('mousemove', (e) => (map.getCanvas().style.cursor = planeAt(e.point) || airportAt(e.point) ? 'pointer' : ''));
@@ -807,6 +817,7 @@ $('filter-form').addEventListener('submit', (e) => e.preventDefault());
 
 // ---- Map layers ----
 
+const WARNING = '#c25700';
 const LAYERS = [...$('layers').querySelectorAll('input')];
 try {
   const saved = JSON.parse(localStorage.getItem('layers')) ?? {};
@@ -846,10 +857,46 @@ async function showRain() {
   }
 }
 $('show-rain').addEventListener('change', showRain);
+
+let warnings = [];
+
+async function showWarnings() {
+  const on = $('show-warnings').checked;
+  let name = 'Weather warnings';
+  if (on) {
+    try {
+      ({ warnings } = await api('/api/warnings', {}));
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-warnings').checked !== on) return; // switched while loading
+  $('warnings-name').textContent = name;
+  map.getSource('warnings')?.setData(collection(on ? warningShapes(warnings) : []));
+}
+$('show-warnings').addEventListener('change', showWarnings);
+
+/** Says what the warnings at a place are about. They often overlap. */
+function openWarnings({ point, lngLat }) {
+  const found = new Set(map.queryRenderedFeatures(point, { layers: ['warnings'] }).map((f) => f.properties.index));
+  if (!found.size) return;
+  const clock = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+  const list = document.createElement('ul');
+  for (const index of found) {
+    const warning = warnings[index];
+    const item = document.createElement('li');
+    const title = document.createElement('b');
+    title.textContent = warningTitle(warning);
+    item.append(title, `${warningHeights(warning)}, until ${clock.format(warning.until * 1000)}`);
+    list.append(item);
+  }
+  new Popup({ maxWidth: '260px', className: 'warnings' }).setLngLat(lngLat).setDOMContent(list).addTo(map);
+}
 setInterval(() => {
   if (document.hidden || !map.getSource('night')) return;
   showNight();
   if ($('show-rain').checked) showRain();
+  if ($('show-warnings').checked) showWarnings();
 }, 5 * 60_000);
 
 // ---- Status and key ----

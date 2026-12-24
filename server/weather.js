@@ -1,14 +1,9 @@
-// Airport weather reports (METARs) from the US Aviation Weather Center. Free, no key, 100 requests a minute.
-// Browsers are not allowed to call it directly, so the server does.
-import { createCache, createGate, SourceError, USER_AGENT } from './shared.js';
+// Airport weather reports (METARs) and warnings for pilots (SIGMETs), from the Aviation Weather Center.
+import { createAviation } from './aviation.js';
+import { createCache } from './shared.js';
 
-const API = 'https://aviationweather.gov/api/data/metar';
 const KEEP = 10 * 60_000; // airports report every 30 to 60 minutes
-// About 1 request in 20 stalls or fails, and most take well under a second. Asking again usually works.
-const PATIENCE = [3_000, 4_000, 6_000];
-// Its cache can hold on to an answer for hours, so ask past the cache when a report is older than this.
-const FRESH = 90 * 60;
-const STEP = 10 * 60_000;
+const RETRY = 60_000; // how long to keep an answer that is old or incomplete
 
 const number = (v) => (typeof v === 'number' ? v : null);
 
@@ -23,49 +18,46 @@ export const toWeather = (m) => ({
   cloud: m.cover ?? null,
 });
 
-/** Fails after `ms`, even where the request itself cannot be cancelled. */
-async function inTime(promise, ms) {
-  let timer;
-  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('Too slow')), ms)));
-  try {
-    return await Promise.race([promise, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
+/** Volcanoes come as "ERUPTION MT SEMERU" or just "FUEGO". */
+const volcano = (text) => (text ?? '').replace(/^ERUPTION\s+/, '').replace(/^MT\s+/, '') || null;
 
-export function createWeather({ fetch = globalThis.fetch, now = Date.now, patience = PATIENCE } = {}) {
+export const toWarning = (w) => ({
+  hazard: w.hazard ?? null, // a code, like "TURB"
+  volcano: w.hazard === 'VA' ? volcano(w.qualifier) : null,
+  low: number(w.base ?? w.altitudeLow1), // feet
+  high: number(w.top ?? w.altitudeHi1),
+  until: w.validTimeTo,
+  // One area, or a list of them, each a ring of [longitude, latitude].
+  areas: (Array.isArray(w.coords[0]) ? w.coords : [w.coords]).map((ring) => ring.map(({ lon, lat }) => [lon, lat])),
+});
+
+const newestStart = (list) => (list.length ? Math.max(...list.map((w) => w.validTimeFrom)) : null);
+
+export function createWeather({ now = Date.now, ...options } = {}) {
+  const ask = createAviation({ now, ...options });
   const cached = createCache(now);
-  const gate = createGate(now);
 
-  const isOld = (weather) => now() / 1000 - weather.time > FRESH;
+  return {
+    async getWeather(airport) {
+      const { weather } = await cached(airport, ({ old }) => (old ? RETRY : KEEP), async () => {
+        const { list: [report], old } = await ask('metar', { ids: airport }, ([m]) => m?.obsTime);
+        return { weather: report ? toWeather(report) : null, old };
+      });
+      return { weather };
+    },
 
-  async function request(airport) {
-    gate.check();
-    let newest;
-    let latest = ''; // the first try may use the cache, which is quick
-    for (const ms of patience) {
-      const url = `${API}?ids=${airport}&format=json${latest}`;
-      // Naming the time makes a new address every ten minutes, so the cache cannot answer with an older one.
-      latest = `&date=${new Date(Math.ceil(now() / STEP) * STEP).toISOString().replace('.000', '')}`;
-      let res;
-      try {
-        const options = { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(ms) };
-        res = await inTime(fetch(url, options), ms);
-      } catch {
-        continue;
-      }
-      if (res.status === 429) throw gate.close(502, 'The weather service is busy.', 60);
-      if (res.status >= 500) continue;
-      if (!res.ok) throw new SourceError(502, `The weather service returned an error (${res.status}).`);
-      const [report] = res.status === 204 ? [] : await res.json();
-      const weather = report ? toWeather(report) : null;
-      if (!newest || weather?.time > newest.time) newest = weather;
-      if (!weather || !isOld(weather)) break;
-    }
-    if (newest === undefined) throw new SourceError(502, 'The weather service is not answering.', 15);
-    return { weather: newest };
-  }
-
-  return (airport) => cached(airport, ({ weather }) => (weather && isOld(weather) ? 60_000 : KEEP), () => request(airport));
+    /** Storms, turbulence, ice and volcanic ash that pilots are being warned about right now. */
+    async getWarnings() {
+      const { warnings } = await cached('warnings', ({ complete }) => (complete ? KEEP : RETRY), async () => {
+        // The United States has a list of its own.
+        const answers = await Promise.allSettled(['isigmet', 'airsigmet'].map((kind) => ask(kind, {}, newestStart)));
+        const good = answers.filter((a) => a.status === 'fulfilled').map((a) => a.value);
+        if (!good.length) throw answers[0].reason;
+        const time = now() / 1000;
+        const current = good.flatMap(({ list }) => list).filter((w) => w.coords?.length && w.validTimeFrom <= time && w.validTimeTo > time);
+        return { warnings: current.map(toWarning), complete: good.length === answers.length && !good.some(({ old }) => old) };
+      });
+      return { warnings };
+    },
+  };
 }

@@ -26,6 +26,7 @@ async function route(source, { pathname, searchParams }) {
       ? { status: 200, body: await source.getWeather(airport) }
       : bad('Invalid airport code');
   }
+  if (pathname === '/api/warnings') return { status: 200, body: await source.getWarnings() };
   if (pathname === '/api/search') {
     const query = (searchParams.get('q') ?? '').replace(/\s+/g, '').toUpperCase();
     return /^[A-Z0-9]{2,8}$/.test(query)

@@ -8,7 +8,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { createWeather } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
-import { nightRing, sunAt } from '../public/layers.js';
+import { nightRing, sunAt, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
@@ -108,7 +108,7 @@ test('airport weather is shared for ten minutes, and airports without reports ar
   let calls = 0;
   let clock = 0;
   const answers = [reply([{ obsTime: 5, temp: 26, wdir: 'VRB', wspd: 4, visib: 3.11, wxString: 'BR', cover: 'SCT' }]), new Response(null, { status: 204 }), reply({}, { status: 503 }), reply({}, { status: 503 }), reply({}, { status: 429 })];
-  const getWeather = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => answers[calls++] });
+  const { getWeather } = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => answers[calls++] });
   const [a, b] = await Promise.all([getWeather('VOMM'), getWeather('VOMM')]);
   assert.equal(calls, 1);
   assert.deepEqual(a, b);
@@ -132,7 +132,7 @@ test('a stalled weather request is tried again, and does not hold up other airpo
     if (airport === 'YSSY' || stalled.delete(airport)) return new Promise(() => {}); // never answers
     return Promise.resolve(reply([{ temp: 20, obsTime: Date.now() / 1000 }]));
   };
-  const getWeather = createWeather({ fetch, patience: [20, 20] });
+  const { getWeather } = createWeather({ fetch, patience: [20, 20] });
   assert.equal((await getWeather('VOMM')).weather.temperature, 20);
   assert.equal(calls, 2);
   await assert.rejects(getWeather('YSSY'), { status: 502, retryAfter: 15 });
@@ -160,7 +160,7 @@ test('an old weather report is checked again, and the newest one wins', async ()
   const ask = async (...reports) => {
     const dates = [];
     const fetch = async (url) => reply([reports[dates.push(new URL(url).searchParams.get('date')) - 1]]);
-    const getWeather = createWeather({ now, patience: [500, 500], fetch });
+    const { getWeather } = createWeather({ now, patience: [500, 500], fetch });
     return [(await getWeather('VOMM')).weather.time, dates];
   };
   const pastTheCache = [null, '1970-01-02T03:50:00Z']; // the next ten-minute mark
@@ -171,11 +171,33 @@ test('an old weather report is checked again, and the newest one wins', async ()
   // When no newer report can be had, the old one is only kept for a minute.
   let clock = 100_000_000;
   const reports = [old, old, fresh];
-  const getWeather = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => reply([reports.shift()]) });
+  const { getWeather } = createWeather({ now: () => clock, patience: [500, 500], fetch: async () => reply([reports.shift()]) });
   assert.equal((await getWeather('VOMM')).weather.time, 80_000);
   assert.equal((await getWeather('VOMM')).weather.time, 80_000);
   clock += 61_000;
   assert.equal((await getWeather('VOMM')).weather.time, 99_000);
+});
+
+test('current weather warnings come from both lists, even when one is down', async () => {
+  const coords = [{ lon: 1, lat: 2 }, { lon: 3, lat: 4 }, { lon: 1, lat: 2 }];
+  const valid = { validTimeFrom: 99_000, validTimeTo: 101_000, coords };
+  const world = [
+    { ...valid, hazard: 'VA', qualifier: 'ERUPTION MT SEMERU', base: 0, top: 14000 },
+    { ...valid, hazard: 'TURB', base: 25000, top: 39000, coords: [coords, coords] },
+    { ...valid, hazard: 'ICE', validTimeTo: 99_999 }, // over
+    { ...valid, hazard: 'ICE', validTimeFrom: 100_001 }, // still to come
+  ];
+  const states = [{ ...valid, hazard: 'CONVECTIVE', altitudeHi1: 45000, altitudeLow1: null }];
+  let down = false;
+  const fetch = async (url) => (url.includes('/airsigmet') ? (down ? { status: 503 } : reply(states)) : reply(world));
+  const options = { now: () => 100_000_000, patience: [500, 500], fetch };
+  const { warnings } = await createWeather(options).getWarnings();
+  assert.deepEqual(warnings.map(warningTitle), ['Volcanic ash from Semeru', 'Severe turbulence', 'Thunderstorms']);
+  assert.deepEqual(warnings.map(warningHeights), ['Up to 14,000 ft', '25,000 ft to 39,000 ft', 'Up to 45,000 ft']);
+  assert.deepEqual(warningShapes(warnings).map((s) => s.geometry.coordinates.length), [1, 2, 1]);
+  assert.deepEqual(warningShapes(warnings)[0].geometry.coordinates, [[[[1, 2], [3, 4], [1, 2]]]]);
+  down = true;
+  assert.equal((await createWeather(options).getWarnings()).warnings.length, 2);
 });
 
 test('flights and airports can be saved, removed and linked to', () => {

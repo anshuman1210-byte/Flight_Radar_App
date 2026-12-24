@@ -1,4 +1,4 @@
-// Extra map layers: rain radar, and the side of the Earth where it is night.
+// Extra map layers: rain radar, weather warnings, and the side of the Earth where it is night.
 const RAD = Math.PI / 180;
 
 /** The latest worldwide radar picture from RainViewer. A new one comes every ten minutes. */
@@ -33,3 +33,25 @@ export function nightRing(ms) {
   ring.push([180, pole], [-180, pole], ring[0]);
   return ring;
 }
+
+const HAZARDS = {
+  TS: 'Thunderstorms', CONVECTIVE: 'Thunderstorms', TURB: 'Severe turbulence', ICE: 'Severe icing', MTW: 'Strong mountain waves',
+  VA: 'Volcanic ash', TC: 'Tropical cyclone', DS: 'Dust storm', SS: 'Sandstorm', RDOACT: 'Radioactive cloud',
+};
+const properName = (text) => text.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (start) => start.toUpperCase());
+
+export const warningTitle = ({ hazard, volcano }) =>
+  (HAZARDS[hazard] ?? 'Dangerous weather') + (volcano ? ` from ${properName(volcano)}` : '');
+
+export function warningHeights({ low, high }) {
+  const feet = (n) => `${n.toLocaleString('en-US')} ft`;
+  if (high == null) return low ? `Above ${feet(low)}` : 'Height not given';
+  return low ? `${feet(low)} to ${feet(high)}` : `Up to ${feet(high)}`;
+}
+
+/** Warnings as map shapes. `index` leads back to the warning. */
+export const warningShapes = (warnings) => warnings.map((w, index) => ({
+  type: 'Feature',
+  properties: { index, title: warningTitle(w) },
+  geometry: { type: 'MultiPolygon', coordinates: w.areas.map((ring) => [ring]) },
+}));
