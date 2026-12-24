@@ -7,6 +7,7 @@
   --line: #b9c6d6;
   --paper: #fff;
   --magenta: #b3126b;
+  --earlier: #6a4c93;
   --edge: 16px;
   --credits: 0px; /* height of the credits when they reach across to the scale */
 }
@@ -120,6 +121,15 @@ button { cursor: pointer; }
 .air { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 6px 12px; font-size: 13px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .air[hidden] { display: none; }
 .air a { font-size: 12px; color: var(--ink-soft); }
+.earlier { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; align-items: center; border-top: 1px solid var(--line); }
+.earlier h3 { flex: none; padding: 0 4px 0 12px; font-size: 12px; }
+.earlier ul { flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: thin; list-style: none; }
+.earlier button { padding: 6px 8px; font-size: 12px; white-space: nowrap; background: none; border: 0; font-variant-numeric: tabular-nums; }
+.earlier button b { margin-right: 5px; }
+.earlier button span { color: var(--ink-soft); }
+.earlier button:hover { background: #eef3f7; }
+.earlier button[aria-pressed='true'], .earlier button[aria-pressed='true'] span { color: #fff; background: var(--earlier); }
+.earlier button:focus-visible { outline-offset: -3px; }
 .graphs { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
 .graphs .files { grid-column: 1 / -1; padding: 4px 12px 5px; font-size: 12px; color: var(--ink-soft); border-top: 1px solid var(--line); }
 .files button { padding: 0; background: none; border: 0; text-decoration: underline; }

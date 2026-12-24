@@ -1,4 +1,5 @@
 // The path a flight has flown: drawn on the map, and turned into files that other programs open.
+import { airportAt } from './airports.js';
 import { band } from './flight.js';
 import { distanceNm, greatCircle } from './geo.js';
 import { unitsNow } from './units.js';
@@ -26,6 +27,15 @@ export function pathParts(path) {
     else line.push([to.lon, to.lat]);
   });
   return parts;
+}
+
+/** Where and when a flight went, like "BLR to COK, landed 9:42". `clock` puts a time in seconds into words. */
+export function tripText(path, airports, clock) {
+  const from = airportAt(airports, path[0])?.iata;
+  const to = airportAt(airports, path.at(-1))?.iata;
+  const flying = path.filter((p) => !p.onGround);
+  if (to) return `${from ? `${from} ` : ''}to ${to}, landed ${clock(flying.at(-1).time)}`;
+  return from ? `from ${from}, left ${clock(flying[0].time)}` : `seen ${clock(flying[0].time)}`;
 }
 
 /** For Google Earth and other map programs. */

@@ -47,6 +47,9 @@ let updatedAt = 0;
 let selectedId = null;
 let following = false;
 let trail = []; // where the selected plane has been
+let earlier = []; // the flights it made before this one
+let earlierShown = null; // the one of those drawn on the map
+let facts = {}; // its model and the year it was built, where known
 let route = null; // where the selected plane is going, if known
 let airports = [];
 let airport = null; // the one whose panel is open
@@ -386,6 +389,10 @@ map.on('load', () => {
   const seen = ['!=', ['get', 'kind'], 'unseen'];
   const layout = { 'line-cap': 'round', 'line-join': 'round' };
   const byHeight = ['match', ['get', 'kind'], ...BANDS.flatMap(({ id, color }) => [id, color]), BANDS[0].color];
+  map.addSource('earlier', { type: 'geojson', data: collection([]) });
+  map.addLayer({ id: 'earlier-edge', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': '#fff', 'line-width': 6 } });
+  map.addLayer({ id: 'earlier', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': EARLIER, 'line-width': 3 } });
+  map.addLayer({ id: 'earlier-unseen', type: 'line', source: 'earlier', filter: ['!', seen], paint: { 'line-color': EARLIER, 'line-width': 2, 'line-dasharray': [1, 2] } });
   for (const source of ['trail', 'tip']) {
     map.addLayer({ id: `${source}-edge`, type: 'line', source, layout, filter: seen, paint: { 'line-color': '#fff', 'line-width': 6 } });
   }
@@ -493,6 +500,9 @@ function select(id) {
   selectedId = id;
   untouched = true;
   trail = [];
+  earlier = [];
+  facts = {};
+  showEarlier();
   route = null;
   air = null;
   airAskedAt = 0;
@@ -540,11 +550,54 @@ function foldCredits() {
 async function loadPath(id) {
   if (!/^[0-9a-f]{6}$/.test(id)) return;
   try {
-    const { path } = await api('/api/track', { id });
-    if (selectedId !== id || !path.length) return;
+    const { path, earlier: before = [], model, built } = await api('/api/track', { id });
+    if (selectedId !== id) return;
+    earlier = before.reverse();
+    facts = { model, built };
+    showEarlier();
+    showStrip();
     const known = (p) => trail.some((q) => Math.abs(q.time - p.time) < 15);
     trail = [...withSpeeds(path).filter((p) => !known(p)), ...trail].sort((a, b) => a.time - b.time);
   } catch {}
+}
+
+const EARLIER = '#6a4c93';
+const today = (seconds) => {
+  const day = (ms) => new Date(ms).toDateString();
+  const at = (seconds - clockOffset) * 1000;
+  return `${clockAt(seconds)}${day(at) === day(Date.now()) ? '' : ' yesterday'}`;
+};
+
+/** The flights the plane made before. Picking one draws it on the map, and picking it again takes it away. */
+function showEarlier() {
+  earlierShown = null;
+  map.getSource('earlier')?.setData(collection([]));
+  $('s-earlier').hidden = !earlier.length;
+  $('s-earlier').lastElementChild.replaceChildren(...earlier.map((flight) => {
+    const item = document.createElement('li');
+    const button = resultButton(flight.callsign || 'No callsign', tripText(flight.path, airports, today), () => drawEarlier(flight));
+    button.setAttribute('aria-pressed', false);
+    item.append(button);
+    return item;
+  }));
+}
+
+function drawEarlier(flight) {
+  earlierShown = earlierShown === flight ? null : flight;
+  const buttons = $('s-earlier').querySelectorAll('button');
+  buttons.forEach((button, i) => button.setAttribute('aria-pressed', earlier[i] === earlierShown));
+  map.getSource('earlier').setData(pathLines(earlierShown?.path ?? []));
+  if (!earlierShown) return;
+  follow(false);
+  untouched = false; // the plane may well be out of sight now
+  const points = earlierShown.path.map((p) => [p.lon, p.lat]);
+  const [lons, lats] = [0, 1].map((i) => points.map((p) => p[i]));
+  const { top } = $('strip').getBoundingClientRect();
+  const beside = $('strip').getBoundingClientRect().right < innerWidth / 2;
+  const bottom = beside ? 60 : Math.min(innerHeight - top + 30, innerHeight - 160);
+  map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
+    padding: { top: 60, right: 60, bottom, left: 60 }, maxZoom: 11, animate: !calm.matches,
+  });
 }
 
 const place = (element, airport) => {
@@ -647,8 +700,8 @@ function showStrip() {
     if ($(id).textContent !== text) $(id).textContent = text;
   };
   set('s-callsign', nameOf(plane));
-  const kind = models.get(plane.id) ?? plane.type ?? categoryText(plane);
-  set('s-about', [kind, plane.registration].filter(Boolean).join(', ') || 'Aircraft type unknown');
+  const kind = models.get(plane.id) ?? TYPES[plane.type] ?? facts.model ?? plane.type ?? categoryText(plane);
+  set('s-about', [kind, plane.registration, facts.built && `built in ${facts.built}`].filter(Boolean).join(', ') || 'Aircraft type unknown');
   set('s-altitude', altitudeText(plane));
   set('s-climb', climbText(plane));
   set('s-speed', speedText(plane));

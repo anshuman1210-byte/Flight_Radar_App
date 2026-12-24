@@ -15,7 +15,7 @@ import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, 
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
-import { csvOf, kmlOf, pathParts } from '../public/path.js';
+import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { airAt, airText, levelsAround, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
@@ -360,6 +360,22 @@ test("a plane's day is split into flights", () => {
   assert.equal(flights[0].path.length, 4); // two reports three seconds apart are one too many
   assert.deepEqual(flights[1].path[1], { time: 39_100, lat: 10, lon: 0, altitude: 30, speed: 51.4, onGround: false });
   assert.deepEqual(flightsFrom([{ timestamp: 0, trace: [row(0, 'ground')] }]), []);
+});
+
+test('an earlier flight says where and when it went', async () => {
+  const airports = JSON.parse(await readFile(new URL('../public/airports.json', import.meta.url))).map(toAirport);
+  const clock = (seconds) => `at ${seconds}`;
+  const bengaluru = { lat: 13.2, lon: 77.7 };
+  const kochi = { lat: 10.15, lon: 76.38 };
+  const path = [
+    { ...bengaluru, time: 1, onGround: true }, { ...bengaluru, time: 2, altitude: 1000 },
+    { lat: 11.5, lon: 77, time: 3, altitude: 8000 }, { ...kochi, time: 4, altitude: 99 },
+  ];
+  assert.equal(tripText(path, airports, clock), 'BLR to COK, landed at 4');
+  assert.equal(tripText(path.slice(2), airports, clock), 'to COK, landed at 4');
+  assert.equal(tripText(path.slice(0, 3), airports, clock), 'from BLR, left at 2');
+  assert.equal(tripText(path.slice(2, 3), airports, clock), 'seen at 3');
+  assert.equal(tripText([{ ...kochi, time: 5, altitude: 11_000 }], airports, clock), 'seen at 5'); // high above it
 });
 
 test('the whole path comes from adsb.lol, and never at the cost of the live map', async () => {

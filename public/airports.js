@@ -40,6 +40,21 @@ export function searchAirports(list, query) {
     .map(([, a]) => a);
 }
 
+const NEAR = 8; // nautical miles
+const LOW = 3000; // feet above the airport
+
+/** The airport a path starts or ends at, going by a report on the ground or low over it. */
+export function airportAt(list, point) {
+  let best = null;
+  let miles = NEAR;
+  for (const airport of list) {
+    if (Math.abs(airport.lat - point.lat) > 0.2) continue; // skip the slower sums for faraway airports
+    const away = distanceNm(airport, point);
+    if (away < miles && (point.onGround || (point.altitude != null && feet(point.altitude) - airport.elevation < LOW))) [best, miles] = [airport, away];
+  }
+  return best;
+}
+
 /**
  * Which planes seem to be landing at, leaving or parked at an airport, nearest first. Free data has no
  * timetables, so this goes by height, climb and direction, and can be wrong where airports are close.
