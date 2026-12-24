@@ -619,6 +619,7 @@ test('worldwide lists are shared, and hold only planes in the air, nearest first
   assert.equal(rows[0].text, 'Emergency, near Geneva');
   assert.match(rows[1].text, /^Radio failure, near /);
   assert.match(worldRows('A388', [geneva], airports, swiss)[0].text, /^39,000 ft, near /);
+  assert.equal(cityNear(airports, { lat: 24.9, lon: 55.16 }), 'Dubai'); // not "Dubai(Jebel Ali)"
   assert.equal(cityNear(airports, { lat: -45, lon: -120 }), null); // the South Pacific
 });
 
@@ -690,6 +691,16 @@ test('OpenSky takes over when adsb.lol runs out, and adsb.lol is left alone unti
   assert.equal((await source.getAircraft(swiss)).source, 'OpenSky');
   assert.equal(calls, 1);
   await assert.rejects(createSource({ near }).getAircraft(swiss), { status: 429, retryAfter: 900 });
+});
+
+test('asking too much at once is not taken for a used-up day', async () => {
+  let clock = 0;
+  const answers = [reply({ now: 0, ac: [] }, { headers: { 'x-ratelimit-remaining': '340' } }), reply({}, { status: 429, headers: { 'Retry-After': '20' } }), reply({ now: 0, ac: [plane] })];
+  const near = createAdsbLol({ now: () => clock, fetch: async () => answers.shift() });
+  await near.getAircraft(swiss);
+  await assert.rejects(near.getWorld('A388'), { status: 429, retryAfter: 20, message: /at once/ });
+  clock = 21_000;
+  assert.equal((await near.getWorld('A388')).aircraft.length, 1);
 });
 
 test('on shared addresses a long wait is shortened, but a key of our own is respected', async () => {

@@ -566,7 +566,9 @@ async function loadPath(id) {
     showStrip();
     const known = (p) => trail.some((q) => Math.abs(q.time - p.time) < 15);
     trail = [...withSpeeds(path).filter((p) => !known(p)), ...trail].sort((a, b) => a.time - b.time);
-  } catch {}
+  } catch (error) {
+    if (error.retryAfter <= 120) setTimeout(() => selectedId === id && loadPath(id), error.retryAfter * 1000);
+  }
 }
 
 const EARLIER = '#6a4c93';
@@ -1353,7 +1355,7 @@ async function showWorld() {
       return item;
     }));
   } catch (error) {
-    if ($('w-list').value === list) $('w-note').textContent = error.message;
+    if ($('w-list').value === list) $('w-note').textContent = `${error.message}${error.retryAfter ? ` Try again in ${waitText(error.retryAfter)}.` : ''}`;
   }
 }
 $('world').addEventListener('toggle', showWorld);
@@ -1451,10 +1453,6 @@ $('units').addEventListener('change', () => {
   applyFilters();
   showAll();
 });
-if (Math.min(innerWidth, innerHeight) <= 560) $('key').open = false; // it would hide much of a small map
-$('key').addEventListener('toggle', () => $('key').open && foldCredits());
-$('ground').addEventListener('change', () => {
-  draw();
 $('labels').addEventListener('change', () => {
   try {
     localStorage.setItem('labels', $('labels').value);
@@ -1463,6 +1461,10 @@ $('labels').addEventListener('change', () => {
 });
   showStatus();
 });
+if (Math.min(innerWidth, innerHeight) <= 560) $('key').open = false; // it would hide much of a small map
+$('key').addEventListener('toggle', () => $('key').open && foldCredits());
+$('ground').addEventListener('change', () => {
+  draw();
 function showAll() {
   showStatus();
   showSummary();

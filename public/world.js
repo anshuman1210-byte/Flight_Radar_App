@@ -28,7 +28,7 @@ export function cityNear(airports, plane) {
     const away = distanceNm(airport, plane);
     if (away < miles) [best, miles] = [airport, away];
   }
-  return best && (best.city || best.name);
+  return best && (best.city.split(/[(/]/)[0].trim() || best.name); // some come with the airport's own name after them
 }
 
 /** The planes of a list that are in the air, nearest to the middle of the map first, each with a few words about it. */

@@ -6,6 +6,7 @@ import { flightsFrom } from './trace.js';
 
 const API = 'https://api.adsb.lol';
 const LOW = 100; // requests left for the day at which only the live map may still ask
+const BURST = 5 * 60; // a wait in seconds this short means too many requests at once, not a used-up day
 const LATE = 5 * 60; // seconds a plane's whole trace may lag before its recent one is worth asking for too
 const METRES_PER_FOOT = 0.3048;
 const MS_PER_KNOT = 0.514444;
@@ -91,8 +92,10 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
     const left = res.headers.get('x-ratelimit-remaining');
     if (left !== null) remaining = Number(left);
     if (res.status === 429) {
-      remaining = 0;
       const seconds = Number(res.headers.get('retry-after')) || 60;
+      // Asking a lot in one go is refused too, but only for a moment.
+      if (seconds <= BURST) throw gate.close(429, 'Too many requests at once for the free flight data.', seconds);
+      remaining = 0;
       const wait = sharedAddress && !key ? Math.min(seconds, 300) : seconds;
       throw gate.close(429, 'The free flight data allowance is used up for now.', wait);
     }
