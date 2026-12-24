@@ -63,6 +63,8 @@ button { cursor: pointer; }
 .legend label { cursor: pointer; }
 .legend fieldset { min-width: 0; margin: 8px 0 0; padding: 0; border: 0; }
 .legend legend { margin-bottom: 2px; padding: 0; color: var(--ink-soft); }
+.legend .badge { width: 16px; height: 16px; fill: var(--ink); }
+.legend .badge path { fill: #fff; }
 .legend input { width: 14px; height: 14px; margin: 0; accent-color: var(--ink); }
 
 .warnings .maplibregl-popup-content { max-height: 220px; overflow-y: auto; padding: 10px 28px 10px 12px; font: 13px/1.4 B612, 'Trebuchet MS', sans-serif; color: var(--ink-soft); border: 1px solid var(--ink); border-radius: 4px; box-shadow: none; }
