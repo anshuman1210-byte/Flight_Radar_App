@@ -19,11 +19,13 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Replay of the last hour this page has seen
 - Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
 - Save flights and airports, and copy a link that opens one
-- Alerts when a plane nearby sends an emergency code or a saved flight is in the air, and for any airline, type or registration you choose
+- Alerts when a plane nearby sends an emergency code or a saved flight is in the air, and for any airline, type or registration you choose. They can also come as notifications
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
 - Lists from around the world: emergency codes, military aircraft, and rare types like the Airbus A380
 - Planes in the sky near you, with where to look for them
 - Map of where planes report trouble with GPS
+- The control areas whose controllers guide the planes, radio beacons, and the day's tracks over the North Atlantic
+- Delays and closures at airports in the United States
 - Choice of labels next to each plane
 - Light or dark colours
 - Filters for airline, aircraft type, registration, kind, altitude and speed
@@ -91,6 +93,11 @@ in your browser. The map moves there, so the server is asked for planes in that 
 Alerts for an airline, type or registration look at the planes the page has loaded, so they need the page open
 and the map on the right area. Your list stays in your browser.
 
+Notifications need the page open too, in another tab or behind other windows. The page then looks for new planes
+every 5 minutes, for up to 6 hours, because every look takes one of the day's requests unless someone else just
+asked for the same area. Phones and computers may put a page to sleep sooner. On an iPhone or iPad they only work
+in the installed app.
+
 ## Where the data comes from
 
 | Data | Source | Free allowance | Conditions |
@@ -101,6 +108,11 @@ and the map on the right area. Your list stays in your browser.
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
 | Airports and runways | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json` and `public/runways.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
 | Time zones of airports | [tz-lookup](https://github.com/photostructure/tz-lookup) and the [IANA time zone database](https://www.iana.org/time-zones) | Kept in `public/airports.json` | Public domain |
+| Radio beacons | [OurAirports](https://ourairports.com/data/) | Kept in `public/beacons.json`. Refresh them with `node scripts/update-airspace.js` | Public domain |
+| Control areas | [VATSIM](https://github.com/vatsimnetwork/vatspy-data-project), a flight simulator network | Kept in `public/areas.json`, with groups and sectors merged. Refresh them with the same command | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), which also covers this file |
+| Named points around the North Atlantic | [FAA](https://adds-faa.opendata.arcgis.com) | Kept in `public/ocean-points.json`. Refresh them with the same command | US government data |
+| Tracks over the North Atlantic | [FAA](https://nms.aim.faa.gov/nat) | No limit stated | US government service |
+| Delays at US airports | [FAA](https://nasstatus.faa.gov) | No limit stated | US government service |
 | Airport weather and warnings | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
 | Wind at a flight | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor | Non-commercial use, CC BY 4.0 |
 | Satellite photos | [EOxCloudless 2016](https://cloudless.eox.at) | Shared fairly between everyone | CC BY 4.0 |
@@ -110,12 +122,13 @@ and the map on the right area. Your list stays in your browser.
 | Map | [OpenFreeMap](https://openfreemap.org) | Unlimited | Credit required |
 
 An open map asks for new data every 20 seconds, more slowly as the allowance runs low, and stops while
-the tab is hidden. Copy `.env.example` to `.env` to add free keys. They stay on the server.
+the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to add free keys. They stay on the server.
 
 ## How it fits together
 
 - `server/source.js`: picks a provider for each request and falls back to the other
 - `server/adsblol.js` and `server/opensky.js`: the two providers, with caching and limit handling
+- `server/faa.js`: tracks over the North Atlantic and delays at US airports
 - `server/trace.js`: sorts a plane's day into flights
 - `server/api.js`: the app's API, shared by both ways of running it
 - `server/app.js`: the local web server
@@ -123,4 +136,5 @@ the tab is hidden. Copy `.env.example` to `.env` to add free keys. They stay on 
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
-wrong. Do not use this app for navigation.
+wrong. The control areas come from a flight simulator and only roughly follow the real ones. Do not use this app
+for navigation.
