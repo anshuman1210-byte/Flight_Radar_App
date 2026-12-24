@@ -125,6 +125,7 @@ button { cursor: pointer; }
 .air[hidden] { display: none; }
 .air a { font-size: 12px; color: var(--ink-soft); }
 .earlier { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; align-items: center; border-top: 1px solid var(--line); }
+.earlier:not(:has(> :not([hidden]))) { display: none; }
 .earlier h3 { flex: none; padding: 0 4px 0 12px; font-size: 12px; }
 .earlier ul { flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: thin; list-style: none; }
 .earlier button { padding: 6px 8px; font-size: 12px; white-space: nowrap; background: none; border: 0; font-variant-numeric: tabular-nums; }
@@ -134,9 +135,9 @@ button { cursor: pointer; }
 .earlier button[aria-pressed='true'], .earlier button[aria-pressed='true'] span { color: #fff; background: var(--earlier); }
 .earlier button:focus-visible { outline-offset: -3px; }
 .graphs { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
-.graphs .files { grid-column: 1 / -1; padding: 4px 12px 5px; font-size: 12px; color: var(--ink-soft); border-top: 1px solid var(--line); }
-.files button { padding: 0; background: none; border: 0; text-decoration: underline; }
-.files button:hover { color: var(--ink); }
+.files { flex: none; margin-left: auto; padding: 6px 12px; font-size: 12px; color: var(--ink-soft); }
+.earlier .files button { padding: 0; background: none; border: 0; text-decoration: underline; }
+.earlier .files button:hover { color: var(--ink); background: none; }
 .graph { min-width: 0; padding: 7px 12px 9px; }
 .graph + .graph { border-left: 1px solid var(--line); }
 .graph p { font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -179,13 +180,14 @@ button { cursor: pointer; }
 }
 @media (max-width: 960px) {
   :root { --edge: 10px; }
-  .strip .actions { order: 1; grid-column: 1 / -1; grid-auto-flow: column; grid-auto-columns: 1fr; border-top: 1px solid var(--line); border-left: 0; }
+  .strip .actions { position: sticky; bottom: 0; z-index: 1; background: var(--paper); order: 1; grid-column: 1 / -1; grid-auto-flow: column; grid-auto-columns: 1fr; border-top: 1px solid var(--line); border-left: 0; }
   .strip .actions button { width: auto; min-height: 44px; }
   .strip .actions button + button { border-top: 0; border-left: 1px solid var(--line); }
   /* Leave room for the map: only the search box stays, and the replay while it runs. */
   body:has(.strip:not([hidden])) .finder > :is(h1, details:not(.on), #alerts, #status) { display: none; }
   body:has(.strip:not([hidden])) .finder { padding: 8px 0; }
-  .strip { right: var(--edge); grid-template-columns: 132px 1fr; }
+  /* The map keeps its share of the screen: a long panel scrolls, with its buttons always in reach. */
+  .strip { right: var(--edge); grid-template-columns: 132px 1fr; max-height: max(100dvh - 250px, 55dvh); overflow-y: auto; }
   .strip img { height: 88px; }
   .strip figcaption { white-space: normal; line-height: 1.25; }
   .ident { min-height: 112px; padding: 9px 12px; }
@@ -209,7 +211,7 @@ button { cursor: pointer; }
   .actions button { padding: 0; font-size: 13px; white-space: nowrap; }
   .graph { padding: 5px 8px 7px; }
   .air { font-size: 12px; }
-  .files { display: none; } /* room for the map matters more here */
+  .files, .earlier:has(#s-earlier[hidden]) { display: none; } /* room for the map matters more here */
   .graph p { min-height: 2.8em; white-space: normal; }
   .airport { grid-template-columns: 1fr; }
   .airport .ident h2 { font-size: 17px; }
@@ -218,5 +220,6 @@ button { cursor: pointer; }
   .airport dl div:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .boards button { flex-direction: column; gap: 0; min-height: 40px; }
   .boards ul { min-height: 80px; }
+  .boards span { white-space: normal; }
   .boards li:nth-child(n + 3) { display: none; }
 }

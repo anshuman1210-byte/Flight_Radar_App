@@ -395,20 +395,22 @@ map.on('load', () => {
   });
   const seen = ['!=', ['get', 'kind'], 'unseen'];
   const layout = { 'line-cap': 'round', 'line-join': 'round' };
+  const unseen = ['!', seen];
+  const guess = (source, color) => {
+    map.addLayer({ id: `${source}-guess-edge`, type: 'line', source, filter: unseen, paint: { 'line-color': '#fff', 'line-width': 5, 'line-opacity': 0.6 } });
+    map.addLayer({ id: `${source}-guess`, type: 'line', source, filter: unseen, paint: { 'line-color': color, 'line-width': 2, 'line-dasharray': [1, 2] } });
+  };
   const byHeight = ['match', ['get', 'kind'], ...BANDS.flatMap(({ id, color }) => [id, color]), BANDS[0].color];
   map.addSource('earlier', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'earlier-edge', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': '#fff', 'line-width': 6 } });
   map.addLayer({ id: 'earlier', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': EARLIER, 'line-width': 3 } });
-  map.addLayer({ id: 'earlier-unseen', type: 'line', source: 'earlier', filter: ['!', seen], paint: { 'line-color': EARLIER, 'line-width': 2, 'line-dasharray': [1, 2] } });
+  guess('earlier', EARLIER);
   for (const source of ['trail', 'tip']) {
     map.addLayer({ id: `${source}-edge`, type: 'line', source, layout, filter: seen, paint: { 'line-color': '#fff', 'line-width': 6 } });
   }
   for (const source of ['trail', 'tip']) {
     map.addLayer({ id: source, type: 'line', source, layout, filter: seen, paint: { 'line-color': byHeight, 'line-width': 3 } });
-    map.addLayer({
-      id: `${source}-unseen`, type: 'line', source, filter: ['!', seen],
-      paint: { 'line-color': BANDS[0].color, 'line-width': 2, 'line-dasharray': [1, 2] },
-    });
+    guess(source, BANDS[0].color);
   }
   const looks = {
     'icon-image': ['get', 'icon'],
@@ -533,6 +535,7 @@ function select(id) {
   }
   showOpened(plane && flightItem(plane), 'save', 'share');
   showStrip();
+  $('strip').scrollTop = 0;
   if (plane) foldLists();
   draw();
 }
@@ -557,10 +560,10 @@ function foldCredits() {
 /** The flight so far, where a free source has it. Otherwise the path starts from now. */
 async function loadPath(id, tries = 3) {
   if (!/^[0-9a-f]{6}$/.test(id)) return;
+  const again = (seconds) => tries > 1 && setTimeout(() => selectedId === id && loadPath(id, tries - 1), seconds * 1000);
   try {
     const { path, earlier: before = [], model, built, partial } = await api('/api/track', { id });
     if (selectedId !== id) return;
-  const again = (seconds) => tries > 1 && setTimeout(() => selectedId === id && loadPath(id, tries - 1), seconds * 1000);
     facts = { model, built };
     if (before.length && !earlier.length) {
       earlier = before.reverse();
@@ -569,10 +572,10 @@ async function loadPath(id, tries = 3) {
     showStrip();
     const known = (p) => trail.some((q) => Math.abs(q.time - p.time) < 15);
     trail = [...withSpeeds(path).filter((p) => !known(p)), ...trail].sort((a, b) => a.time - b.time);
+    if (partial) again(20);
   } catch (error) {
     if (error.retryAfter <= 120) again(error.retryAfter);
   }
-    if (partial) again(20);
 }
 
 const EARLIER = '#6a4c93';
@@ -586,8 +589,8 @@ const today = (seconds) => {
 function showEarlier() {
   earlierShown = null;
   map.getSource('earlier')?.setData(collection([]));
-  $('s-earlier').hidden = !earlier.length;
-  $('s-earlier').lastElementChild.replaceChildren(...earlier.map((flight) => {
+  $('s-earlier').hidden = $('s-earlier-title').hidden = !earlier.length;
+  $('s-earlier').replaceChildren(...earlier.map((flight) => {
     const item = document.createElement('li');
     const button = resultButton(flight.callsign || 'No callsign', tripText(flight.path, airports, today), () => drawEarlier(flight));
     button.setAttribute('aria-pressed', false);
@@ -747,7 +750,7 @@ let pointedAt = null; // how far along the graphs the reader is pointing, from 0
 function showGraphs() {
   const path = flown();
   const graphs = Object.entries(GRAPHS).map(([id, { measure }]) => [id, graphOf(path, measure)]);
-  $('graphs').hidden = graphs.some(([, graph]) => !graph);
+  $('graphs').hidden = $('s-files').hidden = graphs.some(([, graph]) => !graph);
   if ($('graphs').hidden) return;
   for (const [id, graph] of graphs) {
     const { words } = GRAPHS[id];
@@ -863,6 +866,7 @@ async function openAirport(chosen) {
   $('a-report').textContent = 'Getting the weather report';
   showWeather();
   $('airport').hidden = false;
+  $('airport').scrollTop = 0;
   showOpened(airportItem(chosen), 'a-save', 'a-share');
   foldLists();
   foldCredits();
@@ -1467,12 +1471,12 @@ if (Math.min(innerWidth, innerHeight) <= 560) $('key').open = false; // it would
 $('key').addEventListener('toggle', () => $('key').open && foldCredits());
 $('ground').addEventListener('change', () => {
   draw();
+  showStatus();
+});
 function showAll() {
   showStatus();
   showSummary();
   showStrip();
-  showStatus();
-});
   showTraffic();
   showReplay();
   showAlerts();
