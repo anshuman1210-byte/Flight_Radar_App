@@ -18,7 +18,7 @@ import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
-import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
+import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
@@ -961,6 +961,12 @@ test('worldwide search tries the exact callsign, then partial matches', async ()
   assert.deepEqual(await createSource({ near, wide }).search('QFA10'), { aircraft: [found] });
   assert.deepEqual(await createSource({ near, wide }).search('QFA'), { aircraft: [found] });
   assert.deepEqual(await createSource({ near }).search('QFA'), { aircraft: [], exactOnly: true });
+});
+
+test('a whole route fits the map, even across the date line', () => {
+  assert.deepEqual(boundsOf([[8.5, 47.5], [20, 50], [19.8, 40]]), [[8.5, 40], [20, 50]]);
+  assert.deepEqual(boundsOf([[170, 35], [179, 45], [-179, 46], [-122, 37]]), [[170, 35], [238, 46]]);
+  assert.deepEqual(boundsOf([[-122, 37], [-179, 45], [179, 46], [114, 22]]), [[-246, 22], [-122, 46]]);
 });
 
 test('distances, great circles and route checks', () => {

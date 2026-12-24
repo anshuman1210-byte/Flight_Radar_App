@@ -17,6 +17,14 @@ export function bearing(from, to) {
   return (Math.atan2(y, x) / RAD + 360) % 360;
 }
 
+/** The box around a path of [longitude, latitude] places. Past the date line, longitudes count on beyond 180 or -180. */
+export function boundsOf(path) {
+  const lons = [];
+  for (const [lon] of path) lons.push(lons.length ? lon + 360 * Math.round((lons.at(-1) - lon) / 360) : lon);
+  const lats = path.map(([, lat]) => lat);
+  return [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+}
+
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const compassPoint = (degrees) => POINTS[Math.round(degrees / 45) % 8];
 

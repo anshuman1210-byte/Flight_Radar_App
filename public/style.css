@@ -163,6 +163,8 @@ button { cursor: pointer; }
 #s-to { text-align: right; }
 #s-lands { display: block; font-size: 12px; }
 .progress { text-align: center; font-size: 12px; color: var(--ink-soft); }
+.progress button { padding: 1px 4px; background: none; border: 0; text-decoration: underline; }
+.progress button:hover { color: var(--ink); }
 .progress .line { position: relative; height: 2px; margin: 8px 6px 7px; background: linear-gradient(to right, var(--magenta) var(--done, 0%), var(--line) 0); }
 .progress i { position: absolute; top: 50%; left: var(--done, 0%); width: 10px; height: 10px; border-radius: 50%; background: var(--magenta); transform: translate(-50%, -50%); }
 
