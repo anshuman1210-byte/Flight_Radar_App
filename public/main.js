@@ -1552,6 +1552,7 @@ function showNear() {
   if (focused) $('near').querySelector(`[data-near="${CSS.escape(focused)}"]`)?.focus();
 }
 $('near').addEventListener('toggle', showNear);
+for (const list of document.querySelectorAll('.finder details')) list.addEventListener('toggle', () => list.open && foldCredits());
 
 // ---- Status and key ----
 
