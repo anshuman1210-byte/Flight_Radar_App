@@ -21,6 +21,7 @@
     "maplibre-gl": "^6.23.1"
   },
   "devDependencies": {
+    "@photostructure/tz-lookup": "^11.8.0",
     "wrangler": "^4.177.0"
   }
 }

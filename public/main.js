@@ -11,6 +11,7 @@ import {
   LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
+import { landingText, localTimeText } from './clock.js';
 import { openCockpit } from './cockpit.js';
 import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
@@ -259,7 +260,8 @@ async function load() {
 }
 
 const clockText = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
-const clockAt = (seconds) => clockText.format((seconds - clockOffset) * 1000);
+const onThisClock = (seconds) => (seconds - clockOffset) * 1000; // as this computer counts it, in milliseconds
+const clockAt = (seconds) => clockText.format(onThisClock(seconds));
 const waitText = (s) => (s < 90 ? `${Math.round(s)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${Math.round(s / 3600)} hours`);
 
 // Check a few times a second while the map moves, so new planes load before they are needed.
@@ -674,7 +676,7 @@ async function loadPath(id, tries = 3) {
 const EARLIER = '#6a4c93';
 const today = (seconds) => {
   const day = (ms) => new Date(ms).toDateString();
-  const at = (seconds - clockOffset) * 1000;
+  const at = onThisClock(seconds);
   return `${clockAt(seconds)}${day(at) === day(Date.now()) ? '' : ' yesterday'}`;
 };
 
@@ -728,6 +730,9 @@ async function loadRoute(plane) {
   route = found;
   place($('s-from'), route.origin);
   place($('s-to'), route.destination);
+  const lands = document.createElement('span');
+  lands.id = 's-lands';
+  $('s-to').append(lands);
   $('s-line').hidden = false;
   showStrip();
 }
@@ -779,6 +784,9 @@ function showRoute(plane) {
     ? 'Usual route'
     : `Usual route, ${miles}${minutes ? `, about ${durationText(minutes)}` : ''}`;
   if ($('s-route').textContent !== text) $('s-route').textContent = text;
+  const zone = minutes && !plane.onGround && airports.find(({ iata }) => iata === route.destination.code)?.zone;
+  const landing = zone ? landingText(zone, onThisClock(moment() + minutes * 60)) : '';
+  if ($('s-lands').textContent !== landing) $('s-lands').textContent = landing;
 }
 
 let air = null; // the forecast around the selected plane
@@ -1200,6 +1208,11 @@ function showRunwayUse() {
   if ($('a-runway-use').textContent !== text) $('a-runway-use').textContent = text;
 }
 
+function showLocalTime() {
+  const text = airport.zone ? localTimeText(airport.zone, onThisClock(moment())) : '';
+  if ($('a-time').textContent !== text) $('a-time').textContent = text;
+}
+
 function closeAirport() {
   if (!airport) return;
   airport = null;
@@ -1218,6 +1231,7 @@ let boardsShown = '';
 
 function showTraffic() {
   if (!airport) return;
+  showLocalTime();
   showRunwayUse();
   const traffic = airportTraffic(airport, shown().values());
   const rows = Object.entries(BOARDS).map(([board, [title, detail]]) => [

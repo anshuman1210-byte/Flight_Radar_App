@@ -10,6 +10,7 @@ import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
 import { SourceError } from '../server/shared.js';
+import { landingText, localTimeText, minutesAhead } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
@@ -95,6 +96,26 @@ test('airports are found by code, city or name, whatever the accents', async () 
   assert.ok(codes('sao paulo').includes('GRU'));
   assert.ok(codes('kennedy').includes('JFK'));
   assert.deepEqual(codes('z'), []);
+});
+
+test('airports know their local time', async () => {
+  const list = JSON.parse(await readFile(new URL('../public/airports.json', import.meta.url))).map(toAirport);
+  const summer = Date.UTC(2026, 6, 15, 20, 30);
+  const winter = Date.UTC(2026, 11, 25, 20, 30);
+  const zone = (code) => list.find(({ iata }) => iata === code).zone;
+  for (const { iata, zone } of list) assert.ok(Number.isFinite(minutesAhead(zone, winter)), iata);
+  const ahead = (code, ms) => minutesAhead(zone(code), ms) / 60;
+  assert.deepEqual(['DEL', 'KTM', 'URC', 'BAH', 'JFK', 'PHX', 'CVN', 'GAM', 'ULY'].map((code) => ahead(code, winter)), [5.5, 5.75, 8, 3, -5, -7, -7, -9, 4]);
+  assert.deepEqual(['JFK', 'PHX', 'LHR', 'SYD'].map((code) => ahead(code, summer)), [-4, -7, 1, 10]);
+
+  // Clocks are written the way the reader's computer is set up, so allow for both.
+  assert.match(localTimeText('Asia/Kolkata', winter, 'Europe/London'), /^Local time 0?2:00( AM)? on Saturday, 5 h 30 min ahead of you$/);
+  assert.match(localTimeText('America/New_York', winter, 'Europe/London'), /^Local time (15:30|3:30 PM), 5 h behind you$/);
+  assert.match(localTimeText('Europe/Lisbon', winter, 'Europe/London'), /^Local time (20:30|8:30 PM)$/);
+  assert.equal(localTimeText('Mars/Base', winter), '');
+  assert.match(landingText('Europe/Paris', winter + 127_000, 'Europe/London'), /^Lands about (21:30|9:30 PM) there$/);
+  assert.match(landingText('Europe/London', winter + 153_000, 'Europe/London'), /^Lands about (20:35|8:35 PM)$/);
+  assert.equal(landingText('Mars/Base', winter), '');
 });
 
 test('traffic near an airport is sorted into landing, leaving and parked', () => {

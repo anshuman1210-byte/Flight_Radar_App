@@ -3,8 +3,8 @@ import { feet, isVehicle } from './flight.js';
 import { bearing, compassPoint, distanceNm } from './geo.js';
 import { heightText, knotsText } from './units.js';
 
-export const toAirport = ([iata, icao, name, city, country, lat, lon, elevation, large]) => ({
-  iata, icao, name, city, country, lat, lon, elevation, large: Boolean(large),
+export const toAirport = ([iata, icao, name, city, country, lat, lon, elevation, large, zone]) => ({
+  iata, icao, name, city, country, lat, lon, elevation, large: Boolean(large), zone,
 });
 
 let loading;
