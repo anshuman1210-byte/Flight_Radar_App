@@ -62,6 +62,18 @@ export function shape(a) {
 export const emergencyText = (a) =>
   ({ 7500: 'Hijack code (7500)', 7600: 'Radio failure code (7600)', 7700: 'Emergency code (7700)' })[a.squawk] ?? null;
 
+/** Planes worth pointing out: those sending an emergency code first, then saved flights. */
+export function alertsFor(planes, savedCallsigns) {
+  const urgent = [];
+  const saved = [];
+  for (const plane of planes) {
+    const text = emergencyText(plane);
+    if (text) urgent.push({ plane, text, urgent: true });
+    else if (savedCallsigns.has(plane.callsign)) saved.push({ plane, text: plane.onGround ? 'Saved, on the ground' : 'Saved, flying now', urgent: false });
+  }
+  return [...urgent, ...saved];
+}
+
 /** Best matches first: callsigns that start with the query, then callsigns that contain it. */
 export function searchAircraft(list, query) {
   const q = query.replace(/\s+/g, '').toUpperCase();

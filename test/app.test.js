@@ -14,7 +14,7 @@ import { nightRing, sunAt, warningHeights, warningShapes, warningTitle } from '.
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { bearing, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
-import { altitudeText, band, categoryText, climbText, filterFrom, project, searchAircraft, speedText } from '../public/flight.js';
+import { alertsFor, altitudeText, band, categoryText, climbText, filterFrom, project, searchAircraft, speedText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -249,6 +249,18 @@ test('height and speed graphs follow the reports', () => {
   assert.deepEqual(speeds.slice(1), [50, null]);
   assert.equal(graphOf(path.slice(0, 2), heightOf), null); // only a minute long
   assert.ok(graphOf(path.map((p) => ({ ...p, onGround: true })), heightOf).line.endsWith('300.0 40.0')); // never left the ground
+});
+
+test('emergencies come before saved flights in the alerts', () => {
+  const planes = [
+    { callsign: 'SWR1', squawk: '1000' },
+    { callsign: 'SWR2', squawk: '1000', onGround: true },
+    { callsign: 'SWR3', squawk: '7700' },
+    { callsign: '', squawk: null },
+  ];
+  const texts = (saved) => alertsFor(planes, new Set(saved)).map(({ plane, text }) => `${plane.callsign}: ${text}`);
+  assert.deepEqual(texts([]), ['SWR3: Emergency code (7700)']);
+  assert.deepEqual(texts(['SWR1', 'SWR2', 'SWR3']), ['SWR3: Emergency code (7700)', 'SWR1: Saved, flying now', 'SWR2: Saved, on the ground']);
 });
 
 test('flights and airports can be saved, removed and linked to', () => {

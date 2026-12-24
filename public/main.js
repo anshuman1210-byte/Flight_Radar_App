@@ -2,7 +2,7 @@ import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleContro
 import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import {
-  BANDS, altitudeText, band, categoryText, climbText, emergencyText, feet, filterFrom, headingText, project,
+  BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, feet, filterFrom, headingText, project,
   knots, searchAircraft, shape, speedText,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
@@ -553,6 +553,7 @@ function showStrip() {
   const alert = emergencyText(plane) ?? (silent > 60 ? 'Signal lost, showing last known position' : null);
   $('s-alert').hidden = !alert;
   set('s-alert', alert ?? '');
+  $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
   showRoute(plane);
   showGraphs();
 }
@@ -627,7 +628,7 @@ function showCockpit() {
   const plane = shown().get(selectedId);
   if (!plane) return $('cockpit').close();
   $('c-name').textContent = nameOf(plane);
-  $('c-about').textContent = [altitudeText(plane), speedText(plane), `heading ${headingText(plane)}`].join(', ');
+  $('c-about').textContent = [altitudeText(plane), speedText(plane), plane.track != null && `heading ${headingText(plane)}`].filter(Boolean).join(', ');
 }
 
 $('look').addEventListener('click', () => {
@@ -1073,6 +1074,28 @@ setInterval(() => {
   if ($('show-warnings').checked) showWarnings();
 }, 5 * 60_000);
 
+// ---- Alerts ----
+
+let alertsShown = '';
+
+/** Points out emergencies and saved flights among the planes loaded, which reach past the edge of the map. */
+function showAlerts() {
+  const saved = new Set(readSaved(storage).filter((item) => item.kind === 'flight').map((item) => item.code));
+  const alerts = alertsFor(planes.values(), saved).filter(({ plane }) => plane.id !== selectedId).slice(0, 3);
+  const now = JSON.stringify(alerts.map(({ plane, text }) => [plane.id, nameOf(plane), text]));
+  if (now === alertsShown) return;
+  alertsShown = now;
+  $('alerts').hidden = !alerts.length;
+  $('alerts').replaceChildren(...alerts.map(({ plane, text, urgent }) => {
+    const button = resultButton(nameOf(plane), text, () => {
+      replay(null);
+      if (planes.has(plane.id)) goTo(planes.get(plane.id));
+    });
+    button.classList.toggle('urgent', urgent);
+    return button;
+  }));
+}
+
 // ---- Status and key ----
 
 function showStatus() {
@@ -1110,6 +1133,7 @@ function showAll() {
   showStrip();
   showTraffic();
   showReplay();
+  showAlerts();
   if (endCockpit) showCockpit();
 }
 setInterval(showAll, 1000);

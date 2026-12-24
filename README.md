@@ -12,6 +12,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Replay of the last hour this page has seen
 - Satellite photos, rain radar, weather warnings for pilots, and shading where it is night
 - Save flights and airports, and copy a link that opens one
+- Alerts when a plane nearby sends an emergency code or a saved flight is in the air
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 
 ## Run it on your computer

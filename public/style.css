@@ -29,10 +29,12 @@ button { cursor: pointer; }
 #status { padding: 9px 14px 11px; font-size: 13px; color: var(--ink-soft); }
 #status.problem { color: var(--magenta); }
 #results { max-height: 264px; overflow-y: auto; margin-top: 8px; border-block: 1px solid var(--line); }
-#results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 8px 14px; background: none; border: 0; text-align: left; }
-#results button:hover { background: #eef3f7; }
-#results button:focus-visible { outline-offset: -3px; }
-#results span { color: var(--ink-soft); }
+#results button, #alerts button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 8px 14px; background: none; border: 0; text-align: left; }
+#results button:hover, #alerts button:hover { background: #eef3f7; }
+#results button:focus-visible, #alerts button:focus-visible { outline-offset: -3px; }
+#results span, #alerts span { color: var(--ink-soft); }
+#alerts { font-size: 13px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+#alerts .urgent, #alerts .urgent span { color: var(--magenta); font-weight: 700; }
 #results p { padding: 10px 14px 2px; }
 #results .wide { color: var(--magenta); font-weight: 700; }
 
@@ -138,13 +140,16 @@ button { cursor: pointer; }
 
 @media (max-width: 1160px) {
   .legend { top: calc(var(--edge) + 134px); right: 10px; bottom: auto; }
+  body:has(.strip:not([hidden])) .legend { display: none; }
 }
 @media (max-width: 960px) {
   :root { --edge: 10px; }
   .strip .actions { order: 1; grid-column: 1 / -1; grid-auto-flow: column; grid-auto-columns: 1fr; border-top: 1px solid var(--line); border-left: 0; }
   .strip .actions button { width: auto; min-height: 44px; }
   .strip .actions button + button { border-top: 0; border-left: 1px solid var(--line); }
-  body:has(.strip:not([hidden])) .legend { display: none; }
+  /* Leave room for the map: only the search box stays, and the replay while it runs. */
+  body:has(.strip:not([hidden])) .finder > :is(h1, details:not(.on), #alerts, #status) { display: none; }
+  body:has(.strip:not([hidden])) .finder { padding: 8px 0; }
   .strip { right: var(--edge); grid-template-columns: 132px 1fr; }
   .strip img { height: 88px; }
   .strip figcaption { white-space: normal; line-height: 1.25; }
@@ -166,7 +171,9 @@ button { cursor: pointer; }
   .strip { grid-template-columns: 112px 1fr; }
   .strip img { height: 76px; }
   .strip dd { font-size: 13px; white-space: normal; }
-  .actions button { font-size: 13px; }
+  .actions button { padding: 0; font-size: 13px; white-space: nowrap; }
+  .graph { padding: 5px 8px 7px; }
+  .graph p { min-height: 2.8em; white-space: normal; }
   .airport { grid-template-columns: 1fr; }
   .airport .ident h2 { font-size: 17px; }
   .airport dl { grid-template-columns: 1fr 1fr; }
