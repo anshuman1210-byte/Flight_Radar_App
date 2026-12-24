@@ -3,7 +3,7 @@ import { addAirportIcon, addPlaneIcons, SELECTED } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
-  BANDS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, project,
+  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
 import { circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
@@ -36,6 +36,11 @@ try {
   $('units').value = localStorage.getItem('units') ?? 'aviation';
 } catch {}
 useUnits($('units').value);
+for (const [id, { name }] of Object.entries(LABELS)) $('labels').append(new Option(name, id));
+try {
+  const saved = localStorage.getItem('labels');
+  if (Object.hasOwn(LABELS, saved ?? '')) $('labels').value = saved;
+} catch {}
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 const memory = createHistory();
@@ -249,7 +254,6 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- Drawing ----
 
-const nameOf = (plane) => plane.callsign || plane.registration || plane.id.toUpperCase();
 const collection = (features) => ({ type: 'FeatureCollection', features });
 const visible = (plane) =>
   plane.id === selectedId || ((!plane.onGround || $('ground').checked) && (!passes || passes(plane)));
@@ -293,6 +297,7 @@ function draw() {
   const t = time();
   const ms = performance.now();
   const features = [];
+  const label = LABELS[$('labels').value].text;
   for (const plane of shown().values()) {
     if (!visible(plane)) continue;
     const chosen = plane.id === selectedId;
@@ -305,7 +310,7 @@ function draw() {
         id: plane.id,
         icon: `${shape(plane)}-${color}`,
         track: plane.track ?? 0,
-        name: nameOf(plane),
+        name: chosen ? nameOf(plane) : label(plane),
         chosen,
         ground: Boolean(plane.onGround),
       },
@@ -412,11 +417,12 @@ map.on('load', () => {
     'icon-rotation-alignment': 'map',
     'icon-allow-overlap': true,
     'icon-ignore-placement': true,
-    'text-field': ['step', ['zoom'], '', 7.5, ['get', 'name']],
+    'text-field': ['step', ['zoom'], '', 7, ['get', 'name']],
     'text-font': ['Noto Sans Regular'],
     'text-size': 11,
     'text-offset': [0, 1.5],
     'text-anchor': 'top',
+    'text-max-width': 20,
     'text-optional': true,
   };
   const paint = { 'text-color': '#14264f', 'text-halo-color': '#fff', 'text-halo-width': 1.5 };
@@ -1449,6 +1455,12 @@ if (Math.min(innerWidth, innerHeight) <= 560) $('key').open = false; // it would
 $('key').addEventListener('toggle', () => $('key').open && foldCredits());
 $('ground').addEventListener('change', () => {
   draw();
+$('labels').addEventListener('change', () => {
+  try {
+    localStorage.setItem('labels', $('labels').value);
+  } catch {}
+  draw();
+});
   showStatus();
 });
 function showAll() {

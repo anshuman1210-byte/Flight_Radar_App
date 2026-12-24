@@ -19,7 +19,7 @@ import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { cityNear, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
-import { BANDS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
+import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -42,6 +42,13 @@ test('altitude bands and wording', () => {
   assert.equal(altitudeText({ altitude: 10972.8 }), '36,000 ft');
   assert.equal(climbText({ climb: 0.3 }), 'Level');
   assert.equal(climbText({ climb: -5.08 }), 'Down 1,000 ft/min');
+});
+
+test('labels say what was asked for, and never stay empty by accident', () => {
+  const a = { id: 'abc123', callsign: 'IGO1', registration: 'VT-IZA', type: 'A20N', altitude: 10_668, speed: 230 };
+  assert.deepEqual(Object.values(LABELS).map((label) => label.text(a)), ['IGO1', 'IGO1\nA20N', 'VT-IZA', 'IGO1\n35,000 ft\n447 kt', '']);
+  const unknown = { id: 'abc123', callsign: '', onGround: true, altitude: null, speed: null };
+  assert.deepEqual(Object.values(LABELS).map((label) => label.text(unknown)), ['ABC123', 'ABC123', 'ABC123', 'ABC123', '']);
 });
 
 test('search puts callsigns that start with the query first', () => {

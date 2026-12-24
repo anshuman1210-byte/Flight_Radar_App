@@ -64,6 +64,20 @@ export function instrumentsText({ instruments, onGround }) {
   ].filter(Boolean).join(', ').replace(/^a/, 'A');
 }
 
+export const nameOf = (plane) => plane.callsign || plane.registration || plane.id.toUpperCase();
+
+/** What can be written next to each plane on the map. */
+export const LABELS = {
+  flight: { name: 'Flight', text: nameOf },
+  type: { name: 'Flight and type', text: (a) => [nameOf(a), a.type].filter(Boolean).join('\n') },
+  registration: { name: 'Registration', text: (a) => a.registration || nameOf(a) },
+  numbers: {
+    name: 'Height and speed',
+    text: (a) => [nameOf(a), !a.onGround && a.altitude != null && altitudeText(a), a.speed != null && speedText(a)].filter(Boolean).join('\n'),
+  },
+  none: { name: 'Nothing', text: () => '' },
+};
+
 const CATEGORIES = {
   2: 'Light aircraft', 3: 'Small aircraft', 4: 'Large aircraft', 5: 'Large aircraft',
   6: 'Heavy aircraft', 7: 'High performance', 8: 'Helicopter', 9: 'Glider', 10: 'Balloon or airship',
