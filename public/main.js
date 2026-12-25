@@ -39,6 +39,7 @@ import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
+import { comingWeather, forecastRow } from './forecast.js';
 import { KEYS, shortcutOf } from './keys.js';
 import { signLayers, spotText } from './apron.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
@@ -1538,12 +1539,38 @@ async function openAirport(chosen) {
   showTraffic();
   loadWeather(chosen);
   loadDelays(chosen);
+  loadForecast(chosen);
   $('a-radio').hidden = true;
   const [found, radio] = await Promise.all([loadRunways(chosen.icao), loadRadio(chosen.icao)]);
   if (airport !== chosen) return;
   runways = found;
   showWeather();
   showRadio(radio);
+}
+
+/** What the weather will be like at the airport. Many small ones have no forecast. */
+async function loadForecast(chosen) {
+  $('a-forecast').hidden = true;
+  let forecast = null;
+  try {
+    ({ forecast } = await api('/api/forecast', { airport: chosen.icao }));
+  } catch {} // the panel does without
+  if (airport !== chosen || !forecast) return;
+  const rows = comingWeather(forecast, time()).slice(0, 12).map((part) => forecastRow(part, time(), chosen.zone));
+  $('a-forecast').hidden = !rows.length;
+  $('a-forecast-list').replaceChildren(...rows.map(({ when, what, more, level }) => {
+    const item = document.createElement('li');
+    const dot = document.createElement('i');
+    dot.style.background = LANDING[level].color;
+    dot.title = `${LANDING[level].name} for landing`;
+    const head = document.createElement('b');
+    head.append(dot, when);
+    const wind = document.createElement('span');
+    wind.textContent = more;
+    item.append(head, what, wind);
+    return item;
+  }));
+  $('a-forecast-list').scrollLeft = 0;
 }
 
 /** Where to hear the airport on an aviation radio. */

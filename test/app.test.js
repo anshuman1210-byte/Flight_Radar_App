@@ -9,7 +9,9 @@ import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
+import { createForecasts, toForecast } from '../server/forecast.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
@@ -1508,4 +1510,46 @@ test('shortcuts leave typing and the browser alone, and press things that exist'
   assert.equal(new Set(KEYS.map(({ key }) => key)).size, KEYS.length);
   const page = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   for (const id of KEYS.flatMap(({ press = [] }) => press)) assert.ok(page.includes(`id="${id}"`), id);
+});
+
+const FORECAST = { // like "TAF KXYZ 2506/2612 29011KT 4SM RA BKN007 FM250900 28016G23KT P6SM SCT050 TEMPO 2512/2514 1SM FG VV002 PROB30 TEMPO 2515/2516 P6SM BKN040"
+  issueTime: '2026-12-25T05:31:00.000Z',
+  fcsts: [
+    { timeFrom: 0, timeTo: 10_800, wdir: 290, wspd: 11, visib: 4, wxString: 'RA', clouds: [{ cover: 'BKN', base: 700 }] },
+    { timeFrom: 10_800, timeTo: 90_000, fcstChange: 'FM', wdir: 280, wspd: 16, wgst: 23, visib: '6+', clouds: [{ cover: 'SCT', base: 5000 }] },
+    { timeFrom: 21_600, timeTo: 28_800, fcstChange: 'TEMPO', visib: 1, wxString: 'FG', vertVis: 200, clouds: [{ cover: 'OVX', base: null }] },
+    { timeFrom: 32_400, timeTo: 36_000, fcstChange: 'TEMPO', probability: 30, visib: '6+', clouds: [{ cover: 'BKN', base: 4000 }] },
+  ],
+};
+
+test('the forecast of an airport is told in stretches, with passing weather that matters', () => {
+  const forecast = toForecast(FORECAST);
+  assert.equal(forecast.issued, Date.parse(FORECAST.issueTime) / 1000);
+  const parts = comingWeather(forecast, 3600);
+  assert.deepEqual(parts.map(({ from, level }) => [from, level]), [[0, 'IFR'], [10_800, 'VFR'], [21_600, 'LIFR']]); // a few higher clouds do not matter
+  const rows = parts.map((part) => forecastRow(part, 3600, 'UTC'));
+  assert.deepEqual([rows[0].when, rows[0].what, rows[0].more], ['Now', 'Rain', '11 kt from W']);
+  assert.match(rows[1].when, /^From 0?3:00/);
+  assert.equal(rows[1].what, 'Scattered clouds'); // the rain has ended
+  assert.match(rows[2].when, /^0?6:00.* to 0?8:00/);
+  assert.deepEqual([rows[2].what, rows[2].more], ['Fog', 'At times']);
+  assert.deepEqual(comingWeather(forecast, 95_000), []);
+  assert.deepEqual([[6, null], [5, null], [10, 3000], [2.9, null], [10, 900], [0.5, null], [10, 400]].map(([visibility, ceiling]) => landingLevel({ visibility: String(visibility), ceiling })),
+    ['VFR', 'MVFR', 'MVFR', 'IFR', 'IFR', 'LIFR', 'LIFR']);
+});
+
+test('forecasts come from the weather service', async () => {
+  const asked = [];
+  const { getForecast } = createForecasts({
+    now: () => 3_600_000,
+    fetch: async (url) => {
+      asked.push(url);
+      return reply(url.includes('ZZZZ') ? [] : [{ ...FORECAST, issueTime: '1970-01-01T00:30:00Z' }]);
+    },
+  });
+  assert.equal((await getForecast('KXYZ')).forecast.parts.length, 4);
+  await getForecast('KXYZ');
+  assert.equal(asked.length, 1);
+  assert.deepEqual(await getForecast('ZZZZ'), { forecast: null });
+  assert.equal((await handleApi({ getForecast }, new URL('http://x/api/forecast?airport=../a'))).status, 400);
 });
