@@ -30,6 +30,7 @@ import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
+import { nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
@@ -44,13 +45,15 @@ const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const smallMap = () => Math.min(innerWidth, innerHeight) <= 560; // the map key would hide much of it
 
+let storage = null; // stays empty in browsers set to block it
 try {
-  $('units').value = localStorage.getItem('units') ?? 'aviation';
+  storage = localStorage;
+  $('units').value = storage.getItem('units') ?? 'aviation';
 } catch {}
 useUnits($('units').value);
 for (const [id, { name }] of Object.entries(LABELS)) $('labels').append(new Option(name, id));
 try {
-  const saved = localStorage.getItem('labels');
+  const saved = storage.getItem('labels');
   if (Object.hasOwn(LABELS, saved ?? '')) $('labels').value = saved;
 } catch {}
 
@@ -87,8 +90,10 @@ const moment = () => replayAt ?? time(); // what the map is showing
 const shown = () => (replayAt === null ? planes : past);
 
 function savedView() {
+  const shared = viewFrom(location.hash);
+  if (shared) return { center: [shared.lon, shared.lat], zoom: shared.zoom };
   try {
-    const view = JSON.parse(localStorage.getItem('view'));
+    const view = JSON.parse(storage.getItem('view'));
     if (view && [...view.center, view.zoom].every(Number.isFinite)) return view;
   } catch {}
   return { center: [8.4, 47.2], zoom: 6.8 };
@@ -297,7 +302,7 @@ function afterMove() {
   if (moving) return;
   const c = map.getCenter().wrap();
   try {
-    localStorage.setItem('view', JSON.stringify({ center: [c.lng, c.lat], zoom: map.getZoom() }));
+    storage.setItem('view', JSON.stringify({ center: [c.lng, c.lat], zoom: map.getZoom() }));
   } catch {}
   showStatus();
 }
@@ -727,7 +732,7 @@ function foldLists() {
   if (!panel) return;
   const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
   if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['filters', 'summary', 'world', 'versus', 'near', 'watch']) $(id).open = false;
+  for (const id of ['filters', 'summary', 'world', 'versus', 'near', 'watch', 'places']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -1412,10 +1417,6 @@ function goToAirport(chosen) {
 const flightItem = (plane) => ({ kind: 'flight', code: plane.callsign });
 const airportItem = (a) => ({ kind: 'airport', code: a.icao });
 let opened = null; // what the open panel shows, in a form that can be saved and shared
-let storage = null; // stays empty in browsers set to block it
-try {
-  storage = localStorage;
-} catch {}
 
 /** Puts what is open into the page's address, and sets the panel's buttons to match. */
 function showOpened(item, save, share) {
@@ -1465,10 +1466,71 @@ async function openItem({ kind, code }) {
 }
 
 function openLink() {
+  const shared = viewFrom(location.hash);
+  if (shared) {
+    openView(shared);
+    history.replaceState(null, '', location.pathname + location.search); // it would be out of date after the next move
+  }
   const item = itemFrom(location.hash);
   if (item && !(opened && linkTo(opened) === linkTo(item))) openItem(item);
 }
 addEventListener('hashchange', openLink);
+
+/** Shows a saved or shared part of the map, without anything open that would pull it back. */
+function openView({ lat, lon, zoom }) {
+  clearSearch();
+  closeAirport();
+  select(null);
+  if (smallMap()) $('places').open = false;
+  map.flyTo({ center: [lon, lat], zoom, animate: !calm.matches });
+}
+
+function viewNow() {
+  const { lng, lat } = map.getCenter().wrap();
+  return { lat, lon: lng, zoom: map.getZoom() };
+}
+
+let places = readPlaces(storage);
+
+const suggestName = () => ($('m-name').placeholder = nameFor(viewNow(), airports) || 'Name');
+
+function showPlaces() {
+  suggestName();
+  $('m-list').replaceChildren(...places.map((place) => {
+    const item = document.createElement('li');
+    const remove = removeButton(`Forget ${place.name}`, () => {
+      places = removePlace(storage, place.name);
+      showPlaces();
+    });
+    item.append(resultButton(place.name, '', () => openView(place)), remove);
+    return item;
+  }));
+}
+$('places').addEventListener('toggle', showPlaces);
+map.on('moveend', suggestName);
+$('m-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('m-name').value.trim() || nameFor(viewNow(), airports);
+  if (!name) return $('m-name').focus();
+  places = savePlace(storage, { ...viewNow(), name });
+  $('m-name').value = '';
+  showPlaces();
+});
+
+/** Copies something and says so on the button for a moment. */
+function copies(id, what) {
+  const words = $(id).textContent;
+  $(id).addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(what());
+      $(id).textContent = 'Copied';
+    } catch {
+      $(id).textContent = 'Not copied';
+    }
+    setTimeout(() => ($(id).textContent = words), 2000);
+  });
+}
+copies('m-link', () => `${location.origin}${location.pathname}${viewLink(viewNow())}`);
 
 /** With nothing typed, the search box offers what was saved. */
 function showSavedList() {
@@ -1478,6 +1540,7 @@ function showSavedList() {
     if (item.kind === 'airport' && !place) return [];
     return [resultButton(place ? `${place.iata} ${place.city || place.name}` : item.code, place ? 'Saved airport' : 'Saved flight', () => openItem(item))];
   });
+  rows.push(...places.map((place) => resultButton(place.name, 'Saved place', () => openView(place))));
   box.replaceChildren(...rows);
   box.hidden = !rows.length;
 }
@@ -1496,6 +1559,16 @@ function resultButton(name, detail, go) {
   const more = document.createElement('span');
   more.textContent = detail;
   button.append(title, more);
+  button.addEventListener('click', go);
+  return button;
+}
+
+function removeButton(label, go) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'remove';
+  button.textContent = '×';
+  button.setAttribute('aria-label', label);
   button.addEventListener('click', go);
   return button;
 }
@@ -1659,13 +1732,13 @@ const AIR = '#6a4fb0'; // for everything out of pilots' charts
 const BEACONS_FROM = 5; // there are thousands, so only closer in
 const LAYERS = [...$('layers').querySelectorAll('input')];
 try {
-  const saved = JSON.parse(localStorage.getItem('layers')) ?? {};
+  const saved = JSON.parse(storage.getItem('layers')) ?? {};
   for (const box of LAYERS) if (typeof saved[box.id] === 'boolean') box.checked = saved[box.id];
 } catch {}
 $('air-layers').open = Boolean($('air-layers').querySelector(':checked'));
 $('layers').addEventListener('change', () => {
   try {
-    localStorage.setItem('layers', JSON.stringify(Object.fromEntries(LAYERS.map((box) => [box.id, box.checked]))));
+    storage.setItem('layers', JSON.stringify(Object.fromEntries(LAYERS.map((box) => [box.id, box.checked]))));
   } catch {}
 });
 
@@ -1996,16 +2069,11 @@ function showWatched(waited) {
     const item = document.createElement('li');
     const open = resultButton(name, found.length ? `${found.length} in the air` : 'none here now', () => found.length && goToNow(found[0]));
     open.dataset.watch = `open ${text}`;
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'remove';
-    remove.dataset.watch = `remove ${text}`;
-    remove.textContent = '×';
-    remove.setAttribute('aria-label', `No more alerts for ${name}`);
-    remove.addEventListener('click', () => {
+    const remove = removeButton(`No more alerts for ${name}`, () => {
       watched = unwatch(storage, text);
       showAlerts();
     });
+    remove.dataset.watch = `remove ${text}`;
     item.append(open, remove);
     return item;
   }));
@@ -2271,7 +2339,7 @@ $('units').addEventListener('change', () => {
   const before = unitsNow();
   const now = useUnits($('units').value);
   try {
-    localStorage.setItem('units', $('units').value);
+    storage.setItem('units', $('units').value);
   } catch {}
   // Numbers already typed into the filters keep their meaning.
   for (const [names, factor] of [[['lowest', 'highest'], now.perMetre / before.perMetre], [['slowest', 'fastest'], now.perMs / before.perMs]]) {
@@ -2300,14 +2368,14 @@ function showTheme() {
 }
 $('theme').addEventListener('change', () => {
   try {
-    localStorage.setItem('theme', $('theme').value);
+    storage.setItem('theme', $('theme').value);
   } catch {}
   showTheme();
   showClouds(); // white clouds would not show on the light map
 });
 $('labels').addEventListener('change', () => {
   try {
-    localStorage.setItem('labels', $('labels').value);
+    storage.setItem('labels', $('labels').value);
   } catch {}
   draw();
 });

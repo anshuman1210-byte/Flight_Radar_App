@@ -20,6 +20,7 @@ import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/grap
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
+import { nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
@@ -803,6 +804,24 @@ test('the FAA is asked once for everyone, and left alone for a minute after a fa
   assert.deepEqual(await Promise.all([getTracks(), getTracks()]), [{ tracks: [] }, { tracks: [] }]);
   assert.equal(calls, 2);
   assert.deepEqual((await handleApi({ getTracks }, new URL('http://x/api/tracks'))).body, { tracks: [] });
+});
+
+test('parts of the map are kept under a name and shared as links', () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  const home = { name: 'Home', lat: 12.99, lon: 80.17, zoom: 8.5 };
+  assert.deepEqual(savePlace(storage, { ...home, name: '  Home ' }), [home]);
+  assert.deepEqual(savePlace(storage, { ...home, name: 'Alps', lat: 46.5 }).map(({ name }) => name), ['Alps', 'Home']);
+  assert.deepEqual(savePlace(storage, { ...home, name: 'HOME', zoom: 5 }).map(({ name, zoom }) => [name, zoom]), [['HOME', 5], ['Alps', 8.5]]);
+  assert.equal(savePlace(storage, { ...home, name: ' ' }).length, 2);
+  assert.deepEqual(removePlace(storage, 'alps').map(({ name }) => name), ['HOME']);
+  kept.set('places', '[{"name":"Bad","lat":"x"},null,3]');
+  assert.deepEqual([readPlaces(storage), readPlaces(null), savePlace(null, home)], [[], [], []]);
+  assert.equal(viewLink(home), '#map=12.9900,80.1700,8.5');
+  assert.deepEqual(viewFrom('#map=-12.99,-80.17,8.5'), { lat: -12.99, lon: -80.17, zoom: 8.5 });
+  assert.deepEqual(['', '#map=', '#map=1,2', '#map=99,2,3', '#map=1,2,3x', '#map=1.2.3,2,3', '#airport=VOMM'].map(viewFrom), Array(7).fill(null));
+  const airports = [{ city: 'Chennai', lat: 12.99, lon: 80.17, large: true }, { city: 'Arakkonam', lat: 13.07, lon: 79.69 }];
+  assert.deepEqual([nameFor({ lat: 13, lon: 79.9 }, airports), nameFor({ lat: 13.07, lon: 79.7 }, airports), nameFor({ lat: 0, lon: -30 }, airports)], ['Chennai', 'Arakkonam', '']);
 });
 
 test('messages tell about each plane once, the most urgent first', () => {

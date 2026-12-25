@@ -136,10 +136,10 @@ button { cursor: pointer; }
 /* Dark blue would sink into the dark panel, so swatches get the same white edge as the planes. */
 [data-theme='dark'] .legend :is(.badge, i) { outline: 1px solid #fff; }
 
-#x-form { display: flex; gap: 8px; padding: 6px 8px; }
-#x-form input { flex: 1; width: 0; height: 34px; font-size: 14px; }
-.summary #x-form button { flex: none; justify-content: center; align-items: center; width: auto; min-height: 34px; padding: 3px 14px; border: 1px solid var(--ink); border-radius: 3px; }
-#x-list li { display: flex; }
+form.add { display: flex; gap: 8px; padding: 6px 8px; }
+form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
+.summary form.add button { flex: none; justify-content: center; align-items: center; width: auto; min-height: 34px; padding: 3px 14px; border: 1px solid var(--ink); border-radius: 3px; }
+.removable li { display: flex; }
 #x-messages { display: flex; align-items: start; gap: 8px; padding: 6px 8px; cursor: pointer; }
 #x-messages[hidden] { display: none; }
 #x-messages input { flex: none; width: 15px; height: 15px; margin-top: 2px; }

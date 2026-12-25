@@ -115,13 +115,27 @@
         <summary>Alerts</summary>
         <div class="summary">
           <p>Points out planes in the air around the map from any of these.</p>
-          <form id="x-form">
+          <form id="x-form" class="add">
             <input id="x-text" list="airlines" aria-label="Airline, aircraft type or registration" placeholder="Like Emirates or A380" maxlength="80" autocomplete="off" spellcheck="false" />
             <button>Add</button>
           </form>
-          <ul id="x-list"></ul>
+          <ul id="x-list" class="removable"></ul>
           <label id="x-messages" hidden><input id="x-notify" type="checkbox" /> Send me notifications while this page is out of sight</label>
           <p id="x-note" aria-live="polite" hidden></p>
+        </div>
+      </details>
+      <details id="places" name="tools">
+        <summary>Saved places</summary>
+        <div class="summary">
+          <p>Keeps this part of the map under a name, on this device only.</p>
+          <form id="m-form" class="add">
+            <input id="m-name" aria-label="Name for this part of the map" maxlength="40" autocomplete="off" />
+            <button>Save</button>
+          </form>
+          <ul id="m-list" class="removable"></ul>
+          <div class="pair">
+            <button id="m-link" type="button">Copy link</button>
+          </div>
         </div>
       </details>
       <div id="alerts" aria-live="polite" hidden></div>
