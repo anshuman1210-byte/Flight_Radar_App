@@ -105,10 +105,12 @@ button { cursor: pointer; }
 .legend label { cursor: pointer; }
 .legend fieldset { min-width: 0; margin: 8px 0 0; padding: 0; border: 0; }
 .legend legend { margin-bottom: 2px; padding: 0; }
+.legend fieldset summary { min-height: 22px; margin: 0; padding-top: 3px; }
 .legend legend, .legend p { color: var(--ink-soft); }
 .legend .units { margin-top: 6px; cursor: default; color: var(--ink-soft); }
 .legend select { flex: 1; width: 0; min-width: 0; height: 26px; padding: 0 4px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
 .legend button { width: 100%; min-height: 28px; margin-top: 8px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
+.legend fieldset button { margin: 2px 0 4px; }
 .legend button:hover { background: var(--field); }
 .legend .scale { display: flex; flex-wrap: wrap; gap: 0 10px; max-width: 200px; padding: 0 0 4px 22px; }
 .legend .scale li { gap: 5px; min-height: 18px; }
@@ -138,6 +140,9 @@ button { cursor: pointer; }
 #x-form input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 .summary #x-form button { flex: none; justify-content: center; align-items: center; width: auto; min-height: 34px; padding: 3px 14px; border: 1px solid var(--ink); border-radius: 3px; }
 #x-list li { display: flex; }
+#x-messages { display: flex; align-items: start; gap: 8px; padding: 6px 8px; cursor: pointer; }
+#x-messages[hidden] { display: none; }
+#x-messages input { flex: none; width: 15px; height: 15px; margin-top: 2px; }
 .summary .remove { flex: none; justify-content: center; align-items: center; width: 34px; padding: 0; font-size: 18px; color: var(--ink-soft); }
 
 /* Flights side by side */
@@ -246,6 +251,9 @@ button { cursor: pointer; }
 #c-close { right: var(--edge); min-height: 44px; padding: 0 16px; }
 #c-close:hover { background: var(--field); }
 
+@media (min-width: 961px) {
+  body:has(.strip:not([hidden])) .finder { max-height: max(230px, calc(100dvh - var(--edge) - 48px - var(--credits) - var(--panel, 0px))); }
+}
 @media (max-width: 1160px) {
   .legend { top: calc(var(--edge) + 134px); right: 10px; bottom: auto; }
   body:has(.strip:not([hidden])) .legend { display: none; }
@@ -274,7 +282,7 @@ button { cursor: pointer; }
 }
 @media (max-width: 560px) {
   .finder { right: 58px; width: auto; }
-  .legend { top: auto; bottom: 76px; max-height: calc(100dvh - 376px); } /* between the search box and the credits */
+  .legend { top: auto; bottom: max(76px, var(--unfolded, 0px)); max-height: calc(100dvh - 300px - max(76px, var(--unfolded, 0px))); } /* between the search box and the credits */
   .route { gap: 8px; padding: 6px 10px; }
   .place { font-size: 12px; }
   .strip { grid-template-columns: 112px 1fr; }

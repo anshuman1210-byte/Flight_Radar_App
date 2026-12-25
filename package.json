@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@photostructure/tz-lookup": "^11.8.0",
+    "polygon-clipping": "^0.15.7",
     "wrangler": "^4.177.0"
   }
 }

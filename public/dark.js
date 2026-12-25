@@ -2,10 +2,18 @@
 const LAND = '#1c2740';
 const SEA = '#111a2e';
 const NAMES = '#dbe4f1';
+const AIR = '#b9a6f2';
 
 const OWN = {
   night: { 'fill-color': '#000', 'fill-opacity': 0.42 },
   'warnings-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
+  areas: { 'line-color': AIR },
+  'areas-name': { 'text-color': AIR, 'text-halo-color': SEA },
+  'delays-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
+  tracks: { 'line-color': AIR },
+  'tracks-later': { 'line-color': AIR },
+  'tracks-name': { 'text-color': AIR, 'text-halo-color': SEA },
+  beacons: { 'text-color': AIR, 'text-halo-color': SEA },
   'airports-small': { 'text-color': NAMES, 'text-halo-color': SEA },
   'airports-large': { 'text-color': NAMES, 'text-halo-color': SEA },
   planes: { 'text-color': NAMES, 'text-halo-color': SEA },

@@ -10,6 +10,8 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { createFaa, toDelays, toTracks } from '../server/faa.js';
+import { delayLabel, delayText, reasonText } from '../public/delays.js';
 import { SourceError } from '../server/shared.js';
 import { landingText, localTimeText, minutesAhead } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
@@ -19,11 +21,13 @@ import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
+import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
+import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
 import { readWatched, unwatch, watch, watchName, watchedPlanes } from '../public/watch.js';
 import { cityNear, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
@@ -728,6 +732,114 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   assert.equal(await status('/api/track?id=4bc8d4'), 200);
   assert.equal(await status('/api/search?q=%2e%2e%2fx'), 400);
   assert.equal(await status('/api/nothing'), 404);
+});
+
+test('control areas say who guides planes at a place', async () => {
+  const areas = JSON.parse(await readFile(new URL('../public/areas.json', import.meta.url), 'utf8')).map(toArea);
+  const at = (lat, lon) => areaAt(areas, { lat, lon })?.name;
+  assert.deepEqual(
+    [[13, 80.2], [51.5, 0], [48.9, 2.4], [49.9, -97.2], [40.6, -73.8], [32.3, -64.7], [53, -25], [53, -45], [-33.9, 151.2], [45.7, 16]].map((place) => at(...place)),
+    ['Chennai', 'London', 'Paris', 'Winnipeg', 'New York', 'New York Oceanic', 'Shanwick Oceanic', 'Gander Oceanic', 'Melbourne', 'Zagreb'],
+  );
+  assert.ok(areas.every(({ id, name, label, rings }) => id && name && label.every(Number.isFinite) && rings.length));
+  const holed = toArea(['X', 'Holed', 0, 0, [[0, 0, 10, 0, 10, 10, 0, 10], [4, 4, 6, 4, 6, 6, 4, 6]]]);
+  assert.deepEqual([[1, 1], [5, 5], [11, 1]].map(([lon, lat]) => isInside(holed, lon, lat)), [true, false, false]);
+});
+
+test('radio beacons say what they are and where to tune', async () => {
+  const beacons = JSON.parse(await readFile(new URL('../public/beacons.json', import.meta.url), 'utf8')).map(toBeacon);
+  assert.ok(beacons.length > 10_000 && beacons.every(({ code, khz, lat, lon }) => code && khz > 0 && Math.abs(lat) <= 90 && Math.abs(lon) <= 180));
+  const london = beacons.find(({ code, name }) => code === 'LON' && name === 'London');
+  assert.deepEqual([beaconIcon(london), beaconText(london)], ['vor', 'Direction and distance beacon (VOR-DME), 113.60 MHz']);
+  assert.deepEqual([beaconIcon({ type: 'NDB' }), beaconText({ type: 'NDB', khz: 373 })], ['ndb', 'Simple radio beacon (NDB), 373 kHz']);
+});
+
+test('ocean tracks are read out of the messages for pilots', async () => {
+  const message = (condition_message, start_datetime = '2026-12-25T01:00:00Z', end_datetime = '2026-12-25T08:00:00Z') => ({ condition_message, start_datetime, end_datetime });
+  const east = message('NAT-1/3 TRACKS FLS 340/400 INCLUSIVE\r\nDEC 25/0100Z TO DEC 25/0800Z\r\nPART ONE OF THREE PARTS-\r\nR NEEKO 54/50 55/40 RESNO NETKI\r\nEAST LVLS 340 360 400\r\nWEST LVLS NIL\r\nEUR RTS EAST NIL\r\nNAR N701A N693A-\r\nU BUDAR 5030/50 5130/40 TOBOR\r\nEAST LVLS 350\r\nWEST LVLS NIL\r\nEND OF PART ONE');
+  const now = Date.parse('2026-12-24T19:00:00Z') / 1000;
+  const [r, u, ...more] = toTracks([east, message('REMARKS:\r\n1.TMI IS 359.\r\nTRACK T')], now);
+  assert.deepEqual(r, { name: 'R', from: 1798160400, until: 1798185600, points: ['NEEKO', [-50, 54], [-40, 55], 'RESNO', 'NETKI'], east: [340, 360, 400], west: [] });
+  assert.deepEqual([u.name, u.points[1], u.east, more], ['U', [-50, 50.5], [350], []]);
+  assert.deepEqual(toTracks([east], now + 86_400), []); // over
+  assert.deepEqual(toTracks([{}, message(null)], now), []);
+  assert.deepEqual([trackWay(r), trackText(r)], ['eastbound', 'From NEEKO to NETKI, between 34,000 ft and 40,000 ft']);
+  const line = trackLine(r, new Map([['RESNO', [-15, 55]], ['NETKI', [-14, 55]]])); // NEEKO's place is not known
+  assert.deepEqual([line[0], line.at(-1).map(Math.round)], [[-50, 54], [-14, 55]]);
+  assert.ok(line.length === 37 && line.every((point) => point.every(Number.isFinite)));
+});
+
+test('delays at US airports in plain words', () => {
+  const now = Date.parse('2026-12-24T19:22:00Z') / 1000;
+  const day = { startTime: '2026-12-24T16:09:00Z', endTime: '2026-12-25T04:59:00Z' };
+  const delays = toDelays([
+    { airportId: 'JFK', groundDelay: { ...day, impactingCondition: 'wind', avgDelay: 93, maxDelay: 243 }, deicing: { eventTime: day.startTime, expTime: day.endTime } },
+    { airportId: 'FLL', departureDelay: { reason: 'TM Initiatives:MIT:WX', arrivalDeparture: { min: '16 minutes', max: '1 hour and 30 minutes', trend: 'Increasing' } } },
+    { airportId: 'SFO', groundStop: { startTime: day.startTime, endTime: day.endTime, impactingCondition: 'low ceilings' } },
+    { airportId: 'CDW', airportClosure: { ...day, text: '' } },
+    { airportId: 'LAS', airportClosure: { ...day, text: 'TO NON SKED TRANSIENT GA ACFT' } }, // still open to airlines
+    { airportId: 'ORD', groundStop: { ...day, endTime: '2026-12-24T19:00:00Z' } }, // over
+    { airportId: 'MSP', groundDelay: { ...day, startTime: '2026-12-24T20:00:00Z' } }, // still to come
+  ], now);
+  const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 16);
+  assert.deepEqual(Object.fromEntries(Object.entries(delays).map(([code, list]) => [code, [delayLabel(list), ...list.map((delay) => delayText(delay, clock))]])), {
+    JFK: ['About 1 h 33 min', 'Flights to here wait before take-off because of wind: 1 h 33 min on average, and up to 4 h 3 min. This goes on until 04:59.', 'Ice is being removed from planes before they leave.'],
+    FLL: ['Up to 1 h 30 min', 'Flights leave 16 min to 1 h 30 min late because of weather. It is getting worse.'],
+    SFO: ['Flights stopped', 'No flights may leave for here until 04:59 because of low ceilings.'],
+    CDW: ['Closed', 'Closed until 04:59.'],
+  });
+  assert.equal(delayLabel([{ kind: 'deicing' }]), '');
+  assert.deepEqual(['TM Initiatives:STOP:VOL', 'RWY:XYZ', undefined].map(reasonText), ['many flights', '', '']);
+});
+
+test('the FAA is asked once for everyone, and left alone for a minute after a failure', async () => {
+  let clock = 0;
+  let calls = 0;
+  const answers = [new Response('<html>', { status: 200 }), Response.json([])];
+  const { getTracks } = createFaa({ now: () => clock, fetch: async () => answers[calls++] });
+  await assert.rejects(getTracks(), { status: 502, message: 'The FAA is not sending the ocean tracks right now.' });
+  await assert.rejects(getTracks(), { retryAfter: 60 });
+  clock = 61_000;
+  assert.deepEqual(await Promise.all([getTracks(), getTracks()]), [{ tracks: [] }, { tracks: [] }]);
+  assert.equal(calls, 2);
+  assert.deepEqual((await handleApi({ getTracks }, new URL('http://x/api/tracks'))).body, { tracks: [] });
+});
+
+test('messages tell about each plane once, the most urgent first', () => {
+  const plane = (id, callsign) => ({ id, callsign, registration: null });
+  const seen = new Set();
+  const emergency = { plane: plane('a', 'DAL1'), text: 'Emergency code (7700)', urgent: true };
+  const emirates = (...planes) => [{ text: 'emirates', name: 'Emirates', planes }];
+  const told = (...found) => messagesFor(...found, seen).map(({ tag, title, body, plane: { id } }) => [tag, title, body, id]);
+  assert.deepEqual(told([], emirates(plane('b', 'UAE1'))), [['watch emirates', 'Emirates', 'UAE1, in the air', 'b']]);
+  assert.deepEqual(told([emergency], emirates(plane('b', 'UAE1'), plane('c', 'UAE2'), plane('d', 'UAE3'))), [
+    ['a', 'DAL1', 'Emergency code (7700)', 'a'], ['watch emirates', 'Emirates', 'UAE2 and 1 more in the air', 'c'],
+  ]);
+  assert.deepEqual(told([emergency], emirates(plane('c', 'UAE2'))), []);
+  const many = Array.from({ length: 9 }, (_, i) => ({ ...emergency, plane: plane(`e${i}`, `X${i}`) }));
+  assert.equal(told(many, []).length, 4);
+  const kept = new Map();
+  const box = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) };
+  const wishes = [wantsMessages(box), (keepWish(box, true), wantsMessages(box)), (keepWish(box, false), wantsMessages(box)), wantsMessages(null)];
+  assert.deepEqual(wishes, [false, true, false, false]);
+});
+
+test('a click on a message opens the flight in the page, or in a new one', async () => {
+  const on = {};
+  const done = [];
+  let pages = [{ postMessage: (message) => done.push(message), focus: async () => done.push('focus') }];
+  runInNewContext(await readFile(new URL('../public/sw.js', import.meta.url), 'utf8'), {
+    self: { addEventListener: (type, run) => (on[type] = run), clients: { matchAll: async () => pages, openWindow: async (url) => done.push(url) } },
+  });
+  const click = async () => {
+    let wait;
+    on.notificationclick({ notification: { close: () => done.push('close'), data: { id: 'a', link: '#flight=DAL1' } }, waitUntil: (p) => (wait = p) });
+    await wait;
+  };
+  await click();
+  pages = [];
+  await click();
+  assert.deepEqual(done.map((item) => (item.id ? { ...item } : item)), ['close', { id: 'a', link: '#flight=DAL1' }, 'focus', 'close', '/#flight=DAL1']);
 });
 
 test('without a connection the app opens from its kept files, and live data is never kept', async () => {

@@ -40,6 +40,40 @@ function addPin(map, name, fill, glyph) {
   map.addImage(name, ctx.getImageData(0, 0, 52, 72), { pixelRatio: 2 });
 }
 
+/** Radio beacons, drawn like on pilots' charts: a hexagon, a square and a ring of dots. */
+export function addBeaconIcons(map, color) {
+  const draw = {
+    vor: (ctx) => {
+      ctx.stroke(new Path2D('M-8 0-4-7H4L8 0 4 7H-4Z'));
+      ctx.fill(new Path2D('M-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0'));
+    },
+    dme: (ctx) => {
+      ctx.stroke(new Path2D('M-6-6H6V6H-6Z'));
+      ctx.fill(new Path2D('M-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0'));
+    },
+    ndb: (ctx) => {
+      ctx.fill(new Path2D('M-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0'));
+      ctx.setLineDash([0.1, 3.27]);
+      ctx.stroke(new Path2D('M-6.25 0a6.25 6.25 0 1 0 12.5 0a6.25 6.25 0 1 0-12.5 0'));
+    },
+  };
+  for (const [name, shape] of Object.entries(draw)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 44;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.scale(2, 2);
+    ctx.translate(11, 11);
+    ctx.lineJoin = ctx.lineCap = 'round';
+    for (const [ink, width] of [['#fff', 5], [color, 2]]) {
+      ctx.strokeStyle = ctx.fillStyle = ink;
+      ctx.lineWidth = width;
+      ctx.setLineDash([]);
+      shape(ctx);
+    }
+    map.addImage(`beacon-${name}`, ctx.getImageData(0, 0, 44, 44), { pixelRatio: 2 });
+  }
+}
+
 /** Draw every shape in every colour once, with a white edge so planes stand out from the map. */
 export function addPlaneIcons(map) {
   const ratio = 2;

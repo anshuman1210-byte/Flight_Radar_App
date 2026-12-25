@@ -26,3 +26,16 @@ async function answer(event, pathname) {
     throw error;
   }
 }
+
+// A click on a message opens its flight, in the page if that is still there.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(openFlight(event.notification.data));
+});
+
+async function openFlight({ id, link }) {
+  const [page] = await self.clients.matchAll({ type: 'window' }); // the one used last
+  if (!page) return self.clients.openWindow(`/${link}`);
+  page.postMessage({ id, link });
+  return page.focus();
+}
