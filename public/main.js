@@ -38,6 +38,7 @@ import { reportShapes, reportText, reportTitle } from './reports.js';
 import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
+import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
 import { signLayers, spotText } from './apron.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
@@ -690,6 +691,17 @@ map.on('load', () => {
     layout: { ...looks, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
   });
   const drawn = ['==', ['geometry-type'], 'LineString'];
+  map.addSource('flown', { type: 'geojson', data: collection([]) });
+  map.addLayer({ id: 'flown', type: 'line', source: 'flown', filter: drawn, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0f7b5f', 'line-width': 2, 'line-opacity': 0.8 } });
+  map.addLayer({
+    id: 'flown-dots', type: 'circle', source: 'flown', filter: ['!', drawn],
+    paint: { 'circle-radius': 4, 'circle-color': '#0f7b5f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'flown-name', type: 'symbol', source: 'flown', filter: ['has', 'code'],
+    layout: { 'text-field': ['get', 'code'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.5] },
+    paint: { 'text-color': '#0b5c47', 'text-halo-color': '#fff', 'text-halo-width': 2 },
+  });
   map.addLayer({ id: 'measured-edge', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#fff', 'line-width': 5 } });
   map.addLayer({ id: 'measured', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#14264f', 'line-width': 2 } });
   map.addLayer({
@@ -2967,6 +2979,90 @@ function openBetween(ends) {
   $('between').open = true;
   showBetween(ends);
 }
+
+// ---- The reader's own flights ----
+
+const LOG_ROWS = 100;
+const dayWords = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dayNow = () => new Intl.DateTimeFormat('sv-SE').format(new Date()); // like 2026-03-12, on this clock
+
+function logNote(text) {
+  $('l-note').textContent = text;
+  $('l-note').hidden = !text;
+}
+
+function showFlown() {
+  const open = $('log').open;
+  const legs = open ? flownLegs(readFlown(storage), airports) : [];
+  const ends = new Map(legs.flatMap(({ from, to }) => [from, to]).map((place) => [place.icao, place]));
+  map.getSource('flown')?.setData(collection([
+    ...[...new Map(legs.map(({ from, to }) => [[from.icao, to.icao].sort().join(), [from, to]])).values()].flatMap(([from, to]) => lines(greatCircle(from, to)).features),
+    ...[...ends.values()].map(({ lon, lat, iata }) => ({ type: 'Feature', properties: { code: iata }, geometry: { type: 'Point', coordinates: [lon, lat] } })),
+  ]));
+  if (!open) return;
+  $('l-totals').textContent = legs.length ? totalsText(legs, distanceText) : 'Keep a list of flights you have taken, on this device only.';
+  $('l-save').disabled = !legs.length;
+  $('l-list').replaceChildren(...legs.slice(0, LOG_ROWS).map(({ flight, from, to, miles }) => {
+    const item = document.createElement('li');
+    const name = `${from.iata} to ${to.iata}`;
+    const row = resultButton(name, [flight.flight, dayWords.format(new Date(flight.day))].filter(Boolean).join(', '), () => fitTo(greatCircle(from, to)));
+    row.title = `${from.city || from.name} to ${to.city || to.name}, ${distanceText(miles)}`;
+    item.append(row, removeButton(`Remove ${name} on ${dayWords.format(new Date(flight.day))}`, () => {
+      removeFlown(storage, flight);
+      showFlown();
+    }));
+    return item;
+  }));
+  if (legs.length > LOG_ROWS) logNote(`The newest ${LOG_ROWS} are listed here. All ${legs.length} count and are on the map.`);
+}
+
+$('log').addEventListener('toggle', () => {
+  logNote('');
+  if ($('log').open) {
+    $('l-day').max = dayNow();
+    const plane = shown().get(selectedId);
+    if (plane && route && !$('l-from').value) { // the open flight may be the one to add
+      [$('l-from').value, $('l-to').value, $('l-day').value] = [route.origin.code, route.destination.code, dayNow()];
+      $('l-flight').value = plane.callsign ?? '';
+    }
+  }
+  showFlown();
+});
+
+$('l-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const ends = [$('l-from'), $('l-to')].map((box) => ({ box, found: placesFor(airports, box.value) }));
+  const unclear = ends.find(({ found }) => found.length !== 1);
+  if (unclear) {
+    logNote(whichText(unclear.box.value, unclear.found));
+    unclear.box.focus();
+    return;
+  }
+  const [from, to] = ends.map(({ found }) => found[0]);
+  if (from === to) return logNote('Enter two different airports.');
+  const flight = { day: $('l-day').value, from: from.icao, to: to.icao, flight: flightCode($('l-flight').value) };
+  const list = addFlown(storage, flight);
+  const kept = list.some((other) => other.day === flight.day && other.from === flight.from && other.to === flight.to);
+  showFlown();
+  logNote(kept ? `Added ${from.iata} to ${to.iata}.` : 'This browser does not allow saving it.');
+  if (kept) for (const id of ['l-from', 'l-to', 'l-flight']) $(id).value = '';
+});
+
+$('l-save').addEventListener('click', () => {
+  download(`flights-${dayNow()}.csv`, 'text/csv', flownFile(readFlown(storage)));
+  logNote('Saved. Open the file on another device to have your flights there too.');
+});
+$('l-open').addEventListener('click', () => $('l-file').click());
+$('l-file').addEventListener('change', async () => {
+  const [file] = $('l-file').files;
+  if (!file) return;
+  const before = readFlown(storage).length;
+  const { flights, skipped } = flownFrom(await file.text(), airports);
+  $('l-file').value = ''; // so that the same file can be opened again
+  const added = addFlown(storage, ...flights).length - before;
+  showFlown();
+  logNote(`${added} new ${added === 1 ? 'flight' : 'flights'} added.${skipped ? ` ${skipped} ${skipped === 1 ? 'row was' : 'rows were'} left out: each needs a date like 2026-03-12 and two airport codes.` : ''}`);
+});
 
 // ---- Planes near you ----
 

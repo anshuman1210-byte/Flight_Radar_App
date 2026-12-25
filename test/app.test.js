@@ -24,6 +24,7 @@ import { landingText, lengthText, localTimeText, minutesAhead } from '../public/
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totals, totalsText, whichText } from '../public/logbook.js';
 import { metresToLine, signLayers, spotText } from '../public/apron.js';
 import { bumpsText, findBumps, heightAt, indexOf, placesAhead, stretches } from '../public/bumps.js';
 import { LANGUAGES, nameTexts } from '../public/names.js';
@@ -1466,4 +1467,30 @@ test('charts of the US say when they cannot be seen', () => {
   assert.equal(chartHint(CHARTS.visual, { ...denver, zoom: 9 }), 'Not for navigation.');
   assert.match(chartHint(CHARTS.high, { lat: 13, lon: 80, zoom: 9 }), /US/);
   for (const chart of Object.values(CHARTS)) assert.match(chartSource(chart).tiles[0], /^charts:\/\/tiles\.arcgis\.com\/.+\/\{z\}\/\{y\}\/\{x\}$/);
+});
+
+test('own flights are kept newest first, counted, and moved in a file', () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  const airports = [
+    { icao: 'VOMM', iata: 'MAA', country: 'IN', lat: 12.99, lon: 80.17 }, { icao: 'OMDB', iata: 'DXB', country: 'AE', lat: 25.25, lon: 55.36 },
+    { icao: 'EGLL', iata: 'LHR', country: 'GB', lat: 51.47, lon: -0.46 },
+  ];
+  const first = { day: '2024-05-01', from: 'VOMM', to: 'OMDB', flight: 'EK543' };
+  const second = { day: '2025-01-31', from: 'OMDB', to: 'EGLL' };
+  addFlown(storage, first);
+  assert.deepEqual(addFlown(storage, second, first), [second, first]); // the same flight counts once
+  for (const wrong of [{ ...first, day: '2025-02-30' }, { ...first, to: 'VOMM' }, { ...first, from: '<b>' }, null]) assert.equal(addFlown(storage, wrong).length, 2);
+  const legs = flownLegs(readFlown(storage), airports);
+  const sum = totals(legs);
+  assert.ok(sum.miles > 4300 && sum.miles < 4700, String(sum.miles));
+  assert.deepEqual([sum.airports, sum.countries], [3, 3]);
+  assert.match(totalsText(legs, (miles) => `${Math.round(miles)} nm`), /^2 flights, \d+ nm, about 1[01] hours in the air\. 3 airports in 3 countries\. That is 0\.2 times around the Earth\.$/);
+  const file = flownFile(readFlown(storage));
+  assert.deepEqual(flownFrom(file, airports), { flights: [{ ...second, flight: '' }, first], skipped: 0 });
+  assert.deepEqual(flownFrom('\uFEFFDate;From;To\n2024-05-01;"maa";dxb\nyesterday;MAA;DXB\n', airports), { flights: [{ ...first, flight: '' }], skipped: 1 });
+  assert.equal(removeFlown(storage, first).length, 1);
+  assert.equal(flightCode('ek 543'), 'EK543');
+  assert.match(whichText(' Dubai', [{ iata: 'DWC' }, { iata: 'DXB', large: true }]), /^Dubai has several airports\..* DXB, DWC\.$/);
+  assert.equal(whichText('Xyz', []), 'No airport found for "Xyz".');
 });

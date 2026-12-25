@@ -170,6 +170,26 @@
           </div>
         </div>
       </details>
+      <details id="log" name="tools">
+        <summary>Your flights</summary>
+        <div class="summary">
+          <p id="l-totals">Keep a list of flights you have taken, on this device only.</p>
+          <form id="l-form" class="add log">
+            <input id="l-from" aria-label="From" placeholder="From, like MAA" autocomplete="off" required />
+            <input id="l-to" aria-label="To" placeholder="To, like DXB" autocomplete="off" required />
+            <input id="l-day" type="date" aria-label="Date" min="1920-01-01" required />
+            <input id="l-flight" aria-label="Flight number, if you know it" placeholder="Flight number" maxlength="10" autocomplete="off" spellcheck="false" />
+            <button>Add</button>
+          </form>
+          <p id="l-note" aria-live="polite" hidden></p>
+          <ul id="l-list" class="removable"></ul>
+          <div class="pair">
+            <button id="l-save" type="button">Save as a file</button>
+            <button id="l-open" type="button">Open a file</button>
+          </div>
+          <input id="l-file" type="file" accept=".csv,text/csv" aria-label="File with flights" hidden />
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>
