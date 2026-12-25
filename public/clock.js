@@ -50,3 +50,12 @@ export function landingText(zone, ms, home = homeZone()) {
     return '';
   }
 }
+
+/** Just the time at a place, like "14:05". Empty for unknown time zones. */
+export function clockThere(zone, ms) {
+  try {
+    return written(zone, ms, { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}

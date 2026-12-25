@@ -11,7 +11,7 @@ import {
   LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
-import { landingText, localTimeText } from './clock.js';
+import { clockThere, landingText, localTimeText } from './clock.js';
 import {
   areaAt, beaconIcon, beaconText, loadAreas, loadBeacons, loadOceanPoints, trackLine, trackText, trackWay,
 } from './airspace.js';
@@ -32,6 +32,7 @@ import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { stormShapes, stormText } from './storms.js';
+import { boardRows, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
@@ -83,6 +84,7 @@ let airports = [];
 let airport = null; // the one whose panel is open
 let passes = null; // the filter, when one is set
 let problem = null;
+let wall = null; // the full-screen board while it is up, as { tour, since, stop }
 let pollTimer = null;
 let nextLoadAt = 0;
 let request = null; // the load under way, and the view it is for
@@ -246,7 +248,8 @@ function schedule(seconds) {
   clearTimeout(pollTimer);
   nextLoadAt = Date.now() + seconds * 1000;
   if (document.hidden && !lookingOut()) return;
-  const wait = document.hidden ? Math.max(seconds, LOOK_EVERY) : seconds;
+  // A board may be up all day, and everyone shares one allowance.
+  const wait = Math.max(seconds, document.hidden ? LOOK_EVERY : wall ? 45 : 0);
   pollTimer = setTimeout(load, Math.min(wait * 1000, 2 ** 31 - 1)); // it cannot wait longer than about 24 days
 }
 
@@ -1420,6 +1423,102 @@ function closeAirport() {
 }
 $('a-close').addEventListener('click', closeAirport);
 
+// ---- Full-screen board of an airport ----
+
+const WALL_WEATHER = [conditionsText, temperatureText, windText];
+const ends = new Map(); // callsign -> its usual route, once looked up
+let awake = null; // keeps the screen from turning off
+
+async function keepAwake() {
+  if (!wall || document.hidden) return;
+  try {
+    awake = await navigator.wakeLock?.request('screen');
+  } catch {} // the battery may be low
+}
+
+function openWall() {
+  const saved = readSaved(storage).filter(({ kind }) => kind === 'airport').map(({ code }) => airports.find(({ icao }) => icao === code)).filter(Boolean);
+  replay(null);
+  wall = { tour: tourOf(airport, saved), since: Date.now(), stop: 0 };
+  document.body.classList.add('wall');
+  $('wall').hidden = false;
+  document.documentElement.requestFullscreen?.().catch(() => {}); // it fills the page anyway
+  keepAwake();
+  showStop(airport);
+}
+
+function closeWall() {
+  if (!wall) return;
+  wall = null;
+  document.body.classList.remove('wall', 'still');
+  $('wall').hidden = true;
+  awake?.release().catch(() => {});
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  schedule(0);
+}
+
+function showStop(chosen) {
+  if (chosen !== airport) openAirport(chosen);
+  map.resize(); // the board takes its share first
+  map.jumpTo({ center: [chosen.lon, chosen.lat], zoom: 10 });
+  showWall();
+}
+
+function showWall() {
+  if (!wall) return;
+  if (!airport) return closeWall();
+  const { stop, left } = stopAt((Date.now() - wall.since) / 1000, wall.tour.length);
+  if (stop !== wall.stop) {
+    wall.stop = stop;
+    return showStop(wall.tour[stop]);
+  }
+  const next = wall.tour[(stop + 1) % wall.tour.length];
+  const say = (id, text) => $(id).textContent !== text && ($(id).textContent = text);
+  say('b-name', airport.name);
+  say('b-place', $('a-place').textContent);
+  say('b-clock', airport.zone ? clockThere(airport.zone, onThisClock(time())) : '');
+  say('b-weather', weather ? WALL_WEATHER.map((words) => words(weather)).filter((text) => text !== 'Not reported').join(', ') : '');
+  say('b-news', [$('a-runway-use'), $('a-delays')].filter((line) => !line.hidden).map((line) => line.textContent).join('. '));
+  say('b-next', next === airport ? 'Save more airports to show them in turn.' : `Next: ${next.city || next.name} in ${left} sec`);
+  const traffic = airportTraffic(airport, planes.values());
+  for (const board of ['arriving', 'departed']) {
+    say(`b-${board}-title`, BOARDS[board][0]);
+    const rows = boardRows(traffic[board], 9);
+    $(`b-${board}`).replaceChildren(...(rows.length ? rows.map(({ plane, miles, name, type }) => boardLine(
+      name, otherEnd(endsOf(plane.callsign), airport, board === 'arriving'), type, distanceText(miles), altitudeText(plane))) : [boardLine('None right now')]));
+  }
+}
+
+function boardLine(...texts) {
+  const line = document.createElement('tr');
+  line.append(...texts.map((text) => Object.assign(document.createElement('td'), { textContent: text })));
+  return line;
+}
+
+/** The usual route, looked up once for each callsign on the board. */
+function endsOf(callsign) {
+  if (!ends.has(callsign)) {
+    ends.set(callsign, null);
+    findRoute(callsign).then((found) => ends.set(callsign, found));
+  }
+  return ends.get(callsign);
+}
+
+$('a-wall').addEventListener('click', openWall);
+$('b-close').addEventListener('click', closeWall);
+document.addEventListener('fullscreenchange', () => document.fullscreenElement || closeWall());
+document.addEventListener('visibilitychange', keepAwake);
+addEventListener('keydown', (e) => e.key === 'Escape' && closeWall());
+
+// The pointer and the button get out of the way when nobody uses them.
+let stillTimer = null;
+addEventListener('pointermove', () => {
+  if (!wall) return;
+  clearTimeout(stillTimer);
+  document.body.classList.remove('still');
+  stillTimer = setTimeout(() => document.body.classList.toggle('still', Boolean(wall)), 4000);
+});
+
 const inTheAir = ({ plane, miles }) => `${distanceText(miles)}, ${altitudeText(plane)}`;
 const BOARDS = {
   arriving: ['Landing soon', inTheAir],
@@ -2525,6 +2624,7 @@ function showAll() {
   showCompared();
   showStrip();
   showTraffic();
+  showWall();
   showReplay();
   showAlerts();
   if (!map.isMoving()) keepClear();

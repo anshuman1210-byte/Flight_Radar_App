@@ -10,6 +10,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { boardRows, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
 import { createStorms, stormName, toStorm } from '../server/storms.js';
 import { stormShapes, stormText } from '../public/storms.js';
@@ -889,6 +890,16 @@ test('winds over the map, asking only for places not known yet', async () => {
   await assert.rejects(windsAt(250, [[10, 180]])); // without asking
   assert.equal(asked.length, 3);
   assert.deepEqual(windShapes([{ lat: 1, lon: 2, speed: 50, from: 270 }])[0].properties, { to: 90, size: 1.125, text: '97' });
+});
+
+test('the full-screen board tours the saved airports', () => {
+  assert.deepEqual([tourOf('A', []), tourOf('A', ['B', 'C']), tourOf('B', ['A', 'B', 'C'])], [['A'], ['A', 'B', 'C'], ['B', 'C', 'A']]);
+  assert.deepEqual([0, 59.5, 60, 185].map((s) => stopAt(s, 3)), [{ stop: 0, left: 60 }, { stop: 0, left: 1 }, { stop: 1, left: 60 }, { stop: 0, left: 55 }]);
+  const chennai = { iata: 'MAA', icao: 'VOMM' };
+  const route = { origin: { code: 'DEL', city: 'Delhi' }, destination: { code: 'MAA', city: 'Chennai' } };
+  assert.deepEqual([otherEnd(route, chennai, true), otherEnd(route, chennai, false), otherEnd(null, chennai, true)], ['Delhi', '', '']);
+  const plane = { id: 'abc123', callsign: '', registration: 'VT-ABC', type: 'A20N' };
+  assert.deepEqual(boardRows([{ plane, miles: 3 }, { plane, miles: 5 }], 1), [{ plane, miles: 3, name: 'VT-ABC', type: 'Airbus A320neo' }]);
 });
 
 test('messages tell about each plane once, the most urgent first', () => {
