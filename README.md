@@ -11,12 +11,15 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Up to four flights compared, on the map and in shared graphs
 - Earlier flights that day by the same plane, each drawn on the map when picked
 - A rough estimate of the turbulence on the next three hours of a flight's route
+- Planes that fly in circles, like when they wait to land, with how often they went round
+- Sunrise and sunset for the people on board, and the side to look out of
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
 - Search by callsign or airport, and a follow mode
 - Flights in the air between two airports or cities
 - Distances between places, airports and planes, with the direction and how long an airliner takes
-- Airports with their local time, weather, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
+- Distance rings around an airport, a flight or the middle of the map
+- Airports with their local time, sunrise and sunset, weather, the forecast for the next day, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
 - Gates, taxiways and runway names when zoomed in on an airport, and which of them a plane on the ground is at
 - Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos
@@ -25,6 +28,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Replay of the last hour this page has seen
 - Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
 - What pilots report about turbulence and ice in the last two hours, mostly over North America
+- Areas where ice and turbulence are forecast over the United States
 - Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
 - A logbook of the flights you have taken, with a map and totals. It stays in your browser, and a file moves it to another device
@@ -103,7 +107,7 @@ more. Compared flights that are outside the map take up to one request a minute 
 day, only the live map may use them.
 
 Some things are worked out from what planes send while the page is open, so they fill in over the first
-minutes: the runways in use, and trouble with GPS. The GPS map needs adsb.lol, so on your computer it stays
+minutes: the runways in use, planes that fly in circles, and trouble with GPS. The GPS map needs adsb.lol, so on your computer it stays
 empty in views so wide that OpenSky answers. Your location, if you share it for the planes near you, stays
 in your browser. The map moves there, so the server is asked for planes in that area.
 
@@ -135,6 +139,21 @@ The list has the usual flights for a pair of airports, and the app then asks ads
 takes one request for every 400 flights. adsb.lol only knows planes that a volunteer's receiver can hear, so flights over
 oceans and thinly covered countries can be missing.
 
+## Planes that fly in circles
+
+The page adds up how far a plane turned in the last 40 minutes. More than once round, and still turning the same way, counts
+as circling. It has to see the turns, so "What's in view" lists such planes only after a few minutes. The panel of a flight
+knows sooner, because it gets the path flown before.
+
+Senders on the ground can mislead the GPS of planes, which happens in and near war zones. Airliners then seem to fly small
+circles that are far too slow for their height. The panel says so, and the list leaves them out.
+
+## Sunrise and sunset on board
+
+A flight's height, speed and usual route give the moment when the sun crosses the horizon as seen from the plane, which is
+later at sunset and earlier at sunrise than on the ground below. It assumes that the plane keeps its height until about 25
+minutes before landing, so it is off by some minutes when the flight takes another way.
+
 ## Send a picture of a flight
 
 "Picture" in a flight's panel shows the map the way you have it, so move or zoom it first. Phones offer the apps to
@@ -157,7 +176,7 @@ them in. The photo of the plane is left out because it belongs to its photograph
 | Named points around the North Atlantic | [FAA](https://adds-faa.opendata.arcgis.com) | Kept in `public/ocean-points.json`. Refresh them with the same command | US government data |
 | Tracks over the North Atlantic | [FAA](https://nms.aim.faa.gov/nat) | No limit stated | US government service |
 | Delays at US airports | [FAA](https://nasstatus.faa.gov) | No limit stated | US government service |
-| Airport weather, warnings and pilot reports | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
+| Airport weather and forecasts, warnings, pilot reports, and ice and turbulence over the US | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
 | Winds on the map and at a flight, and turbulence ahead of it | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor. Each arrow on the map counts as one, and is kept for the hour. Checking a flight for turbulence takes up to 60 | Non-commercial use, CC BY 4.0 |
 | Charts of the US | [FAA](https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/) | No limit stated | US government service, for public use |
 | Tropical storms | [GDACS](https://www.gdacs.org), by the United Nations and the European Commission | No limit stated, asked every 30 minutes at most | Credit required, for information only |
