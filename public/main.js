@@ -25,7 +25,7 @@ import { createHistory } from './history.js';
 import { GRAPH, graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import { groundAt, groundBelow } from './ground.js';
 import {
-  CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
+  CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
@@ -494,6 +494,15 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 7 },
     paint: { 'text-color': AIR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  map.addSource('us-areas', { type: 'geojson', data: collection([]), attribution: 'Weather: <a href="https://aviationweather.gov/">Aviation Weather Center</a>' });
+  const usColor = ['match', ['get', 'kind'], 'ice', '#2374b5', '#d98200'];
+  map.addLayer({ id: 'us-areas', type: 'fill', source: 'us-areas', paint: { 'fill-color': usColor, 'fill-opacity': 0.12 } });
+  map.addLayer({ id: 'us-areas-edge', type: 'line', source: 'us-areas', paint: { 'line-color': usColor, 'line-width': 1.5, 'line-dasharray': [4, 2] } });
+  map.addLayer({
+    id: 'us-areas-name', type: 'symbol', source: 'us-areas',
+    layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
+    paint: { 'text-color': ['match', ['get', 'kind'], 'ice', '#134f80', '#7a4800'], 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
   map.addSource('warnings', { type: 'geojson', data: collection([]), attribution: 'Weather: <a href="https://aviationweather.gov/">Aviation Weather Center</a>' });
   map.addLayer({ id: 'warnings', type: 'fill', source: 'warnings', paint: { 'fill-color': WARNING, 'fill-opacity': 0.13 } });
   map.addLayer({ id: 'warnings-edge', type: 'line', source: 'warnings', paint: { 'line-color': WARNING, 'line-width': 1.5 } });
@@ -592,6 +601,7 @@ map.on('load', () => {
   showNight();
   showClouds();
   showRain();
+  showUsAreas();
   showWarnings();
   showStorms();
   showWinds();
@@ -2461,6 +2471,24 @@ async function showWarnings() {
 }
 $('show-warnings').addEventListener('change', showWarnings);
 
+let usAreas = [];
+
+async function showUsAreas() {
+  const on = $('show-us-areas').checked;
+  let name = 'Ice and turbulence, US';
+  if (on) {
+    try {
+      ({ areas: usAreas } = await api('/api/us-areas', {}));
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-us-areas').checked !== on) return; // switched while loading
+  $('us-areas-name').textContent = name;
+  map.getSource('us-areas')?.setData(collection(on ? usAreaShapes(usAreas) : []));
+}
+$('show-us-areas').addEventListener('change', showUsAreas);
+
 let reports = []; // from pilots
 
 async function showReports() {
@@ -2709,6 +2737,7 @@ function openNotes({ point, lngLat }) {
     ...at('reports', 8).slice(0, 4).map((i) => reports[i]).map((report) => [reportTitle(report), reportText(report, clockAt)]),
     ...at('beacons', 4).slice(0, 3).map((i) => beacons[i]).map((beacon) => [`${beacon.name} (${beacon.code})`, beaconText(beacon)]),
     ...at('warnings').map((i) => warnings[i]).map((w) => [warningTitle(w), `${warningHeights(w)}, until ${clockAt(w.until)}`]),
+    ...at('us-areas').map((i) => usAreas[i]).map((a) => [`Moderate ${a.kind === 'ice' ? 'icing' : 'turbulence'} expected`, `${usAreaHeights(a)}, around ${clockAt(a.time)}`]),
     ...at('gps').map((i) => gpsCells[i]).map((cell) => [`GPS: ${GPS_LEVELS[cell.level].name.toLowerCase()}`, gpsText(cell)]),
     ...[$('show-areas').checked && areaAt(areas, { lon: lngLat.wrap().lng, lat: lngLat.lat })].filter(Boolean)
       .map(({ id, name }) => [`${name} control area`, `${id} on charts. Its controllers guide the planes here.`]),
@@ -2730,6 +2759,7 @@ setInterval(() => {
   if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
+  if ($('show-us-areas').checked) showUsAreas();
   if ($('show-reports').checked) showReports();
   if ($('show-storms').checked) showStorms();
   if ($('show-winds').checked) showWinds();

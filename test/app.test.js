@@ -9,7 +9,7 @@ import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
-import { createForecasts, toForecast } from '../server/forecast.js';
+import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { createWeather, toSky } from '../server/weather.js';
 import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
@@ -35,7 +35,7 @@ import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/groun
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import {
-  chartHint, CHARTS, chartSource, cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle,
+  chartHint, CHARTS, chartSource, cloudTiles, nightRing, sunAt, toClouds, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from '../public/layers.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
@@ -1552,4 +1552,17 @@ test('forecasts come from the weather service', async () => {
   assert.equal(asked.length, 1);
   assert.deepEqual(await getForecast('ZZZZ'), { forecast: null });
   assert.equal((await handleApi({ getForecast }, new URL('http://x/api/forecast?airport=../a'))).status, 400);
+});
+
+test('areas of ice and turbulence over the US come from the weather service', async () => {
+  const area = { hazard: 'ICE', geom: 'AREA', base: 'FZL', top: '260', validTime: '2026-12-25T06:00:00.000Z', issueTime: 1000, coords: [{ lat: '40.5', lon: '-100' }, { lat: '41', lon: '-99' }, { lat: '40', lon: '-98' }] };
+  assert.deepEqual(toUsArea(area), { kind: 'ice', time: Date.parse(area.validTime) / 1000, low: 'ice', high: 26_000, ring: [[-100, 40.5], [-99, 41], [-98, 40]] });
+  const { getUsAreas } = createForecasts({
+    now: () => 3_600_000,
+    fetch: async () => reply([area, { ...area, hazard: 'TURB-HI', base: '180', top: '420' }, { ...area, hazard: 'IFR' }]),
+  });
+  const { areas } = await getUsAreas();
+  assert.deepEqual(areas.map(({ kind, low }) => [kind, low]), [['ice', 'ice'], ['turbulence', 18_000]]);
+  assert.deepEqual(areas.map(usAreaHeights), ['From the freezing level up to 26,000 ft', '18,000 ft to 42,000 ft']);
+  assert.equal(usAreaShapes(areas)[1].properties.title, 'Turbulence');
 });

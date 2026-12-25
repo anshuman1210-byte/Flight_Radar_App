@@ -6,10 +6,15 @@ const SEA = '#111a2e';
 const NAMES = '#dbe4f1';
 const AIR = '#b9a6f2';
 
+const US_AREA = ['match', ['get', 'kind'], 'ice', '#6db4ee', '#f2a33a'];
+
 const OWN = {
   ...SIGNS,
   'sign-gates': { 'text-color': NAMES, 'text-halo-color': SEA },
   night: { 'fill-color': '#000', 'fill-opacity': 0.42 },
+  'us-areas': { 'fill-color': US_AREA },
+  'us-areas-edge': { 'line-color': US_AREA },
+  'us-areas-name': { 'text-color': '#e8d3a8', 'text-halo-color': SEA },
   'warnings-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   'storms-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   'storms-later': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
