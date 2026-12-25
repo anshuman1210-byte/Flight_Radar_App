@@ -20,7 +20,8 @@ export function loadAirports() {
   return loading;
 }
 
-const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+/** Without accents and in capitals, for comparing. */
+export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 export const isCode = (airport, query) => [airport.iata, airport.icao].includes(query.trim().toUpperCase());
 
 /** Best matches first: codes, then names and cities that start with the query, then any word that does. */

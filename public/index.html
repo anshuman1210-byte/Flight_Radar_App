@@ -145,6 +145,19 @@
           <p>The code puts this view on another website as a small live map.</p>
         </div>
       </details>
+      <details id="between" name="tools">
+        <summary>Between airports</summary>
+        <div class="summary">
+          <p>Planes in the air now between two airports. Enter a city or a code for each.</p>
+          <form id="r-form" class="add">
+            <input id="r-from" aria-label="One airport" placeholder="Dubai" autocomplete="off" />
+            <input id="r-to" aria-label="The other airport" placeholder="LHR" autocomplete="off" />
+            <button>Find</button>
+          </form>
+          <p id="r-note" aria-live="polite" hidden></p>
+          <div id="r-flights"></div>
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>

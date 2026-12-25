@@ -32,6 +32,7 @@ import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { reportShapes, reportText, reportTitle } from './reports.js';
+import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
 import { boardRows, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
@@ -1762,12 +1763,14 @@ function showResults(list, wide = false, exactOnly = false) {
   if (!query) return showSavedList();
   const places = searchAirports(airports, query).slice(0, 5);
   const airportButton = (a) => resultButton(`${a.iata} ${a.city || a.name}`, 'Airport', () => goToAirport(a));
+  const route = routeIn(airports, query);
+  if (route) box.append(resultButton(route.map(placeName).join(' to '), 'Flights', () => openBetween(route)));
   box.append(
     ...places.filter((a) => isCode(a, query)).map(airportButton),
     ...list.slice(0, 20).map((plane) => resultButton(nameOf(plane), altitudeText(plane), () => goTo(plane))),
     ...places.filter((a) => !isCode(a, query)).map(airportButton),
   );
-  if (!list.length && (wide || !places.length)) {
+  if (!list.length && !route && (wide || !places.length)) {
     const note = document.createElement('p');
     note.textContent = !wide
       ? 'No flight in this area matches.'
@@ -1824,6 +1827,8 @@ $('query').addEventListener('input', searchHere);
 $('search').addEventListener('submit', (e) => {
   e.preventDefault();
   if (!$('query').value.trim()) return;
+  const route = routeIn(airports, $('query').value);
+  if (route) return openBetween(route);
   const [first] = searchAircraft([...shown().values()], $('query').value);
   const [place] = searchAirports(airports, $('query').value);
   if (place && (!first || isCode(place, $('query').value))) goToAirport(place);
@@ -2462,6 +2467,69 @@ async function showWorld() {
 }
 $('world').addEventListener('toggle', showWorld);
 $('w-list').addEventListener('change', showWorld);
+
+// ---- Between two airports ----
+
+const placeLabel = (places) => (places.length > 1 ? placeName(places) : `${places[0].iata} ${placeName(places)}`);
+let between = null; // the two ends asked about last, each a list of airports
+
+async function showBetween(ends) {
+  between = ends;
+  const say = (text) => {
+    $('r-note').textContent = text;
+    $('r-note').hidden = false;
+  };
+  [$('r-from').value, $('r-to').value] = ends.map(placeLabel);
+  $('r-flights').replaceChildren();
+  say('Looking for flights');
+  try {
+    const legs = await usualFlights(...ends);
+    const known = [...new Set(legs.flatMap(({ callsigns }) => callsigns))];
+    if (between !== ends) return;
+    if (!known.length) return say('No direct flights are known between these airports.');
+    const answers = await Promise.all(inParts(known).map((part) => api('/api/flights', { callsigns: part })));
+    if (between !== ends) return;
+    const flights = onTheWay([...answers.flatMap(({ aircraft }) => aircraft), ...planes.values()], legs);
+    say(`${flights.length ? `${flights.length} seen` : 'None seen'} right now, of ${known.length} known ${known.length === 1 ? 'flight' : 'flights'}. Some may be missing, above all over oceans.`);
+    const [from, to] = ends.map(placeName);
+    const several = ends.flat().length > 2;
+    $('r-flights').replaceChildren(...[false, true].flatMap((back) => {
+      const rows = flights.filter(({ leg }) => leg.back === back);
+      if (!rows.length) return [];
+      const title = Object.assign(document.createElement('h3'), { textContent: back ? `${to} to ${from}` : `${from} to ${to}` });
+      const list = document.createElement('ul');
+      list.append(...rows.map(({ plane, leg, left, landed }) => {
+        const text = landed ? 'landed' : plane.onGround ? 'about to leave' : `${distanceText(left)} to go`;
+        return worldRow(nameOf(plane), several ? `${leg.from.iata} to ${leg.to.iata}, ${text}` : text[0].toUpperCase() + text.slice(1), () => goTo(plane));
+      }));
+      return [title, list];
+    }));
+  } catch (error) {
+    if (between === ends) say(`${error.message}${error.retryAfter ? ` Try again in ${waitText(error.retryAfter)}.` : ''}`);
+  }
+}
+
+$('r-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  // The boxes show a whole label after a search.
+  const ends = [$('r-from'), $('r-to')].map(({ value }) => {
+    const labelled = airports.find((place) => placeLabel([place]) === value);
+    return labelled ? [labelled] : placesFor(airports, value);
+  });
+  if (areApart(ends)) return showBetween(ends);
+  $('r-note').textContent = 'Enter two different places, like DXB and London.';
+  $('r-note').hidden = false;
+  (ends[0].length ? $('r-to') : $('r-from')).focus();
+});
+$('between').addEventListener('toggle', () => {
+  if ($('between').open && airport && !$('r-from').value) $('r-from').value = placeLabel([airport]);
+});
+
+function openBetween(ends) {
+  clearSearch();
+  $('between').open = true;
+  showBetween(ends);
+}
 
 // ---- Planes near you ----
 

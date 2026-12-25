@@ -14,6 +14,7 @@ import { boardRows, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
 import { createStorms, stormName, toStorm } from '../server/storms.js';
+import { AT_ONCE, inParts, onTheWay, placeName, routeIn, usualFlights } from '../public/routes.js';
 import { stormShapes, stormText } from '../public/storms.js';
 import { createFaa, toDelays, toTracks } from '../server/faa.js';
 import { delayLabel, delayText, reasonText } from '../public/delays.js';
@@ -253,6 +254,39 @@ test('current weather warnings come from both lists, even when one is down', asy
   assert.deepEqual(warningShapes(warnings)[0].geometry.coordinates, [[[[1, 2], [3, 4], [1, 2]]]]);
   down = true;
   assert.equal((await createWeather(options).getWarnings()).warnings.length, 2);
+});
+
+test('flights between two airports', async (t) => {
+  const airport = (iata, icao, city, country, lat, lon) => ({ iata, icao, city, country, name: `${iata} Airport`, lat, lon, large: true });
+  const airports = [
+    airport('DXB', 'OMDB', 'Dubai', 'AE', 25.25, 55.36), airport('DWC', 'OMDW', 'Dubai(Jebel Ali)', 'AE', 24.9, 55.16),
+    airport('LHR', 'EGLL', 'London', 'GB', 51.47, -0.45), airport('YXU', 'CYXU', 'London', 'CA', 43.04, -81.15),
+    airport('LOS', 'DNMM', 'Lagos', 'NG', 6.58, 3.32), airport('LAX', 'KLAX', 'Los Angeles', 'US', 33.94, -118.41),
+  ];
+  const [dubai, jebelAli, london, , lagos] = airports;
+  for (const query of ['DXB LHR', 'omdb-egll', 'dxb to LHR', 'DXB>LHR']) assert.deepEqual(routeIn(airports, query), [[dubai], [london]], query);
+  assert.deepEqual(routeIn(airports, 'dubai to London'), [[dubai, jebelAli], [london]]);
+  for (const query of ['Los Angeles', 'DXB', 'DXB DXB', 'Dubai to', 'Dubai to DWC', 'UAE1']) assert.equal(routeIn(airports, query), null, query);
+  assert.deepEqual([placeName([dubai, jebelAli]), placeName([london])], ['Dubai', 'London']);
+  assert.deepEqual(inParts(Array(AT_ONCE + 1).fill('A')).map((part) => part.length), [AT_ONCE, 1]);
+
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    asked.push(url);
+    return url.includes('/EG') ? { ok: true, json: async () => ({ EGLL: { OMDB: 'BAW105,107 UAE2|UAE1,3,5,7' } }) } : { status: 404 };
+  });
+  const legs = await usualFlights([dubai, jebelAli], [london]);
+  assert.deepEqual(legs.map(({ from, back, callsigns }) => [from.iata, back, callsigns]), [
+    ['DXB', false, ['UAE1', 'UAE3', 'UAE5', 'UAE7']], ['LHR', true, ['BAW105', 'BAW107', 'UAE2']],
+  ]);
+  assert.deepEqual(await usualFlights([lagos], [dubai]), []);
+  assert.deepEqual(asked, ['/routes/EG.json', '/routes/DN.json']);
+
+  const plane = (callsign, lat, lon, onGround = false) => ({ id: callsign, callsign, lat, lon, onGround });
+  const planes = [plane('UAE1', 30, 48), plane('UAE3', 51.47, -0.45, true), plane('UAE5', 6, 100), plane('BAW1', 40, 30), plane('UAE7', 45, 20), plane('UAE2', 45, 20)];
+  assert.deepEqual(onTheWay(planes, legs).map((f) => [f.plane.callsign, f.leg.to.iata, f.landed]), [
+    ['UAE3', 'LHR', true], ['UAE7', 'LHR', false], ['UAE2', 'DXB', false], ['UAE1', 'LHR', false],
+  ]);
 });
 
 test('pilot reports tell how strong the bumps and the ice were', async () => {
