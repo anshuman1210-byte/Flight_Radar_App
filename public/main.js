@@ -1,5 +1,5 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons, addStormIcons } from './icons.js';
+import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons, addStormIcons, addWindIcon } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
@@ -33,6 +33,7 @@ import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './no
 import { nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { stormShapes, stormText } from './storms.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
+import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
 import { LISTS, worldRows } from './world.js';
@@ -316,6 +317,14 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- Drawing ----
 
+/** Hides all layers of a source, or shows them. The map credits only the sources of layers that are not hidden. */
+function showLayers(source, on) {
+  const visibility = on ? 'visible' : 'none';
+  for (const layer of map.getStyle()?.layers ?? []) {
+    if (layer.source === source && (layer.layout?.visibility ?? 'visible') !== visibility) map.setLayoutProperty(layer.id, 'visibility', visibility);
+  }
+}
+
 const collection = (features) => ({ type: 'FeatureCollection', features });
 const visible = (plane) =>
   plane.id === selectedId || compared.some(({ id }) => id === plane.id) || ((!plane.onGround || $('ground').checked) && (!passes || passes(plane)));
@@ -455,6 +464,17 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
     paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  addWindIcon(map, 'wind', '#4d6078', '#fff');
+  addWindIcon(map, 'wind-dark', '#93a6c4', '#111a2e');
+  map.addSource('winds', { type: 'geojson', data: collection([]), attribution: 'Winds: <a href="https://open-meteo.com/">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)' });
+  map.addLayer({
+    id: 'winds', type: 'symbol', source: 'winds',
+    layout: {
+      'icon-image': 'wind', 'icon-size': ['get', 'size'], 'icon-rotate': ['get', 'to'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+      'text-field': ['get', 'text'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-radial-offset': 1.5, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-optional': true,
+    },
+    paint: { 'text-color': '#4d6078', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
   addStormIcons(map, WARNING);
   map.addSource('storms', { type: 'geojson', data: collection([]), attribution: 'Storms: <a href="https://www.gdacs.org/">GDACS</a>' });
   const storm = (part) => ({ source: 'storms', filter: ['==', ['get', 'part'], part] });
@@ -528,6 +548,7 @@ map.on('load', () => {
   showRain();
   showWarnings();
   showStorms();
+  showWinds();
   showGps();
   showAreas();
   showTracks();
@@ -1883,6 +1904,54 @@ function showGps() {
 $('show-gps').addEventListener('change', showGps);
 showScale('gps-key', GPS_LEVELS);
 
+const windsAt = createWinds();
+$('winds-height').append(...HEIGHTS.map(([level]) => new Option('', level)));
+$('winds-height').value = 250; // where most airliners cruise
+try {
+  const level = storage.getItem('winds-height');
+  if (HEIGHTS.some(([known]) => String(known) === level)) $('winds-height').value = level;
+} catch {}
+
+let windsAsked = 0;
+
+async function showWinds() {
+  const asked = ++windsAsked;
+  const on = $('show-winds').checked;
+  for (const option of $('winds-height').options) option.textContent = `At ${heightName(option.value)}`;
+  $('winds-key').textContent = `Arrows show where the wind blows and its speed in ${unitsNow().speed}.`;
+  $('winds-more').hidden = !on;
+  showLayers('winds', on);
+  if (!on) {
+    $('winds-name').textContent = 'High winds';
+    return map.getSource('winds')?.setData(collection([]));
+  }
+  const level = $('winds-height').value;
+  const bounds = map.getBounds();
+  const area = { south: bounds.getSouth(), west: bounds.getWest(), north: bounds.getNorth(), east: bounds.getEast() };
+  let name = 'High winds';
+  let winds;
+  try {
+    winds = await windsAt(level, windGrid(area, innerWidth));
+  } catch {
+    name += ' (not available now)';
+  }
+  if (asked !== windsAsked) return; // something changed while loading
+  $('winds-name').textContent = name;
+  if (winds) map.getSource('winds')?.setData(collection(windShapes(winds)));
+}
+$('show-winds').addEventListener('change', showWinds);
+$('winds-height').addEventListener('change', () => {
+  try {
+    storage.setItem('winds-height', $('winds-height').value);
+  } catch {}
+  showWinds();
+});
+let windsTimer = null;
+map.on('moveend', () => {
+  clearTimeout(windsTimer); // wait until the map is left alone, as every new place counts
+  if ($('show-winds').checked) windsTimer = setTimeout(showWinds, 500);
+});
+
 let storms = [];
 const dayClock = new Intl.DateTimeFormat([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -1914,6 +1983,7 @@ async function showStorms() {
   }));
   const shapes = on ? stormShapes(storms) : [];
   for (const { properties } of shapes) if (properties.time) properties.when = dayClock.format(onThisClock(properties.time));
+  showLayers('storms', on);
   map.getSource('storms')?.setData(collection(shapes));
 }
 $('show-storms').addEventListener('change', showStorms);
@@ -1939,7 +2009,7 @@ async function showDelays() {
   }
   if ($('show-delays').checked !== on) return; // switched while loading
   $('delays-name').textContent = name;
-  for (const id of ['delays', 'delays-name']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  showLayers('delays', on);
   map.getSource('delays')?.setData(collection(late.map(({ place, label }) => ({
     type: 'Feature', properties: { icao: place.icao, iata: place.iata, label }, geometry: { type: 'Point', coordinates: [place.lon, place.lat] },
   }))));
@@ -1968,12 +2038,8 @@ async function showAreas() {
 }
 $('show-areas').addEventListener('change', showAreas);
 
-/** The map credits whatever its visible layers use, and the flight panel uses these areas too. */
-function creditAreas() {
-  const used = $('show-areas').checked || Boolean(selectedId);
-  if (!map.getLayer('areas') || (map.getLayoutProperty('areas', 'visibility') !== 'none') === used) return;
-  for (const id of ['areas', 'areas-name']) map.setLayoutProperty(id, 'visibility', used ? 'visible' : 'none');
-}
+/** The flight panel uses these areas too, so they are credited then. */
+const creditAreas = () => showLayers('areas', $('show-areas').checked || Boolean(selectedId));
 
 let tracks = [];
 
@@ -2072,6 +2138,7 @@ setInterval(() => {
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
   if ($('show-storms').checked) showStorms();
+  if ($('show-winds').checked) showWinds();
   if ($('show-tracks').checked) showTracks();
   if ($('show-delays').checked) showDelays();
   if (airport) loadDelays(airport);
@@ -2413,6 +2480,7 @@ $('units').addEventListener('change', () => {
     }
   }
   scale.setUnit(now.scale);
+  if (map.getSource('winds')) showWinds();
   showUnits();
   showWeather();
   applyFilters();
@@ -2424,6 +2492,7 @@ function showTheme() {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   // The bar around the page on phones, and the title bar of the installed app.
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
+  if (map.getLayer('winds')) map.setLayoutProperty('winds', 'icon-image', dark ? 'wind-dark' : 'wind');
   for (const layer of map.getStyle()?.layers ?? []) {
     for (const [property, color] of Object.entries(darkPaint(layer))) {
       map.setPaintProperty(layer.id, property, dark ? color : lightPaint.get(layer.id)?.[property]);

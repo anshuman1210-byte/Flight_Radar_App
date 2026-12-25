@@ -10,6 +10,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { createWinds, windGrid, windShapes } from '../public/winds.js';
 import { createStorms, stormName, toStorm } from '../server/storms.js';
 import { stormShapes, stormText } from '../public/storms.js';
 import { createFaa, toDelays, toTracks } from '../server/faa.js';
@@ -861,6 +862,33 @@ test('tropical storms with their way so far, forecast and reach', async () => {
   const { storms: [alone, ...others] } = await getStorms();
   assert.deepEqual([alone.name, alone.past, alone.cone, others.length, asked.length], ['Zita', [], null, 0, 2]); // still a place without its shapes
   assert.deepEqual(stormShapes([alone]).map(({ properties }) => properties.part), ['now']);
+});
+
+test('winds over the map, asking only for places not known yet', async () => {
+  const view = { south: 40, west: -5, north: 52, east: 15 };
+  const grid = windGrid(view, 900); // 20 degrees over 900 pixels
+  assert.deepEqual([grid.length, grid[0], grid.at(-1)], [70, [40, -4], [52, 14]]);
+  assert.ok(windGrid({ south: -85, west: -180, north: 85, east: 180 }, 1500).length <= 180);
+  assert.ok(windGrid({ south: 10, west: 170, north: 20, east: 200 }, 900).some(([, lon]) => lon > 180)); // both sides of the date line
+  const asked = [];
+  let clock = 0;
+  let broken = false;
+  const windsAt = createWinds({ now: () => clock, fetch: async (url) => {
+    const places = new URL(url).searchParams.get('longitude').split(',');
+    asked.push(places);
+    if (broken) return new Response('', { status: 429 });
+    const answers = places.map(() => ({ hourly: { wind_speed_250hPa: [50], wind_direction_250hPa: [270] } }));
+    return Response.json(answers.length > 1 ? answers : answers[0]);
+  } });
+  assert.deepEqual(await windsAt(250, [[10, 180], [10, 190]]), [{ lat: 10, lon: 180, speed: 50, from: 270 }, { lat: 10, lon: 190, speed: 50, from: 270 }]);
+  assert.equal((await windsAt(250, [[10, 190], [10, 200]])).length, 2);
+  assert.deepEqual(asked, [['-180', '-170'], ['-160']]);
+  broken = true;
+  clock = 3_600_000; // a new hour has new winds
+  await assert.rejects(windsAt(250, [[10, 180]]));
+  await assert.rejects(windsAt(250, [[10, 180]])); // without asking
+  assert.equal(asked.length, 3);
+  assert.deepEqual(windShapes([{ lat: 1, lon: 2, speed: 50, from: 270 }])[0].properties, { to: 90, size: 1.125, text: '97' });
 });
 
 test('messages tell about each plane once, the most urgent first', () => {

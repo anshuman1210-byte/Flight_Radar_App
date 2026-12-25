@@ -9,6 +9,7 @@ const OWN = {
   'warnings-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   'storms-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   'storms-later': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
+  winds: { 'text-color': '#b8c7dd', 'text-halo-color': SEA },
   areas: { 'line-color': AIR },
   'areas-name': { 'text-color': AIR, 'text-halo-color': SEA },
   'delays-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },

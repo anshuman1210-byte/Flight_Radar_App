@@ -40,6 +40,23 @@ function addPin(map, name, fill, glyph) {
   map.addImage(name, ctx.getImageData(0, 0, 52, 72), { pixelRatio: 2 });
 }
 
+/** An arrow for the wind, pointing north. */
+export function addWindIcon(map, name, color, edge) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 88;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.scale(2, 2);
+  ctx.translate(22, 22);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  const arrow = new Path2D('M0 16V-15M-7-7 0-15 7-7');
+  for (const [ink, width] of [[edge, 6], [color, 2.5]]) {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = width;
+    ctx.stroke(arrow);
+  }
+  map.addImage(name, ctx.getImageData(0, 0, 88, 88), { pixelRatio: 2 });
+}
+
 /** The sign for a tropical storm, whose arms turn the other way south of the equator. */
 export function addStormIcons(map, color) {
   for (const [name, turn] of [['storm-north', 1], ['storm-south', -1]]) {
