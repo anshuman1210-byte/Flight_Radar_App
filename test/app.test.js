@@ -39,7 +39,7 @@ import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.j
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
 import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
 import { readWatched, unwatch, watch, watchName, watchedPlanes } from '../public/watch.js';
-import { cityNear, worldRows } from '../public/world.js';
+import { LISTS, cityNear, surpriseOf, surprises, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
 
@@ -354,6 +354,17 @@ test('the ground below a flight comes from a few height pictures', () => {
   assert.deepEqual([-5, 50, 100, 200].map((time) => groundAt(ground, time)), [0, 100, 200, 200]);
   assert.equal(groundShape(ground, { from: 0, span: 200, top: 400 }), 'M0 40L0.0 40.0L0.0 40.0L150.0 20.0L300.0 20.0L300 40Z');
   assert.equal(groundShape([], { from: 0, span: 200, top: 400 }), '');
+});
+
+test('a surprise is an airline flight in the air that has not come up before', () => {
+  const airports = [{ large: true, lat: 13, lon: 80 }, { large: false, lat: 1, lon: 1 }, { large: true, lat: -17, lon: 179 }];
+  const looks = surprises(airports, () => 0.99);
+  assert.deepEqual(looks.map(({ path }) => path), ['/api/aircraft', '/api/world', '/api/aircraft', '/api/world']);
+  assert.deepEqual(looks[0].query, { south: -19, north: -15, west: 177, east: 180 });
+  assert.ok(surprises(airports).filter(({ query }) => query.list).every(({ query }) => query.list in LISTS));
+  const aircraft = [{ id: 'a', callsign: 'UAE1' }, { id: 'b', callsign: 'N123' }, { id: 'c', callsign: 'SIA2', onGround: true }, { id: 'd' }, { id: 'e', callsign: 'QFA9' }];
+  assert.equal(surpriseOf(aircraft, new Set(['a']), () => 0).id, 'e');
+  assert.equal(surpriseOf(aircraft, new Set(['a', 'e'])), undefined);
 });
 
 test('distances are measured along the shortest line over the globe', () => {

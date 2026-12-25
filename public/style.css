@@ -252,6 +252,7 @@ form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 .boards h3 { padding: 0 8px 2px; font-size: 13px; }
 .boards ul { min-height: 104px; list-style: none; }
 .boards button, .summary button { display: flex; justify-content: space-between; gap: 8px; width: 100%; min-height: 26px; padding: 3px 8px; font-size: 13px; background: none; border: 0; text-align: left; }
+#w-surprise { justify-content: center; width: calc(100% - 16px); min-height: 34px; margin: 4px 8px 8px; font-size: 14px; border: 1px solid var(--ink); border-radius: 3px; }
 .boards button:hover, .summary button:hover, .summary [aria-pressed='true'] { background: var(--field); }
 .boards span, .summary span { color: var(--ink-soft); white-space: nowrap; }
 .airport .note { grid-column: 1 / -1; padding: 0 12px 7px; font-size: 12px; color: var(--ink-soft); }

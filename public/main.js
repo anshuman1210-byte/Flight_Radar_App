@@ -42,7 +42,7 @@ import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
-import { LISTS, worldRows } from './world.js';
+import { LISTS, surpriseOf, surprises, worldRows } from './world.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 addProtocol('clouds', cloudTile);
@@ -2701,6 +2701,32 @@ async function showWorld() {
   }
 }
 $('world').addEventListener('toggle', showWorld);
+
+const surprised = new Set(); // ids of planes, so that each comes up once
+
+$('w-surprise').addEventListener('click', async () => {
+  const button = $('w-surprise');
+  const words = button.textContent;
+  const before = selectedId;
+  button.disabled = true;
+  button.textContent = 'Looking for one';
+  let note = 'None found this time. Try again.';
+  try {
+    for (const { path, query } of surprises(airports)) {
+      const plane = surpriseOf((await api(path, query)).aircraft, surprised);
+      if (!plane) continue;
+      surprised.add(plane.id);
+      note = '';
+      if (selectedId === before) goTo(plane); // unless something else was opened meanwhile
+      break;
+    }
+  } catch (error) {
+    note = `${error.message}${error.retryAfter ? ` Try again in ${waitText(error.retryAfter)}.` : ''}`;
+  }
+  if (note) $('w-note').textContent = note;
+  button.disabled = false;
+  button.textContent = words;
+});
 $('w-list').addEventListener('change', showWorld);
 
 // ---- Measuring distances ----

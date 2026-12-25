@@ -44,3 +44,24 @@ export function worldRows(list, aircraft, airports, view) {
       return { plane, text: [what, city && `near ${city}`].filter(Boolean).join(', ') };
     });
 }
+
+const RARE = ['A388', 'B748', 'B744', 'MD11', 'A124'];
+const AROUND = 2; // degrees around an airport
+
+/** Where to look for a surprise, one after the other until there is one: lists of rare planes and faraway airports, mixed. */
+export function surprises(airports, random = Math.random) {
+  const large = airports.filter((airport) => airport.large);
+  const any = (list) => list[Math.floor(random() * list.length)];
+  const lists = Array.from({ length: 2 }, () => ({ path: '/api/world', query: { list: any(RARE) } }));
+  const places = Array.from({ length: 2 }, () => {
+    const { lat, lon } = any(large);
+    return { path: '/api/aircraft', query: { south: lat - AROUND, north: lat + AROUND, west: Math.max(-180, lon - AROUND), east: Math.min(180, lon + AROUND) } };
+  });
+  return random() < 0.5 ? [lists[0], places[0], lists[1], places[1]] : [places[0], lists[0], places[1], lists[1]];
+}
+
+/** Any airline flight in the air that is not in `seen` yet, or undefined. */
+export function surpriseOf(aircraft, seen, random = Math.random) {
+  const flights = aircraft.filter(({ id, callsign, onGround }) => !onGround && !seen.has(id) && /^[A-Z]{3}\d/.test(callsign ?? ''));
+  return flights[Math.floor(random() * flights.length)];
+}
