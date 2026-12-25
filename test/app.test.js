@@ -30,7 +30,9 @@ import { LANGUAGES, nameTexts } from '../public/names.js';
 import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/ground.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
-import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
+import {
+  chartHint, CHARTS, chartSource, cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle,
+} from '../public/layers.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
@@ -1456,4 +1458,12 @@ test('a plane on the ground is told by its runway, gate or taxiway', () => {
   assert.equal(spotText({ lat: 51.4750, lon: -0.44, speed: 9 }, features), ''); // a taxiway without a name
   assert.ok(Math.abs(metresToLine({ lat: 0, lon: 0 }, [[-1, 0.001], [1, 0.001]]) - 111.2) < 0.1);
   assert.equal(new Set(signLayers.map(({ id }) => id)).size, 3);
+});
+
+test('charts of the US say when they cannot be seen', () => {
+  const denver = { lat: 39.8, lon: -104.7 };
+  assert.equal(chartHint(CHARTS.visual, { ...denver, zoom: 5 }), 'Zoom in to see it.');
+  assert.equal(chartHint(CHARTS.visual, { ...denver, zoom: 9 }), 'Not for navigation.');
+  assert.match(chartHint(CHARTS.high, { lat: 13, lon: 80, zoom: 9 }), /US/);
+  for (const chart of Object.values(CHARTS)) assert.match(chartSource(chart).tiles[0], /^charts:\/\/tiles\.arcgis\.com\/.+\/\{z\}\/\{y\}\/\{x\}$/);
 });

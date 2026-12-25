@@ -25,7 +25,7 @@ import { createHistory } from './history.js';
 import { GRAPH, graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import { groundAt, groundBelow } from './ground.js';
 import {
-  PHOTOS, PHOTO_SEA, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
+  CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
@@ -49,6 +49,7 @@ import { LISTS, surpriseOf, surprises, worldRows } from './world.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 addProtocol('clouds', cloudTile);
+addProtocol('charts', chartTile);
 
 const $ = (id) => document.getElementById(id);
 const MOST = 40; // planes to list at once
@@ -584,6 +585,7 @@ map.on('load', () => {
   }
   showAirports();
   showPhotos();
+  showCharts();
   showNight();
   showClouds();
   showRain();
@@ -2256,6 +2258,40 @@ $('show-photos').addEventListener('change', () => {
   showClouds(); // white clouds would not show on the drawn map
 });
 
+$('charts').append(...Object.entries(CHARTS).map(([id, { name }]) => new Option(name, id)));
+try {
+  const saved = storage.getItem('charts');
+  if (Object.hasOwn(CHARTS, saved ?? '')) $('charts').value = saved;
+} catch {}
+
+/** Lays one of the pilots' charts over the drawn map, under everything the app adds. */
+function showCharts() {
+  const chosen = CHARTS[$('charts').value];
+  if (map.getSource('charts')?.tiles?.[0] !== (chosen && chartSource(chosen).tiles[0])) {
+    if (map.getLayer('charts')) map.removeLayer('charts');
+    if (map.getSource('charts')) map.removeSource('charts');
+    if (chosen) {
+      map.addSource('charts', chartSource(chosen));
+      map.addLayer({ id: 'charts', type: 'raster', source: 'charts' }, 'night');
+    }
+  }
+  if (chosen) map.setPaintProperty('charts', 'raster-brightness-max', isDark() ? 0.7 : 1); // white paper is bright at night
+  hintCharts();
+}
+function hintCharts() {
+  const chosen = CHARTS[$('charts').value];
+  const { lat, lng } = map.getCenter();
+  $('charts-far').hidden = !chosen;
+  if (chosen) $('charts-far').textContent = chartHint(chosen, { zoom: map.getZoom(), lat, lon: lng });
+}
+map.on('moveend', hintCharts);
+$('charts').addEventListener('change', () => {
+  try {
+    storage.setItem('charts', $('charts').value);
+  } catch {}
+  showCharts();
+});
+
 let cloudsShown = '';
 
 async function showClouds() {
@@ -3127,6 +3163,7 @@ $('theme').addEventListener('change', () => {
     storage.setItem('theme', $('theme').value);
   } catch {}
   showTheme();
+  showCharts();
   showClouds(); // white clouds would not show on the light map
 });
 $('names').addEventListener('change', () => {
