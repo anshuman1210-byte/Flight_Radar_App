@@ -30,7 +30,7 @@ import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, 
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
-import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
+import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
@@ -313,6 +313,21 @@ test('a picture shows the plane, the map around it and all credits', () => {
   assert.deepEqual(linesOf('Flights: adsb.lol  (ODbL), The OpenSky Network', 20, letters), ['Flights: adsb.lol', '(ODbL), The OpenSky', 'Network']);
   assert.deepEqual([shortened('Air India', 9, letters), shortened('Air India Express', 10, letters)], ['Air India', 'Air India…']);
   assert.equal(creditText('OpenFreeMap © OpenMapTiles  Data from OpenStreetMap'), 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap (openstreetmap.org/copyright)');
+});
+
+test('a globe turns to a route and shows only its near side', () => {
+  const room = { width: 800, height: 400 };
+  const across = globeFit([[-20, 0], [20, 0]], room, 11);
+  assert.deepEqual(across.center.map(Math.round), [0, 0]);
+  const halfWay = globeRadius(across.zoom, 0) * Math.sin((20 * Math.PI) / 180);
+  assert.ok(Math.abs(halfWay - 400) < 1); // reaches from edge to edge
+  const pacific = globeFit([[170, 10], [-170, 10]], room, 11);
+  assert.equal(Math.round(Math.abs(pacific.center[0])), 180);
+  const farApart = globeFit([[0, 0], [175, 0]], room, 11);
+  assert.ok(globeRadius(farApart.zoom, 0) <= 200.1); // the whole ball fits
+  assert.equal(globeFit([[8, 47], [8, 47]], room, 11).zoom, 11);
+  const reader = { center: { lon: 80, lat: 13 }, zoom: 1.6, height: 700 };
+  assert.deepEqual([{ lon: 77, lat: 28 }, { lon: -100, lat: 40 }, { lon: 175, lat: 13 }].map((place) => facesReader(place, reader)), [true, false, false]);
 });
 
 test('distances are measured along the shortest line over the globe', () => {

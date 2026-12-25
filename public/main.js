@@ -6,7 +6,7 @@ import {
   BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
-import { boundsOf, circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
+import { boundsOf, circleFor, distanceNm, facesReader, globeFit, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
   LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
@@ -110,13 +110,14 @@ function savedView() {
 }
 
 const isDark = () => $('theme').value === 'dark';
+const shapeOfEarth = () => ($('show-globe').checked ? 'globe' : 'mercator');
 const lightPaint = new Map(); // layer id -> its colours on the light map
 
 /** Runs before the map first shows, so a dark map does not start with a white flash. */
 function dressed(_, style) {
   const layers = style.layers.map((layer) => (layer.id === 'water' ? { ...layer, paint: { ...layer.paint, 'fill-color': '#bcd6e6' } } : layer));
   for (const { id, paint } of layers) lightPaint.set(id, paint ?? {});
-  return { ...style, layers: isDark() ? darkened(layers) : layers };
+  return { ...style, projection: { type: shapeOfEarth() }, layers: isDark() ? darkened(layers) : layers };
 }
 
 const map = new MapView({
@@ -738,12 +739,15 @@ map.on('dragstart', () => follow(false));
 
 // ---- Selected flight ----
 
+const NO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
+
 /** Where the open panel reaches the middle of the map, centre planes in the space above it. */
 function clearOfPanel() {
   if (wall) return [0, 0]; // boards have a place of their own
   const panel = $('strip').hidden ? $('airport') : $('strip');
   const { right, height } = panel.getBoundingClientRect();
-  return [0, right > innerWidth / 2 ? -height / 2 : 0];
+  const { top, bottom, left, right: end } = map.getPadding(); // a globe that was moved aside stays there
+  return [(end - left) / 2, (right > innerWidth / 2 ? -height / 2 : 0) + (bottom - top) / 2];
 }
 
 let untouched = false; // whether the reader has left the map alone since opening a flight or airport
@@ -765,6 +769,7 @@ function keepClear() {
 const panelWatch = new ResizeObserver(() => {
   const height = Math.max($('strip').offsetHeight, $('airport').offsetHeight);
   document.documentElement.style.setProperty('--panel', `${height}px`); // the search box ends above it
+  if (!height && Object.values(map.getPadding()).some(Boolean)) map.easeTo({ padding: NO_PADDING, animate: !calm.matches });
   keepClear();
 });
 panelWatch.observe($('strip'));
@@ -907,6 +912,11 @@ function fitTo(points) {
   const [across, down] = [fits('left', 'right', innerWidth - 120), fits('top', 'bottom', innerHeight - 80)];
   for (const side of ['left', 'right']) padding[side] *= across;
   for (const side of ['top', 'bottom']) padding[side] *= down;
+  if (shapeOfEarth() === 'globe') {
+    // Turning a small globe cannot move its places out from behind a panel, so the globe itself moves.
+    const room = { width: innerWidth - padding.left - padding.right, height: innerHeight - padding.top - padding.bottom };
+    return map.easeTo({ ...globeFit(points, room, 11), padding, duration: 1500, animate: !calm.matches });
+  }
   const bounds = boundsOf(points);
   if (bounds[0][0] < -180 || bounds[1][0] > 180) map.setRenderWorldCopies(true); // both sides of the date line at once
   map.fitBounds(bounds, { padding, maxZoom: 11, animate: !calm.matches });
@@ -1494,6 +1504,7 @@ async function keepAwake() {
 /** `tour` lists airports, or flights as { id, callsign, name }. */
 function openWall(tour, flying = false) {
   replay(null);
+  map.setPadding(NO_PADDING);
   wall = { tour, flying, since: Date.now(), stop: 0 };
   document.body.classList.add('wall');
   document.body.classList.toggle('flying', flying);
@@ -2155,6 +2166,16 @@ function showNight() {
   map.getSource('night')?.setData(collection(on ? [night] : []));
 }
 $('show-night').addEventListener('change', showNight);
+
+/** The flat map stretches places near the poles. The globe shows them in their real size, and close up both look alike. */
+function showGlobe() {
+  document.documentElement.dataset.earth = shapeOfEarth();
+  if (map.isStyleLoaded()) map.setProjection({ type: shapeOfEarth() }); // otherwise the style starts with it
+  map.setPadding(NO_PADDING);
+  map.setMinZoom(shapeOfEarth() === 'globe' ? 0 : 1);
+}
+showGlobe();
+$('show-globe').addEventListener('change', showGlobe);
 
 async function showRain() {
   const on = $('show-rain').checked;
@@ -2849,7 +2870,9 @@ for (const list of document.querySelectorAll('.finder details')) list.addEventLi
 
 function inView() {
   const area = view();
-  return [...shown().values()].filter((p) => p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east);
+  const { lng: lon, lat } = map.getCenter();
+  const reader = shapeOfEarth() === 'globe' && { center: { lon, lat }, zoom: map.getZoom(), height: innerHeight };
+  return [...shown().values()].filter((p) => p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east && (!reader || facesReader(p, reader)));
 }
 
 let summaryShown = '';

@@ -91,6 +91,36 @@ export function needsLoad(area, view, loadedFor) {
   return Boolean(circleFor(loadedFor).partial) && !circleFor(view).partial;
 }
 
+/** A place as a point on a ball of size one. */
+const onBall = (lon, lat) => [Math.cos(lat * RAD) * Math.cos(lon * RAD), Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD)];
+const TILE = 512; // pixels around the equator at zoom 0
+
+/** How far the globe reaches from its middle, in pixels. */
+export const globeRadius = (zoom, lat) => (TILE * 2 ** zoom) / (2 * Math.PI * Math.cos(lat * RAD));
+
+/** The middle and zoom at which a globe shows a path of [longitude, latitude] places in a space of this size. */
+export function globeFit(path, { width, height }, closest) {
+  const spots = path.map(([lon, lat]) => onBall(lon, lat));
+  const [x, y, z] = [0, 1, 2].map((i) => spots.reduce(([low, high], spot) => [Math.min(low, spot[i]), Math.max(high, spot[i])], [1, -1])).map(([low, high]) => low + high);
+  const middle = { lon: Math.atan2(y, x) / RAD, lat: Math.min(80, Math.max(-80, Math.atan2(z, Math.hypot(x, y)) / RAD)) };
+  const [east, north, up] = [onBall(middle.lon + 90, 0), onBall(middle.lon, middle.lat + 90), onBall(middle.lon, middle.lat)];
+  const along = (spot, axis) => spot[0] * axis[0] + spot[1] * axis[1] + spot[2] * axis[2];
+  const most = (axis) => Math.max(1e-6, ...spots.map((spot) => Math.abs(along(spot, axis))));
+  const behind = spots.some((spot) => along(spot, up) < 0.2); // close to the edge or past it, so show the whole ball
+  const radius = Math.min(width / 2 / (behind ? 1 : most(east)), height / 2 / (behind ? 1 : most(north)));
+  const zoom = Math.log2((radius * 2 * Math.PI * Math.cos(middle.lat * RAD)) / TILE);
+  return { center: [middle.lon, middle.lat], zoom: Math.min(closest, zoom) };
+}
+
+const EYE = 1.5; // the map library looks from this many map heights away
+
+/** Whether a place is on the side of the globe that faces the reader. */
+export function facesReader(place, { center, zoom, height }) {
+  const [a, b] = [onBall(place.lon, place.lat), onBall(center.lon, center.lat)];
+  const radius = globeRadius(zoom, center.lat);
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > radius / (radius + EYE * height);
+}
+
 /** Points along the shortest path between two places. */
 export function greatCircle(a, b, steps = 48) {
   const angle = distanceNm(a, b) / EARTH_NM;
