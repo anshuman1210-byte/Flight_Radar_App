@@ -30,7 +30,7 @@ import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, 
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
-import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
+import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
@@ -288,6 +288,14 @@ test('flights between two airports', async (t) => {
   assert.deepEqual(onTheWay(planes, legs).map((f) => [f.plane.callsign, f.leg.to.iata, f.landed]), [
     ['UAE3', 'LHR', true], ['UAE7', 'LHR', false], ['UAE2', 'DXB', false], ['UAE1', 'LHR', false],
   ]);
+});
+
+test('a route listed backwards is turned round', () => {
+  const route = { origin: { code: 'LHR', lat: 51.47, lon: -0.45 }, destination: { code: 'KUL', lat: 2.75, lon: 101.7 } };
+  const [kualaLumpur, london, arabia, nearKualaLumpur] = [{ lat: 2.8, lon: 101.6 }, { lat: 51.4, lon: -0.5 }, { lat: 25, lon: 50 }, { lat: 2.9, lon: 101.8 }];
+  assert.deepEqual(['origin', 'destination'].map((end) => turnedRoute(route, kualaLumpur, arabia)[end].code), ['KUL', 'LHR']);
+  assert.equal(turnedRoute(route, london, arabia), route);
+  assert.equal(turnedRoute(route, kualaLumpur, nearKualaLumpur), route); // seen only as it lands
 });
 
 test('distances are measured along the shortest line over the globe', () => {
@@ -968,7 +976,8 @@ test('the full-screen board tours the saved airports', () => {
   assert.deepEqual([0, 59.5, 60, 185].map((s) => stopAt(s, 3)), [{ stop: 0, left: 60 }, { stop: 0, left: 1 }, { stop: 1, left: 60 }, { stop: 0, left: 55 }]);
   const chennai = { iata: 'MAA', icao: 'VOMM' };
   const route = { origin: { code: 'DEL', city: 'Delhi' }, destination: { code: 'MAA', city: 'Chennai' } };
-  assert.deepEqual([otherEnd(route, chennai, true), otherEnd(route, chennai, false), otherEnd(null, chennai, true)], ['Delhi', '', '']);
+  const dubai = { iata: 'DXB', icao: 'OMDB' };
+  assert.deepEqual([otherEnd(route, chennai), otherEnd(route, dubai), otherEnd(null, chennai)], ['Delhi', '', '']);
   const plane = { id: 'abc123', callsign: '', registration: 'VT-ABC', type: 'A20N' };
   assert.deepEqual(boardRows([{ plane, miles: 3 }, { plane, miles: 5 }], 1), [{ plane, miles: 3, name: 'VT-ABC', type: 'Airbus A320neo' }]);
 });

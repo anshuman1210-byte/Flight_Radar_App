@@ -6,7 +6,7 @@ import {
   BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
-import { boundsOf, circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress } from './geo.js';
+import { boundsOf, circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
   LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
@@ -848,6 +848,7 @@ async function loadPath(id, tries = 3) {
     }
     showStrip();
     trail = joined(path, trail);
+    turnRoute();
     if (partial) again(20);
   } catch (error) {
     if (error.retryAfter <= 120) again(error.retryAfter);
@@ -942,6 +943,21 @@ async function loadRoute(plane) {
     return;
   }
   route = found;
+  placeEnds();
+  turnRoute();
+}
+
+/** Once the path is known, it shows whether the route is listed backwards. */
+function turnRoute() {
+  const plane = shown().get(selectedId);
+  if (!route || !plane || !trail.length) return;
+  const turned = turnedRoute(route, trail[0], plane);
+  if (turned === route) return;
+  route = turned;
+  placeEnds();
+}
+
+function placeEnds() {
   place($('s-from'), route.origin);
   place($('s-to'), route.destination);
   const lands = document.createElement('span');
@@ -1521,7 +1537,7 @@ function showWall() {
     say(`b-${board}-title`, BOARDS[board][0]);
     const rows = boardRows(traffic[board], 9);
     $(`b-${board}`).replaceChildren(...(rows.length ? rows.map(({ plane, miles, name, type }) => boardLine(
-      name, otherEnd(endsOf(plane.callsign), airport, board === 'arriving'), type, distanceText(miles), altitudeText(plane))) : [boardLine('None right now')]));
+      name, otherEnd(endsOf(plane.callsign), airport), type, distanceText(miles), altitudeText(plane))) : [boardLine('None right now')]));
   }
 }
 

@@ -120,3 +120,13 @@ export function routeProgress(route, plane) {
   if (flown + left > direct * 1.3 + 100) return null;
   return { left, fraction: flown + left ? flown / (flown + left) : 0 };
 }
+
+/**
+ * The route the right way round. Lists have some routes backwards, which shows when a flight began at its destination
+ * and is well away from it by now. `start` is where its path begins.
+ */
+export function turnedRoute(route, start, plane) {
+  const away = distanceNm(route.destination, start);
+  const backwards = away < 40 && distanceNm(route.origin, start) > 80 && distanceNm(route.destination, plane) > away + 30;
+  return backwards ? { ...route, origin: route.destination, destination: route.origin } : route;
+}

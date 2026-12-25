@@ -13,11 +13,11 @@ export function tourOf(open, saved) {
 /** Which stop of the tour it is, `seconds` after it began, and how long until the next. */
 export const stopAt = (seconds, stops) => ({ stop: Math.floor(seconds / STAY) % stops, left: STAY - (Math.floor(seconds) % STAY) });
 
-/** Where a flight comes from or goes to. Callsigns also fly other routes, so this has to fit the airport. */
-export function otherEnd(route, airport, arriving) {
-  if (!route) return '';
-  const [here, there] = arriving ? [route.destination, route.origin] : [route.origin, route.destination];
-  return [airport.iata, airport.icao].includes(here.code) ? there.city : '';
+/** The city at the other end of a flight that lands at an airport or leaves it. Callsigns also fly other routes, so the airport has to be on this one. */
+export function otherEnd(route, airport) {
+  const isHere = ({ code }) => [airport.iata, airport.icao].includes(code);
+  const ends = route ? [route.origin, route.destination] : [];
+  return ends.some(isHere) ? ends.find((end) => !isHere(end))?.city ?? '' : '';
 }
 
 /** The lines of a board, nearest planes first. */
