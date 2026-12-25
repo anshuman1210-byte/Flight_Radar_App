@@ -5,7 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#fff" />
     <title>Flight radar</title>
-    <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'; } catch {}</script>
+    <script>
+      const look = new URLSearchParams(location.search); // of the small map for other websites
+      if (look.has('embed')) Object.assign(document.documentElement.dataset, { embed: '', theme: look.get('theme') === 'dark' ? 'dark' : 'light' });
+      else try { document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'; } catch {}
+    </script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-full-180.png" />
     <link rel="manifest" href="/app.webmanifest" />
@@ -15,6 +19,7 @@
   </head>
   <body>
     <main id="map" aria-label="Live flight map"></main>
+    <a id="full-map" target="_blank" rel="noopener" hidden>Open in Flight radar</a>
 
     <section class="finder" aria-label="Find a flight">
       <h1>Flight radar</h1>
@@ -115,13 +120,29 @@
         <summary>Alerts</summary>
         <div class="summary">
           <p>Points out planes in the air around the map from any of these.</p>
-          <form id="x-form">
+          <form id="x-form" class="add">
             <input id="x-text" list="airlines" aria-label="Airline, aircraft type or registration" placeholder="Like Emirates or A380" maxlength="80" autocomplete="off" spellcheck="false" />
             <button>Add</button>
           </form>
-          <ul id="x-list"></ul>
+          <ul id="x-list" class="removable"></ul>
           <label id="x-messages" hidden><input id="x-notify" type="checkbox" /> Send me notifications while this page is out of sight</label>
           <p id="x-note" aria-live="polite" hidden></p>
+        </div>
+      </details>
+      <details id="places" name="tools">
+        <summary>Saved places</summary>
+        <div class="summary">
+          <p>Keeps this part of the map under a name, on this device only.</p>
+          <form id="m-form" class="add">
+            <input id="m-name" aria-label="Name for this part of the map" maxlength="40" autocomplete="off" />
+            <button>Save</button>
+          </form>
+          <ul id="m-list" class="removable"></ul>
+          <div class="pair">
+            <button id="m-link" type="button">Copy link</button>
+            <button id="m-embed" type="button">Copy website code</button>
+          </div>
+          <p>The code puts this view on another website as a small live map.</p>
         </div>
       </details>
       <div id="alerts" aria-live="polite" hidden></div>
@@ -146,6 +167,13 @@
             <label><input id="show-clouds" type="checkbox" /> <span id="clouds-name">Clouds</span></label>
             <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
             <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
+            <label><input id="show-winds" type="checkbox" /> <span id="winds-name">High winds</span></label>
+            <div id="winds-more" hidden>
+              <select id="winds-height" aria-label="Height of the winds"></select>
+              <p id="winds-key" class="scale"></p>
+            </div>
+            <label><input id="show-storms" type="checkbox" /> <span id="storms-name">Tropical storms</span></label>
+            <div id="storms-go" hidden></div>
           </details>
           <details id="air-layers">
             <summary>Airspace</summary>
@@ -254,6 +282,7 @@
       <div class="actions">
         <button id="a-save" type="button" aria-pressed="false">Save</button>
         <button id="a-share" type="button">Copy link</button>
+        <button id="a-wall" type="button">Full screen</button>
         <button id="a-close" type="button">Close</button>
       </div>
       <p id="a-runways" class="air" hidden><span id="a-runway-list"></span> <span id="a-runway-wind"></span> <b id="a-runway-use" hidden></b></p>
@@ -264,6 +293,27 @@
         <div><h3 id="a-ground-title"></h3><ul id="a-ground"></ul></div>
       </div>
       <p class="note">Worked out from live positions, not airline timetables.</p>
+    </section>
+
+    <section id="wall" aria-label="Airport board" hidden>
+      <header>
+        <div>
+          <h2 id="b-name"></h2>
+          <p id="b-place"></p>
+        </div>
+        <p id="b-clock"></p>
+      </header>
+      <p id="b-weather"></p>
+      <p id="b-news"></p>
+      <h3 id="b-arriving-title"></h3>
+      <table><tbody id="b-arriving"></tbody></table>
+      <h3 id="b-departed-title"></h3>
+      <table><tbody id="b-departed"></tbody></table>
+      <footer>
+        <p id="b-next"></p>
+        <p>Worked out from live positions, not airline timetables.</p>
+      </footer>
+      <button id="b-close" type="button">Close</button>
     </section>
 
     <dialog id="cockpit" aria-labelledby="c-name">

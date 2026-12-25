@@ -40,6 +40,46 @@ function addPin(map, name, fill, glyph) {
   map.addImage(name, ctx.getImageData(0, 0, 52, 72), { pixelRatio: 2 });
 }
 
+/** An arrow for the wind, pointing north. */
+export function addWindIcon(map, name, color, edge) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 88;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.scale(2, 2);
+  ctx.translate(22, 22);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  const arrow = new Path2D('M0 16V-15M-7-7 0-15 7-7');
+  for (const [ink, width] of [[edge, 6], [color, 2.5]]) {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = width;
+    ctx.stroke(arrow);
+  }
+  map.addImage(name, ctx.getImageData(0, 0, 88, 88), { pixelRatio: 2 });
+}
+
+/** The sign for a tropical storm, whose arms turn the other way south of the equator. */
+export function addStormIcons(map, color) {
+  for (const [name, turn] of [['storm-north', 1], ['storm-south', -1]]) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 72;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.scale(2 * turn, 2);
+    ctx.translate(18 * turn, 18);
+    ctx.lineCap = 'round';
+    const arms = new Path2D('M7 0C7 9 0 14-9 14M-7 0C-7-9 0-14 9-14');
+    const eye = new Path2D('M-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0');
+    for (const [ink, width] of [['#fff', 7], [color, 3.5]]) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = width;
+      ctx.stroke(arms);
+      ctx.stroke(eye);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.fill(new Path2D('M-4.5 0a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0'));
+    map.addImage(name, ctx.getImageData(0, 0, 72, 72), { pixelRatio: 2 });
+  }
+}
+
 /** Radio beacons, drawn like on pilots' charts: a hexagon, a square and a ring of dots. */
 export function addBeaconIcons(map, color) {
   const draw = {

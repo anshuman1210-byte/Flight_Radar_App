@@ -10,6 +10,10 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { boardRows, otherEnd, stopAt, tourOf } from '../public/wall.js';
+import { createWinds, windGrid, windShapes } from '../public/winds.js';
+import { createStorms, stormName, toStorm } from '../server/storms.js';
+import { stormShapes, stormText } from '../public/storms.js';
 import { createFaa, toDelays, toTracks } from '../server/faa.js';
 import { delayLabel, delayText, reasonText } from '../public/delays.js';
 import { SourceError } from '../server/shared.js';
@@ -20,6 +24,7 @@ import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/grap
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
+import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
@@ -803,6 +808,103 @@ test('the FAA is asked once for everyone, and left alone for a minute after a fa
   assert.deepEqual(await Promise.all([getTracks(), getTracks()]), [{ tracks: [] }, { tracks: [] }]);
   assert.equal(calls, 2);
   assert.deepEqual((await handleApi({ getTracks }, new URL('http://x/api/tracks'))).body, { tracks: [] });
+});
+
+test('parts of the map are kept under a name and shared as links', () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  const home = { name: 'Home', lat: 12.99, lon: 80.17, zoom: 8.5 };
+  assert.deepEqual(savePlace(storage, { ...home, name: '  Home ' }), [home]);
+  assert.deepEqual(savePlace(storage, { ...home, name: 'Alps', lat: 46.5 }).map(({ name }) => name), ['Alps', 'Home']);
+  assert.deepEqual(savePlace(storage, { ...home, name: 'HOME', zoom: 5 }).map(({ name, zoom }) => [name, zoom]), [['HOME', 5], ['Alps', 8.5]]);
+  assert.equal(savePlace(storage, { ...home, name: ' ' }).length, 2);
+  assert.deepEqual(removePlace(storage, 'alps').map(({ name }) => name), ['HOME']);
+  kept.set('places', '[{"name":"Bad","lat":"x"},null,3]');
+  assert.deepEqual([readPlaces(storage), readPlaces(null), savePlace(null, home)], [[], [], []]);
+  assert.equal(viewLink(home), '#map=12.9900,80.1700,8.5');
+  assert.deepEqual(viewFrom('#map=-12.99,-80.17,8.5'), { lat: -12.99, lon: -80.17, zoom: 8.5 });
+  assert.deepEqual(['', '#map=', '#map=1,2', '#map=99,2,3', '#map=1,2,3x', '#map=1.2.3,2,3', '#airport=VOMM'].map(viewFrom), Array(7).fill(null));
+  assert.equal(
+    embedCode('https://radar.test/', home, { theme: 'dark', units: 'metric' }),
+    '<iframe src="https://radar.test/?embed&amp;theme=dark&amp;units=metric#map=12.9900,80.1700,8.5" title="Live flights" style="width: 100%; height: 450px; border: 0" loading="lazy"></iframe>',
+  );
+  assert.ok(embedCode('https://radar.test/', home, { theme: 'light', units: 'aviation' }).includes('"https://radar.test/?embed#map='));
+  const airports = [{ city: 'Chennai', lat: 12.99, lon: 80.17, large: true }, { city: 'Arakkonam', lat: 13.07, lon: 79.69 }];
+  assert.deepEqual([nameFor({ lat: 13, lon: 79.9 }, airports), nameFor({ lat: 13.07, lon: 79.7 }, airports), nameFor({ lat: 0, lon: -30 }, airports)], ['Chennai', 'Arakkonam', '']);
+});
+
+test('tropical storms with their way so far, forecast and reach', async () => {
+  const circle = (lon, lat) => [[[lon, lat - 0.03], [lon + 0.03, lat], [lon, lat + 0.03], [lon - 0.03, lat], [lon, lat - 0.03]]];
+  const shape = (Class, coordinates, more) => ({ properties: { Class, ...more }, geometry: { coordinates } });
+  const event = (name, more) => ({
+    properties: {
+      eventtype: 'TC', eventid: 7, episodeid: 2, eventname: name, iscurrent: 'true', todate: '2026-12-31T18:00:00',
+      severitydata: { severity: 120.3696, severitytext: 'Tropical Storm (maximum wind speed of 120 km/h)' }, ...more,
+    },
+    geometry: { type: 'Point', coordinates: [179.5, -14.9] },
+  });
+  const shapes = [
+    shape('Point_Polygon_Point_0', circle(178, -14), { polygonlabel: '31/12 06:00 UTC' }),
+    shape('Point_Polygon_Point_2', circle(-179, -16), { polygonlabel: '01/01 06:00 UTC' }), // next year, and past the date line
+    shape('Point_Polygon_Point_1', circle(179.5, -14.9), { polygonlabel: '31/12 18:00 UTC' }),
+    shape('Poly_Green', circle(179.5, -14.9), { featuretype: 'WindRadii', polygondate: '2026-12-31T18:00:00' }),
+    shape('Poly_Cones', circle(-179.5, -15), {}),
+  ];
+  const at = (text) => Date.parse(text) / 1000;
+  const zita = toStorm(event('ZITA-26'), shapes);
+  assert.deepEqual([zita.name, zita.kind, zita.time, zita.at, zita.link], ['Zita', 'Tropical storm', at('2026-12-31T18:00Z'), [179.5, -14.9], 'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=7']);
+  assert.deepEqual([zita.past, zita.ahead], [[{ time: at('2026-12-31T06:00Z'), place: [178, -14] }], [{ time: at('2027-01-01T06:00Z'), place: [181, -16] }]]);
+  assert.ok(zita.cone.every(([lon]) => lon > 180) && zita.windy.length > 1);
+  assert.deepEqual(['IN-FA-26', 'THREE-C-26', '03-20262027-27'].map(stormName), ['In-fa', 'Three-C', 'Storm 3']);
+  assert.deepEqual(stormShapes([zita]).map(({ properties: { part }, geometry: { type } }) => `${part} ${type}`), ['cone Polygon', 'windy Polygon', 'past LineString', 'ahead LineString', 'later Point', 'now Point']);
+  const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(5, 16);
+  assert.equal(stormText(zita, clock), 'Tropical storm, winds up to 65 kt so far. Reported at 12-31T18:00. The dashed line is its forecast until 01-01T06:00, and the shape around it shows how sure that is.');
+
+  const asked = [];
+  const { getStorms } = createStorms({ fetch: async (url) => {
+    asked.push(url);
+    return url.includes('getgeometry') ? new Response('', { status: 500 }) : Response.json({ features: [event('OLD-26', { iscurrent: 'false' }), event('ZITA-26')] });
+  } });
+  const { storms: [alone, ...others] } = await getStorms();
+  assert.deepEqual([alone.name, alone.past, alone.cone, others.length, asked.length], ['Zita', [], null, 0, 2]); // still a place without its shapes
+  assert.deepEqual(stormShapes([alone]).map(({ properties }) => properties.part), ['now']);
+});
+
+test('winds over the map, asking only for places not known yet', async () => {
+  const view = { south: 40, west: -5, north: 52, east: 15 };
+  const grid = windGrid(view, 900); // 20 degrees over 900 pixels
+  assert.deepEqual([grid.length, grid[0], grid.at(-1)], [70, [40, -4], [52, 14]]);
+  assert.ok(windGrid({ south: -85, west: -180, north: 85, east: 180 }, 1500).length <= 180);
+  assert.ok(windGrid({ south: 10, west: 170, north: 20, east: 200 }, 900).some(([, lon]) => lon > 180)); // both sides of the date line
+  const asked = [];
+  let clock = 0;
+  let broken = false;
+  const windsAt = createWinds({ now: () => clock, fetch: async (url) => {
+    const places = new URL(url).searchParams.get('longitude').split(',');
+    asked.push(places);
+    if (broken) return new Response('', { status: 429 });
+    const answers = places.map(() => ({ hourly: { wind_speed_250hPa: [50], wind_direction_250hPa: [270] } }));
+    return Response.json(answers.length > 1 ? answers : answers[0]);
+  } });
+  assert.deepEqual(await windsAt(250, [[10, 180], [10, 190]]), [{ lat: 10, lon: 180, speed: 50, from: 270 }, { lat: 10, lon: 190, speed: 50, from: 270 }]);
+  assert.equal((await windsAt(250, [[10, 190], [10, 200]])).length, 2);
+  assert.deepEqual(asked, [['-180', '-170'], ['-160']]);
+  broken = true;
+  clock = 3_600_000; // a new hour has new winds
+  await assert.rejects(windsAt(250, [[10, 180]]));
+  await assert.rejects(windsAt(250, [[10, 180]])); // without asking
+  assert.equal(asked.length, 3);
+  assert.deepEqual(windShapes([{ lat: 1, lon: 2, speed: 50, from: 270 }])[0].properties, { to: 90, size: 1.125, text: '97' });
+});
+
+test('the full-screen board tours the saved airports', () => {
+  assert.deepEqual([tourOf('A', []), tourOf('A', ['B', 'C']), tourOf('B', ['A', 'B', 'C'])], [['A'], ['A', 'B', 'C'], ['B', 'C', 'A']]);
+  assert.deepEqual([0, 59.5, 60, 185].map((s) => stopAt(s, 3)), [{ stop: 0, left: 60 }, { stop: 0, left: 1 }, { stop: 1, left: 60 }, { stop: 0, left: 55 }]);
+  const chennai = { iata: 'MAA', icao: 'VOMM' };
+  const route = { origin: { code: 'DEL', city: 'Delhi' }, destination: { code: 'MAA', city: 'Chennai' } };
+  assert.deepEqual([otherEnd(route, chennai, true), otherEnd(route, chennai, false), otherEnd(null, chennai, true)], ['Delhi', '', '']);
+  const plane = { id: 'abc123', callsign: '', registration: 'VT-ABC', type: 'A20N' };
+  assert.deepEqual(boardRows([{ plane, miles: 3 }, { plane, miles: 5 }], 1), [{ plane, miles: 3, name: 'VT-ABC', type: 'Airbus A320neo' }]);
 });
 
 test('messages tell about each plane once, the most urgent first', () => {

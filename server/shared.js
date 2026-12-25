@@ -53,3 +53,19 @@ export function createGate(now) {
     },
   };
 }
+
+/** For services that answer in JSON. Each reader has a gate of its own, as one failing says nothing about the others. */
+export function createReader(fetch, now) {
+  return (problem, isRight) => {
+    const gate = createGate(now);
+    return async (url) => {
+      gate.check();
+      try {
+        const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(10_000) });
+        const body = res.ok && (await res.json());
+        if (isRight(body)) return body;
+      } catch {} // no answer in time, or half of one
+      throw gate.close(502, problem, 60);
+    };
+  };
+}
