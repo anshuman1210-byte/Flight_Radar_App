@@ -3,11 +3,14 @@
 // Each file holds the airports that start with the same two letters:
 //   { "EGLL": { "OMDB": "BAW105,107 UAE2,4|BAW104,106 UAE1,3" } }
 // The part before the bar flies from the first airport to the second, and the part after it flies back.
+// Also rebuilds public/flights/, with a file for each airline that tells the numbers it uses on a way: { "OMDB-EGLL": "1,3,5" }.
+// Its codes.json turns the two-letter codes on tickets into the three letters of callsigns, busiest first: { "BA": "BAW SHT" }.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 
 const LIST = 'https://codeload.github.com/vradarserver/standing-data/tar.gz/refs/heads/main';
 const folder = new URL('../public/routes/', import.meta.url);
+const byAirline = new URL('../public/flights/', import.meta.url);
 
 /** The files in a tar archive, as [name, text]. Each has a header of 512 bytes and is filled up to a multiple of that. */
 function* filesIn(tar) {
@@ -35,12 +38,27 @@ const res = await fetch(LIST);
 if (!res.ok) throw new Error(`GitHub returned an error (${res.status}).`);
 
 const pairs = new Map(); // "EGLL OMDB" -> callsigns there and back
+const airlines = new Map(); // "UAE" -> "OMDB-EGLL" -> numbers
+const tickets = []; // ["EK", "UAE"]
 for (const [name, text] of filesIn(gunzipSync(await res.arrayBuffer()))) {
+  if (/\/airlines\/schema-01\/.*\.csv$/.test(name)) {
+    for (const line of text.split(/\r?\n/)) {
+      const [icao, iata] = line.split(',').slice(-4);
+      if (/^[A-Z]{3}$/.test(icao) && /^[A-Z0-9]{2}$/.test(iata)) tickets.push([iata, icao]);
+    }
+  }
   if (!/\/routes\/schema-01\/.*\.csv$/.test(name)) continue;
   for (const line of text.split(/\r?\n/)) {
     const [callsign, , , , places = ''] = line.split(',');
     if (!/^[A-Z]{3}[A-Z0-9]{1,5}$/.test(callsign)) continue;
     const stops = places.split('-');
+    if (stops.length > 1 && stops.every((stop, i) => known.has(stop) && stop !== stops[i - 1])) {
+      const airline = callsign.slice(0, 3);
+      if (!airlines.has(airline)) airlines.set(airline, new Map());
+      const ways = airlines.get(airline);
+      if (!ways.has(places)) ways.set(places, []);
+      ways.get(places).push(callsign.slice(3));
+    }
     for (let i = 1; i < stops.length; i++) {
       const [from, to] = [stops[i - 1], stops[i]];
       if (from === to || !known.has(from) || !known.has(to)) continue;
@@ -66,4 +84,21 @@ for (const [name, airports] of files) {
   const lines = Object.entries(airports).map(([airport, others]) => `${JSON.stringify(airport)}: ${JSON.stringify(others)}`);
   await writeFile(new URL(`${name}.json`, folder), `{\n${lines.join(',\n')}\n}\n`);
 }
+
+const flightsOf = (airline) => [...(airlines.get(airline)?.values() ?? [])].flat().length;
+await rm(byAirline, { recursive: true, force: true });
+await mkdir(byAirline);
+airlines.delete('CON'); // Windows cannot store a file with this name, and the airline has two flights
+for (const [airline, ways] of airlines) {
+  const lines = [...ways].sort(([a], [b]) => (a < b ? -1 : 1)).map(([way, numbers]) => `${JSON.stringify(way)}: ${JSON.stringify(numbers.sort().join())}`);
+  await writeFile(new URL(`${airline}.json`, byAirline), `{\n${lines.join(',\n')}\n}\n`);
+}
+// Airlines share their two letters with their branches, and with airlines that are gone.
+const codes = new Map();
+for (const [iata, icao] of tickets.sort(([, a], [, b]) => flightsOf(b) - flightsOf(a))) {
+  if (flightsOf(icao) && !codes.get(iata)?.includes(icao)) codes.set(iata, [...(codes.get(iata) ?? []), icao]);
+}
+const rows = [...codes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([iata, icaos]) => [iata, icaos.slice(0, 3).join(' ')]);
+await writeFile(new URL('codes.json', byAirline), `${JSON.stringify(Object.fromEntries(rows), null, 1)}\n`);
+console.log(`Saved the flights of ${airlines.size} airlines, with ${codes.size} codes for tickets.`);
 console.log(`Saved ${pairs.size} pairs of airports in ${files.size} files.`);

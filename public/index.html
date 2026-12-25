@@ -28,6 +28,53 @@
         <input id="query" type="search" placeholder="Find a flight or airport" autocomplete="off" spellcheck="false" />
       </form>
       <div id="results" hidden></div>
+      <details id="mine" name="tools">
+        <summary>Where is my plane?</summary>
+        <div class="summary">
+          <p>Enter a flight you will take. This finds the plane for it, where that is now, and what it has to fly before.</p>
+          <form id="m-form" class="add log">
+            <label>Flight or callsign
+              <input id="m-flight" placeholder="Like EK544" maxlength="10" autocomplete="off" spellcheck="false" required />
+            </label>
+            <label>Registration, if known
+              <input id="m-plane" placeholder="Like A6-EPA" maxlength="10" autocomplete="off" spellcheck="false" />
+            </label>
+            <label>Day you leave
+              <input id="m-day" type="date" />
+            </label>
+            <label>Time there, if known
+              <input id="m-time" type="time" />
+            </label>
+            <label id="m-parts" class="wide" hidden>Your part of this flight
+              <select id="m-part"></select>
+            </label>
+            <label class="m-end" hidden>From
+              <input id="m-from" placeholder="Like MAA" autocomplete="off" />
+            </label>
+            <label class="m-end" hidden>To
+              <input id="m-to" placeholder="Like DXB" autocomplete="off" />
+            </label>
+            <button>Find my plane</button>
+          </form>
+          <p id="m-note" aria-live="polite" hidden></p>
+          <div id="m-answer" hidden>
+            <p id="m-where"></p>
+            <p id="m-sure"></p>
+            <h3 id="m-count"></h3>
+            <ol id="m-legs"></ol>
+            <p id="m-ready"></p>
+          </div>
+          <div id="m-more" hidden>
+            <h3>Could be one of these, among others</h3>
+            <ul id="m-others"></ul>
+          </div>
+          <div id="m-buttons" class="pair" hidden>
+            <button id="m-show" type="button">Show the plane</button>
+            <button id="m-again" type="button">Check again</button>
+            <button id="m-forget" type="button">Forget this flight</button>
+          </div>
+        </div>
+      </details>
       <details id="filters" name="tools">
         <summary>Filters</summary>
         <form id="filter-form">

@@ -11,7 +11,7 @@ import {
   LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
-import { clockThere, landingText, lengthText, localTimeText } from './clock.js';
+import { clockThere, landingText, lengthText, localTimeText, momentAt, whenThere } from './clock.js';
 import {
   areaAt, beaconIcon, beaconText, loadAreas, loadBeacons, loadOceanPoints, trackLine, trackText, trackWay,
 } from './airspace.js';
@@ -29,7 +29,7 @@ import {
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
-import { findAircraft, findPhoto, findRoute } from './details.js';
+import { findAircraft, findPhoto, findRegistered, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { creditText, cropFor, drawPicture, shapeFor } from './picture.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
@@ -37,6 +37,10 @@ import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewL
 import { reportShapes, reportText, reportTitle } from './reports.js';
 import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
+import {
+  callsignsFor, countText, findPlane, flightName, habitAt, keepMine, legOf, legsIn, loadCodes, loadFlights, noneText, planFor, readFlight, readMine, readyText, sureText,
+  usualBringer, whereIsText,
+} from './myplane.js';
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
 import { KEYS, shortcutOf } from './keys.js';
@@ -703,6 +707,19 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'code'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.5] },
     paint: { 'text-color': '#0b5c47', 'text-halo-color': '#fff', 'text-halo-width': 2 },
   });
+  map.addSource('mine', { type: 'geojson', data: collection([]) });
+  const [flownWay, comingWay] = [['==', ['get', 'part'], 'done'], ['==', ['get', 'part'], 'next']];
+  map.addLayer({ id: 'mine-done', type: 'line', source: 'mine', filter: flownWay, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#1d63c4', 'line-width': 1.5, 'line-opacity': 0.55 } });
+  map.addLayer({ id: 'mine-next', type: 'line', source: 'mine', filter: comingWay, paint: { 'line-color': '#1d63c4', 'line-width': 2.5, 'line-dasharray': [3, 1.5] } });
+  map.addLayer({
+    id: 'mine-dots', type: 'circle', source: 'mine', filter: ['has', 'code'],
+    paint: { 'circle-radius': 4.5, 'circle-color': '#1d63c4', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'mine-name', type: 'symbol', source: 'mine', filter: ['has', 'code'],
+    layout: { 'text-field': ['get', 'code'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.5] },
+    paint: { 'text-color': '#143f7d', 'text-halo-color': '#fff', 'text-halo-width': 2 },
+  });
   map.addLayer({ id: 'measured-edge', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#fff', 'line-width': 5 } });
   map.addLayer({ id: 'measured', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#14264f', 'line-width': 2 } });
   map.addLayer({
@@ -862,7 +879,7 @@ function foldLists() {
   if (!panel) return;
   const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
   if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['filters', 'summary', 'world', 'versus', 'near', 'watch', 'places', 'between', 'measure']) $(id).open = false;
+  for (const id of ['mine', 'filters', 'summary', 'world', 'versus', 'near', 'watch', 'places', 'between', 'measure']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -3026,6 +3043,231 @@ function openBetween(ends) {
   $('between').open = true;
   showBetween(ends);
 }
+
+// ---- The plane for a flight the reader will take ----
+
+const MINE_FRESH = 5 * 60_000; // an answer younger than this is not looked up again by itself
+let mine = embedded ? null : readMine(storage, Date.now()); // the flight asked about, as the boxes had it, and the plane found for it
+let mineAnswer = null; // what is shown for it, with the time it was found
+let mineTurn = 0;
+
+const mineSay = (text) => {
+  $('m-note').textContent = text;
+  $('m-note').hidden = !text;
+};
+
+function fillMine() {
+  const { text = '', registration = '', day = '', time: at = '', from = '', to = '' } = mine ?? {};
+  for (const [id, value] of Object.entries({ 'm-flight': text, 'm-plane': registration, 'm-day': day, 'm-time': at, 'm-from': from, 'm-to': to })) $(id).value = value;
+}
+
+/** Where a flight goes: from the list of flights, or else from adsbdb. Codes of the airports it calls at, or null. */
+async function stopsOf(callsign) {
+  const [, letters, rest] = /^([A-Z]{3})(\d\w*)$/.exec(callsign ?? '') ?? [];
+  if (!letters) return null;
+  const stops = (await loadFlights(letters)).get(rest);
+  if (stops) return stops;
+  const found = await findRoute(callsign);
+  const ends = found && [found.origin, found.destination].map(({ code }) => airports.find((place) => isCode(place, code))?.icao);
+  return ends?.every(Boolean) ? ends : null;
+}
+
+/** Reads the boxes. Gives the flight, or null after saying what is missing. */
+async function readWish(wish, codes) {
+  const read = readFlight(wish.text, codes);
+  if (!read) return void mineSay('That is not a flight number this app knows. Try the callsign, like UAE544.');
+  const lists = await Promise.all(read.airlines.map(loadFlights));
+  const at = Math.max(0, lists.findIndex((list) => list.has(read.number)));
+  const [airline, flights] = [read.airlines[at], lists[at]];
+  const { number } = read;
+  const name = flightName(airline + number, codes);
+  let ends = [wish.from, wish.to].map((text) => (text ? placesFor(airports, text) : []));
+  const typed = ends.every((places) => places.length === 1) && ends[0][0] !== ends[1][0];
+  const stops = typed ? null : await stopsOf(airline + number);
+  const legs = legsIn(stops ?? []).map((leg) => [leg.from, leg.to].map((code) => airports.find(({ icao }) => icao === code)));
+  $('m-parts').hidden = legs.length < 2;
+  $('m-part').replaceChildren(...legs.map(([from, to], i) => new Option(`${from.iata} to ${to.iata}`, i)));
+  const part = legs[wish.part] ? wish.part : 0;
+  $('m-part').value = part;
+  const unknown = !typed && !legs.length;
+  for (const box of document.querySelectorAll('.m-end')) box.hidden = !typed && !unknown;
+  if (unknown) return void mineSay(`${name} is not in the list of flights. Enter the codes of the airports it flies between.`);
+  const [from, to] = typed ? ends.map(([place]) => place) : legs[part];
+  const leaves = wish.time ? momentAt(from.zone, wish.day || dayNow(), wish.time) : null;
+  if (leaves !== null && leaves < Date.now() - 24 * 3_600_000) return void mineSay('That day is over. Enter a flight that is still to come.');
+  return { name, airline, number, from, to, leaves, flights };
+}
+
+/** Waits out the short pauses that the free flight data asks for. */
+async function patiently(path, params) {
+  try {
+    return await api(path, params);
+  } catch (error) {
+    if (!(error.retryAfter <= 20)) throw error;
+    await new Promise((done) => setTimeout(done, error.retryAfter * 1000));
+    return api(path, params);
+  }
+}
+
+/** The plane with a registration: from adsbdb, or from the planes on air where that does not know it yet. */
+async function planeCalled(registration) {
+  const same = (plane) => plane.registration?.replace('-', '') === registration.replace('-', '');
+  return (await findRegistered(registration)) ?? [...planes.values()].find(same) ?? (await patiently('/api/planes', { registration })).aircraft.find(same) ?? null;
+}
+
+async function findMine({ fit = false } = {}) {
+  const turn = ++mineTurn;
+  const wish = mine;
+  const passed = () => turn !== mineTurn;
+  for (const id of ['m-answer', 'm-more', 'm-buttons']) $(id).hidden = true;
+  $('m-show').hidden = true;
+  mineAnswer = null;
+  showMine();
+  mineSay('Looking for your plane');
+  try {
+    airports = airports.length ? airports : await loadAirports();
+    const codes = await loadCodes();
+    const flight = await readWish(wish, codes);
+    if (!flight || passed()) return;
+    const typed = wish.registration ? await planeCalled(wish.registration) : null;
+    if (passed()) return;
+    if (wish.registration && !typed) return mineSay(`No plane with the registration ${wish.registration} was found. Check it, or try again once it flies.`);
+    const { flights } = flight;
+    const heard = [...planes.values()]; // on the map already
+    const known = typed?.id ?? wish.seen?.id;
+    if (known) heard.push(...(await patiently('/api/planes', { ids: known })).aircraft);
+    heard.push(...(await patiently('/api/flights', { callsigns: callsignsFor(flights, flight) })).aircraft);
+    if (passed()) return;
+    const now = time() * 1000;
+    const byCode = new Map(airports.map((place) => [place.icao, place]));
+    const pool = new Map(heard.filter((plane) => now / 1000 - plane.lastContact < 300).map((plane) => [plane.id, plane]));
+    let found = findPlane([...pool.values()], flights, flight, byCode, now, wish.seen);
+    let swapped = '';
+    if (typed && found.how !== 'own') {
+      const plane = pool.get(typed.id) ?? typed;
+      found = { plane, how: 'typed', sure: 'certain', leg: legOf(plane, plane.callsign && (await stopsOf(plane.callsign)), byCode, now), others: [], another: found.another };
+    } else if (typed && found.plane.id !== typed.id) swapped = `Another plane than ${typed.registration} flies ${flight.name} today.`;
+    const airline = AIRLINES[flight.airline] ?? 'this airline';
+    const notes = [swapped, found.another && `The ${flight.name} on air now is not yours, going by the time you entered.`];
+    if (found.plane) {
+      const { id } = found.plane;
+      const live = pool.get(id) ?? null;
+      const [track, about] = await Promise.all([patiently('/api/track', { id }).catch(() => null), typed?.id === id ? typed : findAircraft(id)]);
+      if (passed()) return;
+      const plan = planFor({ flight, flights, live, leg: found.leg, how: found.how, track, airports, now });
+      if (found.how === 'inbound') mine = keepMine(storage, { ...wish, seen: { id, registration: about?.registration ?? found.plane.registration ?? null, callsign: found.plane.callsign, from: found.leg.from.icao, lands: Math.round(found.leg.lands) } });
+      mineAnswer = { flight, found, plan, live, codes, at: Date.now() };
+      const name = about?.registration ?? found.plane.registration ?? id.toUpperCase();
+      const model = about?.model ?? TYPES[live?.type] ?? track?.model;
+      $('m-where').textContent = whereIsText(model ? `${name}, ${/^[AEFHILMNORSX]\d|^[AEIOU]/i.test(model) ? 'an' : 'a'} ${model},` : name, plan, flightName(live?.callsign, codes), now);
+      $('m-sure').textContent = sureText(found, flight, airline, habitAt(flights, flight.from.icao));
+      $('m-ready').textContent = readyText(plan, flight, now);
+      $('m-ready').hidden = !$('m-ready').textContent;
+      showMineLegs(now);
+      $('m-answer').hidden = false;
+      $('m-show').hidden = !live;
+    } else {
+      mineAnswer = { flight, found, plan: null, live: null, codes, at: Date.now() };
+      notes.push(noneText(flight, airline, usualBringer(flights, flight), byCode, codes, now));
+      const rows = found.others.slice(0, 6).map(({ plane, leg }) => worldRow(nameOf(plane), `${leg.from.iata} to ${leg.to.iata}, ${leg.state === 'landed' ? 'landed' : `lands ${whenThere(leg.to.zone, leg.lands, now)}`}`, () => goTo(plane)));
+      $('m-others').replaceChildren(...rows);
+      $('m-more').hidden = !rows.length;
+    }
+    mineSay(notes.filter(Boolean).join(' '));
+    $('m-buttons').hidden = false;
+    const list = $('m-form').parentElement;
+    list.scrollTop += $('m-form').getBoundingClientRect().bottom - list.getBoundingClientRect().top; // past the boxes, to the answer
+    showMine(fit);
+  } catch (error) {
+    if (passed()) return;
+    mineSay(`${error.message}${error.retryAfter ? ` Try again in ${waitText(error.retryAfter)}.` : ''}`);
+    $('m-buttons').hidden = false;
+  }
+}
+
+/** The plane's flights in order, from the last ones it did to the reader's own. */
+function showMineLegs(now) {
+  const { flight, plan, codes } = mineAnswer;
+  const row = (kind, name, [from, to], text) => {
+    const item = document.createElement('li');
+    item.className = kind;
+    const title = document.createElement('b');
+    if (kind !== 'yours') title.style.fontWeight = 400;
+    title.textContent = `${name ? `${name}, ` : ''}${from?.iata ?? 'unknown'} to ${to?.iata ?? 'unknown'}`;
+    item.title = `${from ? placeName([from]) : 'Unknown'} to ${to ? placeName([to]) : 'unknown'}`;
+    item.append(title, Object.assign(document.createElement('span'), { textContent: text }));
+    return item;
+  };
+  const byCode = new Map(airports.map((place) => [place.icao, place]));
+  const { current, next, own, done } = plan;
+  const landing = current && (current.state === 'leaving' ? 'about to leave' : `lands about ${whenThere(current.to.zone, Math.round(current.lands / 300_000) * 300_000, now)}`);
+  const before = own || !current ? [] : [row('now', flightName(mineAnswer.live?.callsign, codes), [current.from, current.to], landing)];
+  const coming = (next ?? []).map(({ from, to, number }) => row('next', number && flightName(flight.airline + number, codes), [byCode.get(from), byCode.get(to)], 'still to fly'));
+  const leaves = own ? landing ?? 'landed' : flight.leaves === null ? 'your flight' : `leaves ${whenThere(flight.from.zone, flight.leaves, now)}`;
+  // An own flight that has landed is the last of the ones done.
+  const earlierOnes = (own && !current ? done.slice(0, -1) : done).slice(-3);
+  $('m-legs').replaceChildren(
+    ...earlierOnes.map(({ callsign, from, to, landed }) => row('done', flightName(callsign, codes), [from, to], to ? `landed ${whenThere(to.zone, landed, now)}` : 'landed out of sight')),
+    ...before, ...coming, row('yours', flight.name, [flight.from, flight.to], leaves),
+  );
+  $('m-count').textContent = countText(plan, flight);
+}
+
+/** Draws the plane's way on the map while the list is open. */
+function showMine(fit = false) {
+  const open = $('mine').open && mineAnswer?.plan;
+  const { flight, plan } = open ? mineAnswer : {};
+  const byCode = open && new Map(airports.map((place) => [place.icao, place]));
+  const ways = !open ? [] : [
+    ...plan.done.slice(-3).filter(({ from, to }) => from && to && from !== to).map(({ from, to }) => ['done', from, to]),
+    ...(plan.current ? [['next', plan.current.from, plan.current.to]] : []),
+    ...(plan.next ?? []).map(({ from, to }) => ['next', byCode.get(from), byCode.get(to)]),
+    ...(plan.own && plan.current ? [] : [['next', flight.from, flight.to]]),
+  ];
+  const ends = new Map(ways.flatMap(([, from, to]) => [from, to]).map((place) => [place.icao, place]));
+  const drawnOnce = new Map(ways.map((way) => [[way[1].icao, way[2].icao].sort().join(), way])); // there and back is one line, for what is still to come
+  map.getSource('mine')?.setData(collection([
+    ...[...drawnOnce.values()].flatMap(([part, from, to]) => lines(greatCircle(from, to), { part }).features),
+    ...[...ends.values()].map(({ lon, lat, iata }) => ({ type: 'Feature', properties: { code: iata }, geometry: { type: 'Point', coordinates: [lon, lat] } })),
+  ]));
+  if (fit && ways.length) fitTo(ways.filter(([part]) => part === 'next').flatMap(([, from, to]) => greatCircle(from, to)));
+}
+
+$('mine').addEventListener('toggle', () => {
+  if ($('mine').open && !$('m-day').value) $('m-day').value = dayNow();
+  if ($('mine').open && mine && Date.now() - (mineAnswer?.at ?? 0) > MINE_FRESH) findMine();
+  else showMine();
+});
+$('m-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const wish = {
+    text: $('m-flight').value.trim(), registration: $('m-plane').value.replace(/\s/g, '').toUpperCase(), day: $('m-day').value, time: $('m-time').value,
+    from: $('m-from').value.trim(), to: $('m-to').value.trim(), part: 0,
+  };
+  if (mine?.text !== wish.text && $('m-from').value === (mine?.from ?? '')) wish.from = wish.to = $('m-from').value = $('m-to').value = ''; // they were for the flight before
+  const same = mine && ['text', 'day', 'time', 'from', 'to'].every((key) => mine[key] === wish[key]);
+  mine = keepMine(storage, { ...wish, ...(same && { part: mine.part, seen: mine.seen }) });
+  findMine({ fit: true });
+});
+$('m-part').addEventListener('change', () => {
+  mine = keepMine(storage, { ...mine, part: Number($('m-part').value), seen: undefined });
+  findMine({ fit: true });
+});
+$('m-again').addEventListener('click', () => findMine());
+$('m-show').addEventListener('click', () => mineAnswer?.live && goTo(planes.get(mineAnswer.live.id) ?? mineAnswer.live));
+$('m-forget').addEventListener('click', () => {
+  mineTurn++;
+  mine = keepMine(storage, null);
+  mineAnswer = null;
+  fillMine();
+  $('m-day').value = dayNow();
+  for (const id of ['m-answer', 'm-more', 'm-buttons', 'm-parts']) $(id).hidden = true;
+  for (const box of document.querySelectorAll('.m-end')) box.hidden = true;
+  mineSay('');
+  showMine();
+  $('m-flight').focus();
+});
+fillMine();
 
 // ---- The reader's own flights ----
 

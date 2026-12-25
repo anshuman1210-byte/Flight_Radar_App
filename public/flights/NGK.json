@@ -1,0 +1,9 @@
+{
+"RJDB-RJFU": "42,44",
+"RJDT-RJFU": "52,54,58,62",
+"RJFE-RJFF": "94,98",
+"RJFE-RJFU": "78",
+"RJFF-RJFE": "99",
+"RJFU-RJDB": "41,43",
+"RJFU-RJDT": "51,53,57,61"
+}

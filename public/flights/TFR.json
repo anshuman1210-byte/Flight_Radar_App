@@ -1,0 +1,21 @@
+{
+"YBBN-YBCS": "52",
+"YBBN-YMML": "42",
+"YBBN-YPDN": "54",
+"YBBN-YSSY": "21,47",
+"YBCS-YPDN": "53",
+"YMLT-YMML": "94",
+"YMML-YBBN": "23",
+"YMML-YMLT": "93",
+"YMML-YPAD": "36",
+"YMML-YPPH": "12",
+"YPAD-YPPH": "37,38",
+"YPAD-YSSY": "34",
+"YPCC-YPPH": "15",
+"YPDN-YBBN": "51",
+"YPDN-YMML": "57",
+"YPPH-YMML": "11",
+"YPPH-YPXM": "13",
+"YSSY-YBBN": "41,48",
+"YSSY-YMML": "22"
+}

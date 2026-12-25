@@ -159,6 +159,10 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
         return { time: answers[0].time, aircraft: answers.flatMap((answer) => answer.aircraft) };
       });
     },
+    /** The plane with this registration, while it is on air. */
+    getRegistered(registration) {
+      return cached(`reg/${registration}`, 50_000, () => request(`/reg/${registration}`, true));
+    },
     /** What one plane did in the past day: the flight it is on, the ones before, and when it was built where known. */
     getTrack(id) {
       const keep = ({ partial }) => (partial ? 15_000 : 5 * 60_000);
@@ -170,7 +174,8 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
         let partial = false; // without the last minutes, the rest is still worth having
         const recent = late ? await download(`/1/trace/recent/${id}`, true).catch(() => void (partial = true)) : null;
         const flights = flightsFrom([full, recent].filter(Boolean));
-        return { path: flights.pop()?.path ?? [], earlier: flights.slice(-6), model: full.desc ?? null, built: Number(full.year) || null, partial };
+        const last = flights.pop();
+        return { path: last?.path ?? [], callsign: last?.callsign ?? '', earlier: flights.slice(-6), model: full.desc ?? null, built: Number(full.year) || null, partial };
       });
     },
   };
