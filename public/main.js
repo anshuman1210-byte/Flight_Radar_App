@@ -17,6 +17,7 @@ import {
 } from './airspace.js';
 import { openCockpit } from './cockpit.js';
 import { delayLabel, delayText } from './delays.js';
+import { LOWEST, bumpsText, findBumps, placesAhead, stretches } from './bumps.js';
 import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from './compare.js';
@@ -608,6 +609,11 @@ map.on('load', () => {
   map.addSource('measured', { type: 'geojson', data: collection([]) });
   map.addSource('ahead', { type: 'geojson', data: collection([]) });
   map.addSource('planes', { type: 'geojson', data: collection([]) });
+  map.addSource('bumps', { type: 'geojson', data: collection([]) });
+  map.addLayer({
+    id: 'bumps', type: 'line', source: 'bumps', layout: { 'line-cap': 'round' },
+    paint: { 'line-color': ['match', ['get', 'level'], 2, '#d9480f', '#f2a33a'], 'line-width': 7, 'line-opacity': 0.75 },
+  });
   map.addLayer({
     id: 'ahead', type: 'line', source: 'ahead',
     paint: { 'line-color': SELECTED, 'line-width': 1.5, 'line-dasharray': [2, 3] },
@@ -805,6 +811,8 @@ function select(id) {
   showEnds();
   air = null;
   airAskedAt = 0;
+  bumps = null;
+  drawBumps();
   follow(false);
   const plane = shown().get(id);
   $('s-route').textContent = 'Looking up the route';
@@ -1068,6 +1076,50 @@ async function loadAir(plane) {
   showStrip();
 }
 
+let bumps = null; // on the way ahead of the selected plane once the reader asked: { places, askedAt, failed }
+
+const canAskBumps = (plane) => route && !$('s-line').hidden && !plane.onGround && replayAt === null && plane.altitude >= LOWEST;
+
+function drawBumps() {
+  const ahead = bumps?.places ? stretches(bumps.places).filter(({ level, until }) => level && until > time()) : [];
+  map.getSource('bumps')?.setData(collection(ahead.flatMap(({ level, points }) => lines(points, { level }).features)));
+}
+
+function showBumps(plane) {
+  const can = canAskBumps(plane);
+  $('s-bumps-ask').hidden = !can || Boolean(bumps);
+  $('s-bumps').hidden = !can || !bumps;
+  map.getLayer('bumps') && map.setLayoutProperty('bumps', 'visibility', can ? 'visible' : 'none');
+  if (!can || !bumps) return;
+  if (bumps.places && !document.hidden && Date.now() - bumps.askedAt > 30 * 60_000) loadBumps(plane);
+  const text = bumps.places ? bumpsText(stretches(bumps.places), time(), durationText) || 'No turbulence estimate for the rest of the flight'
+    : bumps.failed ? 'No turbulence estimate right now' : 'Looking at the winds ahead';
+  if ($('s-bumps-text').textContent !== text) $('s-bumps-text').textContent = text;
+}
+
+async function loadBumps(plane) {
+  const wanted = { ...bumps, askedAt: Date.now(), failed: false };
+  bumps = wanted;
+  const [lon, lat] = displayed(plane);
+  try {
+    const places = placesAhead({ ...plane, lon, lat }, route.destination, time());
+    wanted.places = places.length ? await findBumps(places, plane.altitude) : [];
+  } catch {
+    wanted.failed = true;
+    delete wanted.places;
+  }
+  if (bumps !== wanted) return; // another flight by now
+  drawBumps();
+  showStrip();
+}
+
+$('s-bumps-ask').addEventListener('click', () => {
+  const plane = shown().get(selectedId);
+  if (!plane || !canAskBumps(plane)) return;
+  loadBumps(plane);
+  showStrip();
+});
+
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
 function showStrip() {
@@ -1099,6 +1151,7 @@ function showStrip() {
   set('s-area', area ? `In the ${area.name} control area` : '');
   showRoute(plane);
   showAir(plane);
+  showBumps(plane);
   showGraphs();
 }
 

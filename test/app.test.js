@@ -24,6 +24,7 @@ import { landingText, lengthText, localTimeText, minutesAhead } from '../public/
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { bumpsText, findBumps, heightAt, indexOf, placesAhead, stretches } from '../public/bumps.js';
 import { LANGUAGES, nameTexts } from '../public/names.js';
 import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/ground.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
@@ -1389,4 +1390,50 @@ test('distances, great circles and route checks', () => {
   const half = routeProgress({ origin: zrh, destination: krk }, { lon: path[24][0], lat: path[24][1] });
   assert.ok(Math.abs(half.fraction - 0.5) < 0.01);
   assert.equal(routeProgress({ origin: zrh, destination: krk }, { lat: -33.9, lon: 151.2 }), null);
+});
+
+test('turbulence is looked for on the way ahead, up to the descent', () => {
+  const plane = { lat: 50, lon: 0, speed: 240 };
+  const near = placesAhead(plane, { lat: 50, lon: 10 }, 1000);
+  assert.ok(near.length >= 4 && near.length <= 5, String(near.length));
+  assert.equal(near[0].time, 1000);
+  assert.ok(near.at(-1).lon < 8);
+  assert.equal(placesAhead(plane, { lat: 40, lon: -74 }, 0).length, 20);
+  assert.deepEqual(placesAhead(plane, { lat: 50, lon: 3 }, 0), []);
+  assert.deepEqual(placesAhead({ ...plane, speed: null }, { lat: 40, lon: -74 }, 0), []);
+});
+
+test('the turbulence index grows with changes of wind by height and by place', () => {
+  const calm = [[20, 0], [20, 0]];
+  const sheared = [[20, 0], [40, 0]];
+  const thick = 1200;
+  assert.equal(indexOf([calm, calm, calm], { share: 0.5, thick }), 0);
+  assert.equal(indexOf([sheared, sheared, sheared], { share: 0.5, thick }), 0); // the same everywhere
+  const index = indexOf([sheared, [[30, 0], [50, 0]], sheared], { share: 0, thick });
+  assert.ok(Math.abs(index - (20 / 1200) * (10 / 111_195) * 1e7) < 1e-6);
+  for (const metres of [3000, 9000, 12_000]) assert.ok(Math.abs(heightAt(pressureAt(metres)) - metres) < 2);
+});
+
+test('turbulence comes from the hour a plane gets there, and is told in stretches', async () => {
+  const places = [0, 1, 2, 3].map((i) => ({ lat: 50, lon: i, time: i * 3600 }));
+  const speeds = { 300: [20, 20, 20, 20], 250: [20, 60, 60, 20] };
+  const answer = (i) => ({ hourly: Object.fromEntries([['time', [0, 3600, 7200, 10_800]], ...[300, 250].flatMap((level) => [
+    [`wind_speed_${level}hPa`, speeds[level].map((v) => v + (i % 3 === 1 ? 10 : 0))], [`wind_direction_${level}hPa`, [270, 270, 270, 270]],
+  ])]) });
+  let asked;
+  const found = await findBumps(places, 9800, async (url) => {
+    asked = url;
+    return { ok: true, json: async () => Array.from({ length: 12 }, (_, i) => answer(i)) };
+  });
+  assert.match(asked, /wind_speed_300hPa,wind_direction_300hPa,wind_speed_250hPa/);
+  assert.deepEqual(found.map(({ level }) => level), [0, 2, 2, 0]);
+  const ahead = stretches(found);
+  assert.deepEqual(ahead.map(({ level, from, until }) => [level, from, until]), [[0, 0, 3600], [2, 3600, 10_800]]);
+  const words = (minutes) => `${minutes} min`;
+  assert.equal(bumpsText(ahead, 1200, words), 'Likely bumpy in 40 min for about 120 min');
+  assert.equal(bumpsText(ahead, 7200, words), 'Likely bumpy now for about 60 min');
+  assert.equal(bumpsText(ahead.slice(0, 1), 0, words), 'Looks smooth for the next 60 min');
+  assert.equal(bumpsText(ahead, 20_000, words), '');
+  const mixed = [[1, 600, 1200], [2, 1200, 2400], [0, 2400, 4800], [1, 4800, 5400]].map(([level, from, until]) => ({ level, from, until }));
+  assert.equal(bumpsText(mixed, 0, words), 'Likely bumpy in 10 min for about 30 min, maybe in 80 min for about 10 min');
 });

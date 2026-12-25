@@ -251,6 +251,7 @@
           <div class="line" id="s-line" hidden><i id="s-plane"></i></div>
           <p id="s-route"></p>
           <button id="s-whole" type="button">Show whole route</button>
+          <button id="s-bumps-ask" type="button" hidden>Check for turbulence</button>
         </div>
         <p id="s-to" class="place"></p>
       </div>
@@ -287,6 +288,10 @@
         <span id="s-air-text"></span>
         <a id="s-air-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>
         <span id="s-instruments"></span>
+      </p>
+      <p id="s-bumps" class="air" aria-live="polite" hidden>
+        <span id="s-bumps-text"></span>
+        <a id="s-bumps-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">Rough estimate from winds by Open-Meteo.com</a>
       </p>
       <div class="earlier">
         <h3 id="s-earlier-title" hidden>Earlier flights</h3>
