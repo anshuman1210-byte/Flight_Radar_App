@@ -116,6 +116,8 @@ button { cursor: pointer; }
 .legend .scale { display: flex; flex-wrap: wrap; gap: 0 10px; max-width: 200px; padding: 0 0 4px 22px; }
 .legend .scale li { gap: 5px; min-height: 18px; }
 .legend .scale i { width: 10px; height: 10px; border-radius: 2px; }
+.legend .scale svg { width: 14px; height: 14px; fill: none; stroke: #c25700; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+[data-theme='dark'] .legend .scale svg { stroke: #ffb27a; }
 .legend .scale i[style*='255, 255, 255'] { border: 1px solid var(--ink); }
 .legend .badge { width: 16px; height: 16px; border-radius: 3px; fill: #14264f; }
 .legend .badge path { fill: #fff; }

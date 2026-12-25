@@ -58,6 +58,31 @@ export function addWindIcon(map, name, color, edge) {
 }
 
 /** The sign for a tropical storm, whose arms turn the other way south of the equator. */
+/** Marks for reports of bumps and ice: an outline for light, filled for moderate, larger and dark for severe. */
+export function addReportIcons(map, color, dark) {
+  const shapes = { bumps: 'M-6 2.5-3-1.5 0 2.5 3-1.5 6 2.5', ice: 'M0-5.5V5.5M-4.8-2.75 4.8 2.75M-4.8 2.75 4.8-2.75' };
+  for (const [name, shape] of Object.entries(shapes)) {
+    for (const [level, fill, ink, size] of [[1, '#fff', color, 1], [2, color, '#fff', 1], [3, dark, '#fff', 1.3]]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 56;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.scale(2, 2);
+      ctx.translate(14, 14);
+      ctx.scale(size, size);
+      ctx.lineJoin = ctx.lineCap = 'round';
+      const badge = new Path2D('M-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0');
+      ctx.fillStyle = fill;
+      ctx.fill(badge);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = ink;
+      ctx.stroke(badge);
+      ctx.lineWidth = 2;
+      ctx.stroke(new Path2D(shape));
+      map.addImage(`${name}-${level}`, ctx.getImageData(0, 0, 56, 56), { pixelRatio: 2 });
+    }
+  }
+}
+
 export function addStormIcons(map, color) {
   for (const [name, turn] of [['storm-north', 1], ['storm-south', -1]]) {
     const canvas = document.createElement('canvas');

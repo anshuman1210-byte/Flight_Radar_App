@@ -1,5 +1,5 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons, addStormIcons, addWindIcon } from './icons.js';
+import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons, addReportIcons, addStormIcons, addWindIcon } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
@@ -31,6 +31,7 @@ import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
+import { reportShapes, reportText, reportTitle } from './reports.js';
 import { stormShapes, stormText } from './storms.js';
 import { boardRows, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
@@ -490,6 +491,12 @@ map.on('load', () => {
     },
     paint: { 'text-color': '#4d6078', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  addReportIcons(map, WARNING, '#8a2a00');
+  map.addSource('reports', { type: 'geojson', data: collection([]) });
+  map.addLayer({
+    id: 'reports', type: 'symbol', source: 'reports',
+    layout: { 'icon-image': ['get', 'icon'], 'icon-padding': 0, 'symbol-sort-key': ['-', ['get', 'level']] }, // strong ones first where they crowd
+  });
   addStormIcons(map, WARNING);
   map.addSource('storms', { type: 'geojson', data: collection([]), attribution: 'Storms: <a href="https://www.gdacs.org/">GDACS</a>' });
   const storm = (part) => ({ source: 'storms', filter: ['==', ['get', 'part'], part] });
@@ -683,7 +690,7 @@ function spotOf([lon, lat]) {
 
 const BADGE = 18; // pixels from an airport up to the middle of its badge, roughly
 
-/** The plane (with an id) or airport (with an icao code) closest to a place on the screen. */
+/** The plane (with an id) or airport (with an icao code) closest to a place on the screen. Neither where a pilot's report is closer. */
 function nearestAt(point) {
   if (!map.getLayer('selected')) return {};
   const pad = 8;
@@ -692,7 +699,7 @@ function nearestAt(point) {
     const p = spotOf(geometry.coordinates);
     return Math.hypot(p.x - point.x, p.y - (properties.icao && !properties.label ? BADGE : 0) - point.y);
   };
-  const found = map.queryRenderedFeatures(box, { layers: ['planes', 'selected', 'airports-small', 'airports-large', 'delays'] });
+  const found = map.queryRenderedFeatures(box, { layers: ['planes', 'selected', 'airports-small', 'airports-large', 'delays', 'reports'] });
   const over = found.filter(({ layer }) => layer.id === 'delays'); // these marks cover the planes below them
   return (over.length ? over : found).sort((a, b) => distance(a) - distance(b))[0]?.properties ?? {};
 }
@@ -706,7 +713,7 @@ map.on('click', (e) => {
 });
 map.on('mousemove', (e) => {
   const { id, icao } = nearestAt(e.point);
-  const note = !id && !icao && map.getLayer('beacons') && map.queryRenderedFeatures(e.point, { layers: ['beacons', 'tracks', 'tracks-later'] }).length;
+  const note = !id && !icao && map.getLayer('beacons') && map.queryRenderedFeatures(e.point, { layers: ['beacons', 'reports', 'tracks', 'tracks-later'] }).length;
   map.getCanvas().style.cursor = id || icao || note ? 'pointer' : '';
 });
 map.on('dragstart', () => follow(false));
@@ -2012,6 +2019,27 @@ async function showWarnings() {
 }
 $('show-warnings').addEventListener('change', showWarnings);
 
+let reports = []; // from pilots
+
+async function showReports() {
+  const on = $('show-reports').checked;
+  let name = 'Pilot reports';
+  if (on) {
+    try {
+      ({ reports } = await api('/api/reports', {}));
+      if (!reports.length) name += ' (none now)';
+    } catch {
+      reports = [];
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-reports').checked !== on) return; // switched while loading
+  $('reports-name').textContent = name;
+  $('reports-key').hidden = !on;
+  map.getSource('reports')?.setData(collection(on ? reportShapes(reports) : []));
+}
+$('show-reports').addEventListener('change', showReports);
+
 let gpsCells = [];
 
 function showGps() {
@@ -2236,6 +2264,7 @@ function openNotes({ point, lngLat }) {
     ...stormsHere.map((storm) => [storm.name, stormText(storm, (seconds) => dayClock.format(onThisClock(seconds)))]),
     ...[...new Set([...at('tracks', 5), ...at('tracks-later', 5)])].map((i) => tracks[i])
       .map((track) => [`Track ${track.name}, ${trackWay(track)}`, `${trackText(track)}. In use from ${today(track.from)} to ${today(track.until)}.`]),
+    ...at('reports', 8).slice(0, 4).map((i) => reports[i]).map((report) => [reportTitle(report), reportText(report, clockAt)]),
     ...at('beacons', 4).slice(0, 3).map((i) => beacons[i]).map((beacon) => [`${beacon.name} (${beacon.code})`, beaconText(beacon)]),
     ...at('warnings').map((i) => warnings[i]).map((w) => [warningTitle(w), `${warningHeights(w)}, until ${clockAt(w.until)}`]),
     ...at('gps').map((i) => gpsCells[i]).map((cell) => [`GPS: ${GPS_LEVELS[cell.level].name.toLowerCase()}`, gpsText(cell)]),
@@ -2259,6 +2288,7 @@ setInterval(() => {
   if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
+  if ($('show-reports').checked) showReports();
   if ($('show-storms').checked) showStorms();
   if ($('show-winds').checked) showWinds();
   if ($('show-tracks').checked) showTracks();

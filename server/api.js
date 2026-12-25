@@ -33,6 +33,7 @@ async function route(source, { pathname, searchParams }) {
       : bad('Invalid airport code');
   }
   if (pathname === '/api/sky') return { status: 200, body: await source.getSky() };
+  if (pathname === '/api/reports') return { status: 200, body: await source.getReports() };
   if (pathname === '/api/storms') return { status: 200, body: await source.getStorms() };
   if (pathname === '/api/delays') return { status: 200, body: await source.getDelays() };
   if (pathname === '/api/tracks') return { status: 200, body: await source.getTracks() };

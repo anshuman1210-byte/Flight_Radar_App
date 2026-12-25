@@ -11,6 +11,7 @@ import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
 import { boardRows, otherEnd, stopAt, tourOf } from '../public/wall.js';
+import { reportShapes, reportText, reportTitle } from '../public/reports.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
 import { createStorms, stormName, toStorm } from '../server/storms.js';
 import { stormShapes, stormText } from '../public/storms.js';
@@ -252,6 +253,25 @@ test('current weather warnings come from both lists, even when one is down', asy
   assert.deepEqual(warningShapes(warnings)[0].geometry.coordinates, [[[[1, 2], [3, 4], [1, 2]]]]);
   down = true;
   assert.equal((await createWeather(options).getWarnings()).warnings.length, 2);
+});
+
+test('pilot reports tell how strong the bumps and the ice were', async () => {
+  const blank = { obsTime: 99_000, lat: 40, lon: -100, fltLvl: 360, pirepType: 'PIREP', acType: 'BCS3', tbInt1: '', tbInt2: '', icgInt1: '', icgInt2: '' };
+  const list = [
+    { ...blank, tbInt1: 'LGT', tbInt2: 'MOD-SEV', tbBas1: 330, tbTop1: 360 },
+    { ...blank, icgInt1: 'LGT-MOD', tbInt1: 'LGT', pirepType: 'AIREP', acType: 'UAL14' },
+    { ...blank, tbInt1: 'NEG' },
+    { ...blank, tbInt1: 'SEV', lat: null },
+  ];
+  let asked;
+  const fetch = async (url) => ((asked = url), reply(list));
+  const { reports } = await createWeather({ now: () => 100_000_000, patience: [500, 500], fetch }).getReports();
+  assert.ok(asked.includes('/pirep?') && asked.includes('inten=lgt'));
+  assert.deepEqual(reports.map(reportTitle), ['Severe turbulence', 'Light turbulence and moderate icing']);
+  assert.deepEqual(reports.map((report) => reportText(report, () => '9:41')), [
+    'Between 33,000 ft and 36,000 ft, reported at 9:41 from an Airbus A220-300.', 'At 36,000 ft, reported at 9:41 by flight UAL14.',
+  ]);
+  assert.deepEqual(reportShapes(reports).map(({ properties }) => properties.icon), ['bumps-3', 'ice-2']);
 });
 
 test('airports are sorted by their weather for landing', async () => {
