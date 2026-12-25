@@ -199,6 +199,9 @@ form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 .actions button { width: 96px; background: none; border: 0; }
 .actions button + button { border-top: 1px solid var(--line); }
 .actions button:hover { background: var(--field); }
+#strip .actions { grid-template-columns: 1fr 1fr; }
+#strip .actions button:nth-child(2) { border-top: 0; }
+#strip .actions button:nth-child(even) { border-left: 1px solid var(--line); }
 .actions button[aria-pressed='true'] { background: var(--magenta); color: var(--on-magenta); }
 
 /* Long lines wrap instead of making the panel wider. */
@@ -265,7 +268,7 @@ form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 /* A board for a screen on the wall: the airport's flights on one side and its map on the other. */
 #wall { position: absolute; inset: 0 auto 0 0; width: 54vw; display: flex; flex-direction: column; padding: 3vh 2.2vw 2vh; overflow: hidden; font-size: clamp(14px, min(1.25vw, 2.3vh), 30px); font-variant-numeric: tabular-nums; background: var(--paper); border-right: 1px solid var(--frame); }
 body.wall #map { left: 54vw; }
-body.wall :is(.finder, .legend, .strip, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left) { display: none; }
+body.wall :is(.finder, .legend, .strip.airport, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left), body.wall:not(.flying) .strip { display: none; }
 #wall header { display: flex; justify-content: space-between; align-items: start; gap: 1em; }
 #wall h2 { font-size: 1.9em; line-height: 1.12; }
 #b-place { margin-top: .3em; color: var(--ink-soft); }
@@ -281,27 +284,58 @@ body.wall :is(.finder, .legend, .strip, .maplibregl-ctrl-top-right, .maplibregl-
 #wall td:nth-child(3) { color: var(--ink-soft); }
 #wall td:nth-child(n + 4) { text-align: right; }
 #wall footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2em 1.5em; padding-top: .8em; font-size: .8em; color: var(--ink-soft); }
-#b-close { position: fixed; top: 16px; right: 16px; min-height: 40px; padding: 0 18px; background: var(--paper); border: 1px solid var(--frame); border-radius: 3px; }
+body.flying #strip { inset: 0 auto 0 0; width: 54vw; max-height: none; grid-template: auto auto auto auto 1fr auto / 1fr 1fr; gap: 1em 0; padding: 3vh 2.2vw 2vh; overflow: hidden; font-size: clamp(14px, min(1.25vw, 2.3vh), 30px); border: 0; border-right: 1px solid var(--frame); border-radius: 0; }
+#s-next { display: none; }
+body.flying #s-next { display: block; grid-area: 6 / 1 / auto / -1; font-size: .8em; color: var(--ink-soft); }
+body.flying #strip :is(.actions, .earlier, #s-whole, #s-air-credit) { display: none; }
+body.flying #strip .route { grid-area: 2 / 1 / auto / -1; min-height: auto; padding: 0 0 .8em; }
+body.flying #strip :is(.place, .progress, #s-lands, .air) { font-size: 1em; }
+body.flying #strip .place b { font-size: 2em; line-height: 1.1; }
+body.flying #strip .ident { grid-area: 1 / 1; min-height: auto; padding: 0 1em 0 0; }
+body.flying #strip .ident h2 { font-size: 2.6em; }
+body.flying #strip .ident p { font-size: 1.1em; }
+body.flying #strip figure { grid-area: 1 / 2; background: none; }
+body.flying #strip img { height: 20vh; object-fit: contain; object-position: right top; }
+body.flying #strip figcaption { margin: 0; padding: .3em 0 0; font-size: .75em; text-align: right; }
+body.flying #strip dl { grid-area: 3 / 1 / auto / -1; grid-template-columns: repeat(3, 1fr); border-top: 0; }
+body.flying #strip dl div { padding: .4em 0 .4em .8em; }
+body.flying #strip dl div:nth-child(3n + 1) { padding-left: 0; border-left: 0; }
+body.flying #strip dl div:nth-child(n + 4) { border-top: 1px solid var(--line); }
+body.flying #strip dt { font-size: .85em; }
+body.flying #strip dd { font-size: 1.5em; white-space: nowrap; }
+body.flying #strip .air { grid-area: 4 / 1 / auto / -1; padding: .8em 0 0; }
+body.flying #strip .graphs { grid-area: 5 / 1 / auto / -1; align-self: end; }
+body.flying #strip .graph { padding: .8em 0 0; }
+body.flying #strip .graph + .graph { padding-left: 1em; }
+body.flying #strip .graph:first-child { padding-right: 1em; }
+body.flying #strip .graph p { font-size: .85em; }
+body.flying #strip .graph svg { height: 7vh; }
+#b-close { position: fixed; z-index: 2; top: 16px; right: 16px; min-height: 40px; padding: 0 18px; background: var(--paper); border: 1px solid var(--frame); border-radius: 3px; }
 #b-close:hover { background: var(--field); }
 body.still { cursor: none; }
 body.still #b-close:not(:focus-visible) { opacity: 0; }
 @media (max-aspect-ratio: 1/1) {
   #wall { inset: auto 0 0; width: auto; height: 66vh; padding: 16px; font-size: clamp(12px, min(2.6vw, 1.7vh), 30px); border-right: 0; border-top: 1px solid var(--frame); }
   body.wall #map { left: 0; bottom: 66vh; }
+  body.flying #strip { inset: auto 0 0; width: auto; height: 66vh; padding: 16px; font-size: clamp(12px, min(2.6vw, 1.7vh), 30px); border-right: 0; border-top: 1px solid var(--frame); }
+  body.flying #strip img { height: 14vh; }
+  body.flying #strip dd { font-size: 1.3em; }
+  body.flying #strip .graphs { display: none; }
 }
 @media (max-aspect-ratio: 1/1) and (max-width: 560px) {
   #wall tbody { grid-template-columns: max-content minmax(0, 1fr) max-content max-content; }
   #wall td:nth-child(3) { display: none; }
 }
-@media (min-width: 961px) {
-  body:has(.strip:not([hidden])) .finder { max-height: max(230px, calc(100dvh - var(--edge) - 48px - var(--credits) - var(--panel, 0px))); }
+@media (min-width: 1061px) {
+  body:has(.strip:not([hidden])) .finder { max-height: max(150px, calc(100dvh - var(--edge) - 48px - var(--credits) - var(--panel, 0px))); }
 }
 @media (max-width: 1160px) {
   .legend { top: calc(var(--edge) + 134px); right: 10px; bottom: auto; }
   body:has(.strip:not([hidden])) .legend { display: none; }
 }
-@media (max-width: 960px) {
+@media (max-width: 1060px) {
   :root { --edge: 10px; }
+  #strip .actions { grid-template-columns: none; }
   .strip .actions { position: sticky; bottom: 0; z-index: 1; background: var(--paper); order: 1; grid-column: 1 / -1; grid-auto-flow: column; grid-auto-columns: 1fr; border-top: 1px solid var(--line); border-left: 0; }
   .strip .actions button { width: auto; min-height: 44px; }
   .strip .actions button + button { border-top: 0; border-left: 1px solid var(--line); }
@@ -331,6 +365,7 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .strip img { height: 76px; }
   .strip dd { font-size: 13px; white-space: normal; }
   .strip .actions { grid-auto-columns: auto; }
+  #s-wall { display: none; } /* a board needs a larger screen */
   .actions button { padding: 0 2px; font-size: 12px; white-space: nowrap; }
   .graph { padding: 5px 8px 7px; }
   .air { font-size: 12px; }

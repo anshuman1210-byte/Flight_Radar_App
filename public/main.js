@@ -35,7 +35,7 @@ import { reportShapes, reportText, reportTitle } from './reports.js';
 import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
-import { boardRows, otherEnd, stopAt, tourOf } from './wall.js';
+import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
@@ -721,6 +721,7 @@ function nearestAt(point) {
 
 map.on('click', (e) => {
   const { id, icao } = nearestAt(e.point);
+  if (wall) return; // a board is for looking at
   if ($('measure').open) return measureTo(e.lngLat, id, icao);
   if (icao) return openAirport(airports.find((a) => a.icao === icao));
   closeAirport();
@@ -738,6 +739,7 @@ map.on('dragstart', () => follow(false));
 
 /** Where the open panel reaches the middle of the map, centre planes in the space above it. */
 function clearOfPanel() {
+  if (wall) return [0, 0]; // boards have a place of their own
   const panel = $('strip').hidden ? $('airport') : $('strip');
   const { right, height } = panel.getBoundingClientRect();
   return [0, right > innerWidth / 2 ? -height / 2 : 0];
@@ -752,7 +754,7 @@ map.on('movestart', (e) => {
 function keepClear() {
   const plane = shown().get(selectedId);
   const here = airport ? [airport.lon, airport.lat] : plane && displayed(plane);
-  if (!untouched || !here) return;
+  if (wall || !untouched || !here) return;
   if (map.isMoving()) return void map.once('moveend', keepClear);
   const { left, right, top, bottom } = $(airport ? 'airport' : 'strip').getBoundingClientRect();
   const { x, y } = spotOf(here);
@@ -892,7 +894,7 @@ function fitTo(points) {
   const [finder, key] = ['.finder', '.legend'].map((name) => boxOf(document.querySelector(name)));
   const open = document.querySelector('.strip:not([hidden])');
   const panel = open && boxOf(open);
-  const wide = innerWidth > 960; // narrower maps have the search box above and the panel below
+  const wide = innerWidth > 1060; // narrower maps have the search box above and the panel below
   const padding = {
     top: wide ? 50 : finder.bottom + 24,
     left: wide ? finder.right + 30 : 40,
@@ -1474,7 +1476,7 @@ function closeAirport() {
 }
 $('a-close').addEventListener('click', closeAirport);
 
-// ---- Full-screen board of an airport ----
+// ---- Full-screen boards of airports and flights ----
 
 const WALL_WEATHER = [conditionsText, temperatureText, windText];
 const ends = new Map(); // callsign -> its usual route, once looked up
@@ -1488,37 +1490,79 @@ async function keepAwake() {
   } catch {} // the battery may be low
 }
 
-function openWall() {
-  const saved = readSaved(storage).filter(({ kind }) => kind === 'airport').map(({ code }) => airports.find(({ icao }) => icao === code)).filter(Boolean);
+/** `tour` lists airports, or flights as { id, callsign, name }. */
+function openWall(tour, flying = false) {
   replay(null);
-  wall = { tour: tourOf(airport, saved), since: Date.now(), stop: 0 };
+  wall = { tour, flying, since: Date.now(), stop: 0 };
   document.body.classList.add('wall');
-  $('wall').hidden = false;
+  document.body.classList.toggle('flying', flying);
+  $('wall').hidden = flying;
+  $('b-close').hidden = false;
   document.documentElement.requestFullscreen?.().catch(() => {}); // it fills the page anyway
   keepAwake();
-  showStop(airport);
+  showStop(tour[0]);
 }
 
 function closeWall() {
   if (!wall) return;
   wall = null;
-  document.body.classList.remove('wall', 'still');
-  $('wall').hidden = true;
+  document.body.classList.remove('wall', 'flying', 'still');
+  $('wall').hidden = $('b-close').hidden = true;
   awake?.release().catch(() => {});
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   schedule(0);
 }
 
+function openAirportWall() {
+  const saved = readSaved(storage).filter(({ kind }) => kind === 'airport').map(({ code }) => airports.find(({ icao }) => icao === code)).filter(Boolean);
+  openWall(tourOf(airport, saved));
+}
+
+/** Starts with the open flight, and goes on with the ones being compared and the saved ones. */
+function openFlightWall() {
+  const close = [selectedId, ...compared.map(({ id }) => id)].map((id) => shown().get(id)).filter(Boolean);
+  const saved = readSaved(storage).filter(({ kind }) => kind === 'flight').map(({ code }) => ({ callsign: code, name: code }));
+  openWall(flightTour([...close.map((plane) => ({ id: plane.id, callsign: plane.callsign, name: nameOf(plane) })), ...saved]), true);
+}
+
+/** Leaves out a flight that is not in the air any more, and goes on with the next. */
+function dropStop(stop) {
+  const at = wall.tour.indexOf(stop);
+  const tour = [...wall.tour.slice(at + 1), ...wall.tour.slice(0, at)];
+  if (!tour.length) return closeWall();
+  Object.assign(wall, { tour, since: Date.now(), stop: 0 });
+  showStop(tour[0]);
+}
+
+async function showFlightStop(stop) {
+  const isIt = (plane) => (stop.id ? plane.id === stop.id : plane.callsign === stop.callsign);
+  let plane = [...shown().values()].find(isIt);
+  if (!plane) {
+    try {
+      plane = (await api('/api/search', { q: stop.callsign })).aircraft.find(isIt);
+    } catch {
+      return; // the one before stays until the next stop
+    }
+    if (wall?.tour[wall.stop] !== stop) return;
+    if (!plane) return dropStop(stop);
+  }
+  stop.id = plane.id;
+  pick(plane);
+  map.jumpTo({ center: displayed(shown().get(plane.id)), zoom: 8 });
+  follow(true);
+}
+
 function showStop(chosen) {
-  if (chosen !== airport) openAirport(chosen);
   map.resize(); // the board takes its share first
+  if (wall.flying) return void showFlightStop(chosen);
+  if (chosen !== airport) openAirport(chosen);
   map.jumpTo({ center: [chosen.lon, chosen.lat], zoom: 10 });
   showWall();
 }
 
 function showWall() {
   if (!wall) return;
-  if (!airport) return closeWall();
+  if (!wall.flying && !airport) return closeWall();
   const { stop, left } = stopAt((Date.now() - wall.since) / 1000, wall.tour.length);
   if (stop !== wall.stop) {
     wall.stop = stop;
@@ -1526,6 +1570,11 @@ function showWall() {
   }
   const next = wall.tour[(stop + 1) % wall.tour.length];
   const say = (id, text) => $(id).textContent !== text && ($(id).textContent = text);
+  if (wall.flying) {
+    const now = wall.tour[stop];
+    if (now.id && !shown().has(now.id)) return dropStop(now);
+    return say('s-next', next === now ? 'Save or compare more flights to show them in turn.' : `Next: ${next.name} in ${left} sec`);
+  }
   say('b-name', airport.name);
   say('b-place', $('a-place').textContent);
   say('b-clock', airport.zone ? clockThere(airport.zone, onThisClock(time())) : '');
@@ -1556,7 +1605,8 @@ function endsOf(callsign) {
   return ends.get(callsign);
 }
 
-$('a-wall').addEventListener('click', openWall);
+$('a-wall').addEventListener('click', openAirportWall);
+$('s-wall').addEventListener('click', openFlightWall);
 $('b-close').addEventListener('click', closeWall);
 document.addEventListener('fullscreenchange', () => document.fullscreenElement || closeWall());
 document.addEventListener('visibilitychange', keepAwake);
@@ -1837,7 +1887,8 @@ async function searchWorld() {
   }
 }
 
-function goTo(plane) {
+/** Opens a plane that may be far from the map. */
+function pick(plane) {
   if (!shown().has(plane.id)) {
     replay(null);
     if (!planes.has(plane.id)) planes.set(plane.id, plane);
@@ -1846,6 +1897,10 @@ function goTo(plane) {
   clearSearch();
   closeAirport();
   select(plane.id);
+}
+
+function goTo(plane) {
+  pick(plane);
   map.flyTo({
     center: displayed(shown().get(plane.id)),
     offset: clearOfPanel(),

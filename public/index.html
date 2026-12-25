@@ -272,6 +272,7 @@
         <button id="share" type="button">Copy link</button>
         <button id="compare" type="button" aria-pressed="false">Compare</button>
         <button id="look" type="button">3D view</button>
+        <button id="s-wall" type="button">Full screen</button>
         <button id="close" type="button">Close</button>
       </div>
       <p id="s-air" class="air" hidden>
@@ -294,6 +295,7 @@
           <svg id="g-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><path class="area" /><path class="line" /><line y1="0" y2="40" /></svg>
         </div>
       </div>
+      <p id="s-next"></p>
     </section>
 
     <section id="airport" class="strip airport" aria-label="Selected airport" hidden>
@@ -343,8 +345,8 @@
         <p id="b-next"></p>
         <p>Worked out from live positions, not airline timetables.</p>
       </footer>
-      <button id="b-close" type="button">Close</button>
     </section>
+    <button id="b-close" type="button" hidden>Close</button>
 
     <dialog id="cockpit" aria-labelledby="c-name">
       <div id="c-view"></div>

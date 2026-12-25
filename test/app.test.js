@@ -10,7 +10,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
-import { boardRows, otherEnd, stopAt, tourOf } from '../public/wall.js';
+import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
 import { createStorms, stormName, toStorm } from '../server/storms.js';
@@ -978,6 +978,8 @@ test('the full-screen board tours the saved airports', () => {
   const route = { origin: { code: 'DEL', city: 'Delhi' }, destination: { code: 'MAA', city: 'Chennai' } };
   const dubai = { iata: 'DXB', icao: 'OMDB' };
   assert.deepEqual([otherEnd(route, chennai), otherEnd(route, dubai), otherEnd(null, chennai)], ['Delhi', '', '']);
+  const [open, quiet, other] = [{ id: 'a', callsign: 'SWR1' }, { id: 'b', callsign: '' }, { id: 'c', callsign: '' }];
+  assert.deepEqual(flightTour([open, quiet, other, quiet, { callsign: 'SWR1' }, { callsign: 'UAE2' }]), [open, quiet, other, { callsign: 'UAE2' }]);
   const plane = { id: 'abc123', callsign: '', registration: 'VT-ABC', type: 'A20N' };
   assert.deepEqual(boardRows([{ plane, miles: 3 }, { plane, miles: 5 }], 1), [{ plane, miles: 3, name: 'VT-ABC', type: 'Airbus A320neo' }]);
 });

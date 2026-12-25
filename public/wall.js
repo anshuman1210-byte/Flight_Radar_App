@@ -1,14 +1,17 @@
-// What the full-screen board of an airport says.
+// What the full-screen boards of airports and flights say.
 import { nameOf } from './flight.js';
 import { TYPES } from './types.js';
 
-const STAY = 60; // seconds at each airport
+const STAY = 60; // seconds at each stop
 
 /** The airports to show in turn: the open one first, then the saved ones that come after it. */
 export function tourOf(open, saved) {
   const at = saved.indexOf(open);
   return at < 0 ? [open, ...saved] : [...saved.slice(at), ...saved.slice(0, at)];
 }
+
+/** The flights to show in turn, each once, as { id, callsign, name }. Saved ones have no id until they are found. */
+export const flightTour = (stops) => stops.filter(({ callsign, id }, i) => stops.findIndex((stop) => (callsign ? stop.callsign === callsign : stop.id === id)) === i);
 
 /** Which stop of the tour it is, `seconds` after it began, and how long until the next. */
 export const stopAt = (seconds, stops) => ({ stop: Math.floor(seconds / STAY) % stops, left: STAY - (Math.floor(seconds) % STAY) });
