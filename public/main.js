@@ -30,7 +30,7 @@ import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
-import { nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
+import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { stormShapes, stormText } from './storms.js';
 import { boardRows, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
@@ -48,11 +48,13 @@ const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const smallMap = () => Math.min(innerWidth, innerHeight) <= 560; // the map key would hide much of it
 
+const embedded = 'embed' in document.documentElement.dataset; // the small map on another website, which keeps nothing
 let storage = null; // stays empty in browsers set to block it
 try {
-  storage = localStorage;
+  if (!embedded) storage = localStorage;
   $('units').value = storage.getItem('units') ?? 'aviation';
 } catch {}
+if (embedded && new URLSearchParams(location.search).get('units') === 'metric') $('units').value = 'metric';
 useUnits($('units').value);
 for (const [id, { name }] of Object.entries(LABELS)) $('labels').append(new Option(name, id));
 try {
@@ -122,6 +124,7 @@ const map = new MapView({
   renderWorldCopies: false,
   fadeDuration: 0, // planes move constantly, which would restart the fade-in each time
   dragRotate: false,
+  cooperativeGestures: embedded, // so that scrolling moves the website around it
   pitchWithRotate: false,
   attributionControl: {
     customAttribution: [
@@ -132,7 +135,7 @@ const map = new MapView({
 });
 map.touchZoomRotate.disableRotation();
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 8 } }), 'top-right');
+if (!embedded) map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 8 } }), 'top-right');
 const scale = new ScaleControl({ unit: unitsNow().scale });
 map.addControl(scale, 'bottom-left');
 
@@ -244,12 +247,21 @@ async function loadFar() {
   }
 }
 
+let onScreen = true; // on another website, the map may be further down the page
+if (embedded) {
+  new IntersectionObserver(([{ isIntersecting }]) => {
+    if (onScreen === isIntersecting) return;
+    onScreen = isIntersecting;
+    schedule(Math.max(0, (nextLoadAt - Date.now()) / 1000));
+  }).observe($('map'));
+}
+
 function schedule(seconds) {
   clearTimeout(pollTimer);
   nextLoadAt = Date.now() + seconds * 1000;
-  if (document.hidden && !lookingOut()) return;
-  // A board may be up all day, and everyone shares one allowance.
-  const wait = Math.max(seconds, document.hidden ? LOOK_EVERY : wall ? 45 : 0);
+  if ((document.hidden && !lookingOut()) || !onScreen) return;
+  // A board or a map on another website may be up all day, and everyone shares one allowance.
+  const wait = Math.max(seconds, document.hidden ? LOOK_EVERY : embedded ? 60 : wall ? 45 : 0);
   pollTimer = setTimeout(load, Math.min(wait * 1000, 2 ** 31 - 1)); // it cannot wait longer than about 24 days
 }
 
@@ -1676,7 +1688,17 @@ function copies(id, what) {
     setTimeout(() => ($(id).textContent = words), 2000);
   });
 }
-copies('m-link', () => `${location.origin}${location.pathname}${viewLink(viewNow())}`);
+const address = location.origin + location.pathname;
+copies('m-link', () => address + viewLink(viewNow()));
+copies('m-embed', () => embedCode(address, viewNow(), { theme: $('theme').value, units: $('units').value }));
+
+/** The small map leads to the same place on the full one. */
+if (embedded) {
+  const lead = () => ($('full-map').href = address + (opened ? linkTo(opened) : viewLink(viewNow())));
+  $('full-map').hidden = false;
+  for (const event of ['pointerdown', 'focus']) $('full-map').addEventListener(event, lead);
+  lead();
+}
 
 /** With nothing typed, the search box offers what was saved. */
 function showSavedList() {
@@ -2659,7 +2681,7 @@ async function keepFiles() {
   await (await caches.open('files')).addAll([...new Set(['/', ...mine.map(({ pathname }) => pathname)])]);
 }
 addEventListener('load', async () => {
-  if (!navigator.serviceWorker) return;
+  if (!navigator.serviceWorker || embedded) return;
   try {
     const first = !navigator.serviceWorker.controller;
     await navigator.serviceWorker.register('/sw.js');

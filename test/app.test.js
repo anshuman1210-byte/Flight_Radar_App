@@ -24,7 +24,7 @@ import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/grap
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
-import { nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
+import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
@@ -824,6 +824,11 @@ test('parts of the map are kept under a name and shared as links', () => {
   assert.equal(viewLink(home), '#map=12.9900,80.1700,8.5');
   assert.deepEqual(viewFrom('#map=-12.99,-80.17,8.5'), { lat: -12.99, lon: -80.17, zoom: 8.5 });
   assert.deepEqual(['', '#map=', '#map=1,2', '#map=99,2,3', '#map=1,2,3x', '#map=1.2.3,2,3', '#airport=VOMM'].map(viewFrom), Array(7).fill(null));
+  assert.equal(
+    embedCode('https://radar.test/', home, { theme: 'dark', units: 'metric' }),
+    '<iframe src="https://radar.test/?embed&amp;theme=dark&amp;units=metric#map=12.9900,80.1700,8.5" title="Live flights" style="width: 100%; height: 450px; border: 0" loading="lazy"></iframe>',
+  );
+  assert.ok(embedCode('https://radar.test/', home, { theme: 'light', units: 'aviation' }).includes('"https://radar.test/?embed#map='));
   const airports = [{ city: 'Chennai', lat: 12.99, lon: 80.17, large: true }, { city: 'Arakkonam', lat: 13.07, lon: 79.69 }];
   assert.deepEqual([nameFor({ lat: 13, lon: 79.9 }, airports), nameFor({ lat: 13.07, lon: 79.7 }, airports), nameFor({ lat: 0, lon: -30 }, airports)], ['Chennai', 'Arakkonam', '']);
 });

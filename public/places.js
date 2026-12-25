@@ -42,6 +42,12 @@ export function viewFrom(hash) {
   return isView(view) ? view : null;
 }
 
+/** The code that puts a view on another website. `address` is where this map is, like "https://example.com/". */
+export function embedCode(address, view, { theme, units }) {
+  const looks = [theme === 'dark' && '&theme=dark', units === 'metric' && '&units=metric'].filter(Boolean).join('');
+  return `<iframe src="${address}?embed${looks.replaceAll('&', '&amp;')}${viewLink(view)}" title="Live flights" style="width: 100%; height: 450px; border: 0" loading="lazy"></iframe>`;
+}
+
 /** A name to suggest for a view: the city of the nearest airport, where big ones count for more. */
 export function nameFor({ lat, lon }, airports) {
   const near = airports.filter((a) => a.city && Math.abs(a.lat - lat) < 3 && Math.abs(a.lon - lon) < 4);
