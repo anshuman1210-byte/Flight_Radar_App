@@ -1,10 +1,9 @@
 // The US Federal Aviation Administration: tracks over the North Atlantic and delays at US airports, free and without a
 // key. Its answers do not allow calls straight from a web page.
-import { createCache, createGate, USER_AGENT } from './shared.js';
+import { createCache, createReader } from './shared.js';
 
 const TRACKS = 'https://nms.aim.faa.gov/datanat/nat.json';
 const DELAYS = 'https://nasstatus.faa.gov/api/airport-events';
-const PATIENCE = 10_000; // milliseconds
 const KEEP_TRACKS = 15 * 60_000; // new ones come twice a day
 const KEEP_DELAYS = 3 * 60_000;
 
@@ -69,30 +68,17 @@ export function toDelays(events, now) {
 
 export function createFaa({ fetch = globalThis.fetch, now = Date.now } = {}) {
   const cached = createCache(now);
-
-  /** One service failing says nothing about the others, so each has a gate of its own. */
-  function reader(url, what) {
-    const gate = createGate(now);
-    return async () => {
-      gate.check();
-      try {
-        const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(PATIENCE) });
-        const list = res.ok && (await res.json());
-        if (Array.isArray(list)) return list;
-      } catch {} // no answer in time, or half of one
-      throw gate.close(502, `The FAA is not sending ${what} right now.`, 60);
-    };
-  }
-  const readTracks = reader(TRACKS, 'the ocean tracks');
-  const readDelays = reader(DELAYS, 'airport delays');
+  const read = createReader(fetch, now);
+  const readTracks = read('The FAA is not sending the ocean tracks right now.', Array.isArray);
+  const readDelays = read('The FAA is not sending airport delays right now.', Array.isArray);
 
   return {
     async getTracks() {
-      const messages = await cached('tracks', KEEP_TRACKS, readTracks);
+      const messages = await cached('tracks', KEEP_TRACKS, () => readTracks(TRACKS));
       return { tracks: toTracks(messages, now() / 1000) };
     },
     async getDelays() {
-      const events = await cached('delays', KEEP_DELAYS, readDelays);
+      const events = await cached('delays', KEEP_DELAYS, () => readDelays(DELAYS));
       return { delays: toDelays(events, now() / 1000) };
     },
   };

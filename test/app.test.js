@@ -10,6 +10,8 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { createStorms, stormName, toStorm } from '../server/storms.js';
+import { stormShapes, stormText } from '../public/storms.js';
 import { createFaa, toDelays, toTracks } from '../server/faa.js';
 import { delayLabel, delayText, reasonText } from '../public/delays.js';
 import { SourceError } from '../server/shared.js';
@@ -822,6 +824,43 @@ test('parts of the map are kept under a name and shared as links', () => {
   assert.deepEqual(['', '#map=', '#map=1,2', '#map=99,2,3', '#map=1,2,3x', '#map=1.2.3,2,3', '#airport=VOMM'].map(viewFrom), Array(7).fill(null));
   const airports = [{ city: 'Chennai', lat: 12.99, lon: 80.17, large: true }, { city: 'Arakkonam', lat: 13.07, lon: 79.69 }];
   assert.deepEqual([nameFor({ lat: 13, lon: 79.9 }, airports), nameFor({ lat: 13.07, lon: 79.7 }, airports), nameFor({ lat: 0, lon: -30 }, airports)], ['Chennai', 'Arakkonam', '']);
+});
+
+test('tropical storms with their way so far, forecast and reach', async () => {
+  const circle = (lon, lat) => [[[lon, lat - 0.03], [lon + 0.03, lat], [lon, lat + 0.03], [lon - 0.03, lat], [lon, lat - 0.03]]];
+  const shape = (Class, coordinates, more) => ({ properties: { Class, ...more }, geometry: { coordinates } });
+  const event = (name, more) => ({
+    properties: {
+      eventtype: 'TC', eventid: 7, episodeid: 2, eventname: name, iscurrent: 'true', todate: '2026-12-31T18:00:00',
+      severitydata: { severity: 120.3696, severitytext: 'Tropical Storm (maximum wind speed of 120 km/h)' }, ...more,
+    },
+    geometry: { type: 'Point', coordinates: [179.5, -14.9] },
+  });
+  const shapes = [
+    shape('Point_Polygon_Point_0', circle(178, -14), { polygonlabel: '31/12 06:00 UTC' }),
+    shape('Point_Polygon_Point_2', circle(-179, -16), { polygonlabel: '01/01 06:00 UTC' }), // next year, and past the date line
+    shape('Point_Polygon_Point_1', circle(179.5, -14.9), { polygonlabel: '31/12 18:00 UTC' }),
+    shape('Poly_Green', circle(179.5, -14.9), { featuretype: 'WindRadii', polygondate: '2026-12-31T18:00:00' }),
+    shape('Poly_Cones', circle(-179.5, -15), {}),
+  ];
+  const at = (text) => Date.parse(text) / 1000;
+  const zita = toStorm(event('ZITA-26'), shapes);
+  assert.deepEqual([zita.name, zita.kind, zita.time, zita.at, zita.link], ['Zita', 'Tropical storm', at('2026-12-31T18:00Z'), [179.5, -14.9], 'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=7']);
+  assert.deepEqual([zita.past, zita.ahead], [[{ time: at('2026-12-31T06:00Z'), place: [178, -14] }], [{ time: at('2027-01-01T06:00Z'), place: [181, -16] }]]);
+  assert.ok(zita.cone.every(([lon]) => lon > 180) && zita.windy.length > 1);
+  assert.deepEqual(['IN-FA-26', 'THREE-C-26', '03-20262027-27'].map(stormName), ['In-fa', 'Three-C', 'Storm 3']);
+  assert.deepEqual(stormShapes([zita]).map(({ properties: { part }, geometry: { type } }) => `${part} ${type}`), ['cone Polygon', 'windy Polygon', 'past LineString', 'ahead LineString', 'later Point', 'now Point']);
+  const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(5, 16);
+  assert.equal(stormText(zita, clock), 'Tropical storm, winds up to 65 kt so far. Reported at 12-31T18:00. The dashed line is its forecast until 01-01T06:00, and the shape around it shows how sure that is.');
+
+  const asked = [];
+  const { getStorms } = createStorms({ fetch: async (url) => {
+    asked.push(url);
+    return url.includes('getgeometry') ? new Response('', { status: 500 }) : Response.json({ features: [event('OLD-26', { iscurrent: 'false' }), event('ZITA-26')] });
+  } });
+  const { storms: [alone, ...others] } = await getStorms();
+  assert.deepEqual([alone.name, alone.past, alone.cone, others.length, asked.length], ['Zita', [], null, 0, 2]); // still a place without its shapes
+  assert.deepEqual(stormShapes([alone]).map(({ properties }) => properties.part), ['now']);
 });
 
 test('messages tell about each plane once, the most urgent first', () => {

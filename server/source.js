@@ -5,6 +5,7 @@ import { circleFor } from '../public/geo.js';
 import { createAdsbLol } from './adsblol.js';
 import { createFaa } from './faa.js';
 import { createOpenSky } from './opensky.js';
+import { createStorms } from './storms.js';
 import { createWeather } from './weather.js';
 
 const WORLD = { south: -90, west: -180, north: 90, east: 180 };
@@ -73,5 +74,6 @@ export function sourceFromEnv(env, { openSky, sharedAddress, fetch }) {
     }),
     ...createWeather({ fetch }),
     ...createFaa({ fetch }),
+    ...createStorms({ fetch }),
   };
 }

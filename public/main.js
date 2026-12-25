@@ -1,5 +1,5 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons } from './icons.js';
+import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons, addStormIcons } from './icons.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
@@ -31,6 +31,7 @@ import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
+import { stormShapes, stormText } from './storms.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
@@ -454,6 +455,30 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
     paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  addStormIcons(map, WARNING);
+  map.addSource('storms', { type: 'geojson', data: collection([]), attribution: 'Storms: <a href="https://www.gdacs.org/">GDACS</a>' });
+  const storm = (part) => ({ source: 'storms', filter: ['==', ['get', 'part'], part] });
+  map.addLayer({ id: 'storms-cone', type: 'fill', ...storm('cone'), paint: { 'fill-color': WARNING, 'fill-opacity': 0.12 } });
+  map.addLayer({ id: 'storms-windy', type: 'fill', ...storm('windy'), paint: { 'fill-color': WARNING, 'fill-opacity': 0.25 } });
+  map.addLayer({ id: 'storms-past', type: 'line', ...storm('past'), paint: { 'line-color': WARNING, 'line-width': 2.5 } });
+  map.addLayer({ id: 'storms-ahead', type: 'line', ...storm('ahead'), paint: { 'line-color': WARNING, 'line-width': 2.5, 'line-dasharray': [2, 1.5] } });
+  map.addLayer({
+    id: 'storms-dots', type: 'circle', ...storm('later'),
+    paint: { 'circle-radius': 4, 'circle-color': '#fff', 'circle-stroke-color': WARNING, 'circle-stroke-width': 2 },
+  });
+  map.addLayer({
+    id: 'storms-later', type: 'symbol', ...storm('later'), minzoom: 4,
+    layout: { 'text-field': ['get', 'when'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.8, 0] },
+    paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'storms-name', type: 'symbol', ...storm('now'),
+    layout: {
+      'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 14,
+      'text-anchor': 'bottom', 'text-offset': [0, -1.4], 'text-optional': true,
+    },
+    paint: { 'text-color': '#8a3f00', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
   map.addSource('tracks', { type: 'geojson', data: collection([]) });
   const nowInUse = ['get', 'now'];
   const trackPaint = { 'line-color': AIR, 'line-width': 2.5 };
@@ -502,6 +527,7 @@ map.on('load', () => {
   showClouds();
   showRain();
   showWarnings();
+  showStorms();
   showGps();
   showAreas();
   showTracks();
@@ -1857,6 +1883,41 @@ function showGps() {
 $('show-gps').addEventListener('change', showGps);
 showScale('gps-key', GPS_LEVELS);
 
+let storms = [];
+const dayClock = new Intl.DateTimeFormat([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+async function showStorms() {
+  const on = $('show-storms').checked;
+  let name = 'Tropical storms';
+  if (on) {
+    try {
+      ({ storms } = await api('/api/storms', {}));
+      if (!storms.length) name += ' (none now)';
+    } catch {
+      storms = [];
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-storms').checked !== on) return; // switched while loading
+  $('storms-name').textContent = name;
+  // They are mostly far away, so the map offers to go there.
+  $('storms-go').hidden = !on || !storms.length;
+  $('storms-go').replaceChildren(...storms.map((storm) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `Go to ${storm.name}`;
+    button.addEventListener('click', () => {
+      if (smallMap()) $('key').open = false;
+      fitTo([storm.at, ...storm.past.map(({ place }) => place), ...(storm.cone ?? storm.ahead.map(({ place }) => place))]);
+    });
+    return button;
+  }));
+  const shapes = on ? stormShapes(storms) : [];
+  for (const { properties } of shapes) if (properties.time) properties.when = dayClock.format(onThisClock(properties.time));
+  map.getSource('storms')?.setData(collection(shapes));
+}
+$('show-storms').addEventListener('change', showStorms);
+
 /** US airports where flights are late or stopped. */
 async function lateAirports() {
   const { delays } = await api('/api/delays', {});
@@ -1982,7 +2043,9 @@ function openNotes({ point, lngLat }) {
     const box = [[point.x - reach, point.y - reach], [point.x + reach, point.y + reach]];
     return [...new Set(map.queryRenderedFeatures(box, { layers: [layer] }).map((f) => f.properties.index))];
   };
+  const stormsHere = [...new Set(['storms-name', 'storms-dots', 'storms-windy', 'storms-cone'].flatMap((layer) => at(layer, 4)))].map((i) => storms[i]);
   const notes = [
+    ...stormsHere.map((storm) => [storm.name, stormText(storm, (seconds) => dayClock.format(onThisClock(seconds)))]),
     ...[...new Set([...at('tracks', 5), ...at('tracks-later', 5)])].map((i) => tracks[i])
       .map((track) => [`Track ${track.name}, ${trackWay(track)}`, `${trackText(track)}. In use from ${today(track.from)} to ${today(track.until)}.`]),
     ...at('beacons', 4).slice(0, 3).map((i) => beacons[i]).map((beacon) => [`${beacon.name} (${beacon.code})`, beaconText(beacon)]),
@@ -2008,6 +2071,7 @@ setInterval(() => {
   if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
+  if ($('show-storms').checked) showStorms();
   if ($('show-tracks').checked) showTracks();
   if ($('show-delays').checked) showDelays();
   if (airport) loadDelays(airport);
