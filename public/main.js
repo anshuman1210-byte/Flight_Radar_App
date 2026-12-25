@@ -140,11 +140,12 @@ function dressed(_, style) {
   return { ...style, projection: { type: shapeOfEarth() }, layers: isDark() ? darkened(named) : named };
 }
 
+const start = savedView();
 const map = new MapView({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/positron',
   transformStyle: dressed,
-  ...savedView(),
+  ...start,
   minZoom: 1,
   renderWorldCopies: false,
   fadeDuration: 0, // planes move constantly, which would restart the fade-in each time
@@ -160,6 +161,8 @@ const map = new MapView({
   },
 });
 map.touchZoomRotate.disableRotation();
+// The map starts flat, which keeps the middle away from the date line. A globe has no such edge.
+map.once('style.load', () => shapeOfEarth() === 'globe' && map.jumpTo(start));
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 if (!embedded) map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 8 } }), 'top-right');
 const scale = new ScaleControl({ unit: unitsNow().scale });
