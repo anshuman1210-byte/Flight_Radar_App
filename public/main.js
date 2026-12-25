@@ -260,8 +260,7 @@ function schedule(seconds) {
   clearTimeout(pollTimer);
   nextLoadAt = Date.now() + seconds * 1000;
   if ((document.hidden && !lookingOut()) || !onScreen) return;
-  // A board or a map on another website may be up all day, and everyone shares one allowance.
-  const wait = Math.max(seconds, document.hidden ? LOOK_EVERY : embedded ? 60 : wall ? 45 : 0);
+  const wait = document.hidden ? Math.max(seconds, LOOK_EVERY) : seconds;
   pollTimer = setTimeout(load, Math.min(wait * 1000, 2 ** 31 - 1)); // it cannot wait longer than about 24 days
 }
 
@@ -280,7 +279,8 @@ async function load() {
     loadedFor = current.view;
     updatedAt = Date.now();
     problem = null;
-    schedule(data.nextPoll);
+    // A board or a map on another website may be up all day, and everyone shares one allowance.
+    schedule(Math.max(data.nextPoll, embedded || wall ? 60 : 0));
   } catch (error) {
     if (error.name === 'AbortError' || current !== request) return;
     const wait = error.retryAfter ?? 30;
@@ -1445,6 +1445,7 @@ async function keepAwake() {
   if (!wall || document.hidden) return;
   try {
     awake = await navigator.wakeLock?.request('screen');
+    if (!wall) awake?.release(); // closed while asking
   } catch {} // the battery may be low
 }
 
