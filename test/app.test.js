@@ -14,12 +14,13 @@ import { boardRows, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
 import { createStorms, stormName, toStorm } from '../server/storms.js';
+import { legText, legsOf, measuredLines, wholeText } from '../public/measure.js';
 import { AT_ONCE, inParts, onTheWay, placeName, routeIn, usualFlights } from '../public/routes.js';
 import { stormShapes, stormText } from '../public/storms.js';
 import { createFaa, toDelays, toTracks } from '../server/faa.js';
 import { delayLabel, delayText, reasonText } from '../public/delays.js';
 import { SourceError } from '../server/shared.js';
-import { landingText, localTimeText, minutesAhead } from '../public/clock.js';
+import { landingText, lengthText, localTimeText, minutesAhead } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
@@ -287,6 +288,17 @@ test('flights between two airports', async (t) => {
   assert.deepEqual(onTheWay(planes, legs).map((f) => [f.plane.callsign, f.leg.to.iata, f.landed]), [
     ['UAE3', 'LHR', true], ['UAE7', 'LHR', false], ['UAE2', 'DXB', false], ['UAE1', 'LHR', false],
   ]);
+});
+
+test('distances are measured along the shortest line over the globe', () => {
+  const [london, newYork] = [{ lat: 51.47, lon: -0.45 }, { lat: 40.64, lon: -73.78 }];
+  const legs = legsOf([london, newYork, london]);
+  assert.deepEqual(legs.map(legText), ['2,992 nm to the W (288°)', '2,992 nm to the NE (051°)']);
+  assert.equal(wholeText(legs.slice(0, 1), lengthText), '2,992 nm, about 6 h 25 min at 467 kt.');
+  assert.equal(wholeText(legs, lengthText), 'Altogether 5,983 nm, about 12 h 50 min at 467 kt.');
+  const [{ line, middle, text }] = measuredLines(legs);
+  assert.ok(line.length > 40 && middle[1] > 51.5 && text === '2,992 nm');
+  assert.deepEqual([legsOf([]), legsOf([london])], [[], []]);
 });
 
 test('pilot reports tell how strong the bumps and the ice were', async () => {

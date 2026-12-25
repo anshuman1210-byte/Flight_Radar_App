@@ -87,6 +87,8 @@ button { cursor: pointer; }
 #w-planes button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .summary .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 6px 8px; }
 .summary .pair button { display: block; height: 34px; padding: 0; text-align: center; border: 1px solid var(--ink); border-radius: 3px; }
+#d-legs li { padding: 3px 8px; }
+.pair button:disabled { opacity: .45; cursor: default; }
 #n-sky { display: block; width: 210px; height: 210px; margin: 2px auto 0; }
 .summary .caption { padding-bottom: 4px; font-size: 12px; text-align: center; }
 #n-sky circle, #n-sky > path { fill: none; stroke: var(--line); vector-effect: non-scaling-stroke; }

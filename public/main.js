@@ -11,7 +11,7 @@ import {
   LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
-import { clockThere, landingText, localTimeText } from './clock.js';
+import { clockThere, landingText, lengthText, localTimeText } from './clock.js';
 import {
   areaAt, beaconIcon, beaconText, loadAreas, loadBeacons, loadOceanPoints, trackLine, trackText, trackWay,
 } from './airspace.js';
@@ -32,6 +32,7 @@ import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { reportShapes, reportText, reportTitle } from './reports.js';
+import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
 import { boardRows, otherEnd, stopAt, tourOf } from './wall.js';
@@ -590,6 +591,7 @@ map.on('load', () => {
   });
   map.addSource('trail', { type: 'geojson', data: collection([]) });
   map.addSource('tip', { type: 'geojson', data: collection([]) }); // from the last report to the plane
+  map.addSource('measured', { type: 'geojson', data: collection([]) });
   map.addSource('ahead', { type: 'geojson', data: collection([]) });
   map.addSource('planes', { type: 'geojson', data: collection([]) });
   map.addLayer({
@@ -663,6 +665,18 @@ map.on('load', () => {
     paint: { ...paint, 'text-color': SELECTED },
     layout: { ...looks, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
   });
+  const drawn = ['==', ['geometry-type'], 'LineString'];
+  map.addLayer({ id: 'measured-edge', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#fff', 'line-width': 5 } });
+  map.addLayer({ id: 'measured', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#14264f', 'line-width': 2 } });
+  map.addLayer({
+    id: 'measured-dots', type: 'circle', source: 'measured', filter: ['has', 'dot'],
+    paint: { 'circle-radius': 5, 'circle-color': '#14264f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 },
+  });
+  map.addLayer({
+    id: 'measured-text', type: 'symbol', source: 'measured', filter: ['has', 'text'],
+    layout: { 'text-field': ['get', 'text'], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-allow-overlap': true },
+    paint: { 'text-color': '#14264f', 'text-halo-color': '#fff', 'text-halo-width': 3 },
+  });
   // Above the planes, which crowd around the very airports with delays.
   map.addSource('delays', { type: 'geojson', data: collection([]), attribution: 'Delays: <a href="https://nasstatus.faa.gov/">FAA</a>' });
   map.addLayer({
@@ -707,6 +721,7 @@ function nearestAt(point) {
 
 map.on('click', (e) => {
   const { id, icao } = nearestAt(e.point);
+  if ($('measure').open) return measureTo(e.lngLat, id, icao);
   if (icao) return openAirport(airports.find((a) => a.icao === icao));
   closeAirport();
   select(id ?? null);
@@ -715,7 +730,7 @@ map.on('click', (e) => {
 map.on('mousemove', (e) => {
   const { id, icao } = nearestAt(e.point);
   const note = !id && !icao && map.getLayer('beacons') && map.queryRenderedFeatures(e.point, { layers: ['beacons', 'reports', 'tracks', 'tracks-later'] }).length;
-  map.getCanvas().style.cursor = id || icao || note ? 'pointer' : '';
+  map.getCanvas().style.cursor = $('measure').open ? 'crosshair' : id || icao || note ? 'pointer' : '';
 });
 map.on('dragstart', () => follow(false));
 
@@ -802,7 +817,7 @@ function foldLists() {
   if (!panel) return;
   const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
   if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['filters', 'summary', 'world', 'versus', 'near', 'watch', 'places']) $(id).open = false;
+  for (const id of ['filters', 'summary', 'world', 'versus', 'near', 'watch', 'places', 'between', 'measure']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -2468,6 +2483,66 @@ async function showWorld() {
 $('world').addEventListener('toggle', showWorld);
 $('w-list').addEventListener('change', showWorld);
 
+// ---- Measuring distances ----
+
+const measured = []; // places on the map as { lat, lon, name }, or planes as { id }
+
+/** Where the measured places are now, as planes move on. */
+const measuredPoints = () => measured.flatMap((point) => {
+  if (!point.id) return [point];
+  const plane = shown().get(point.id);
+  if (!plane) return point.lat === undefined ? [] : [point]; // out of reach, so it stays where it was seen last
+  const [lon, lat] = displayed(plane);
+  return [Object.assign(point, { lon, lat, name: nameOf(plane) })];
+});
+
+function measureTo(lngLat, id, icao) {
+  const { lng: lon, lat } = lngLat.wrap();
+  const place = icao && airports.find((a) => a.icao === icao);
+  const last = measured.at(-1);
+  if (last && (id ? last.id === id : icao && last.name === place.iata)) return; // the same one twice
+  measured.push(id ? { id } : place ? { lon: place.lon, lat: place.lat, name: place.iata } : { lon, lat, name: '' });
+  showMeasured();
+}
+
+function showMeasured() {
+  if (!map.getSource('measured')) return;
+  const points = $('measure').open ? measuredPoints() : [];
+  const legs = legsOf(points);
+  map.getSource('measured').setData(collection([
+    ...measuredLines(legs).flatMap(({ line, middle, text }) => [
+      ...lines(line).features, { type: 'Feature', properties: { text }, geometry: { type: 'Point', coordinates: middle } },
+    ]),
+    ...points.map(({ lon, lat }) => ({ type: 'Feature', properties: { dot: true }, geometry: { type: 'Point', coordinates: [lon, lat] } })),
+  ]));
+  if (!$('measure').open) return;
+  const write = (element, text) => element.textContent !== text && (element.textContent = text);
+  write($('d-note'), legs.length ? wholeText(legs, lengthText) : points.length ? 'Now press the next place.' : 'Press places on the map, one after the other. Airports and planes count too.');
+  const name = (i) => points[i].name || `point ${i + 1}`;
+  while ($('d-legs').children.length > legs.length) $('d-legs').lastChild.remove();
+  legs.forEach((leg, i) => {
+    const row = $('d-legs').children[i] ?? $('d-legs').appendChild(document.createElement('li'));
+    write(row, `${name(i)} to ${name(i + 1)}: ${legText(leg)}`.replace(/^p/, 'P'));
+  });
+  $('d-undo').disabled = $('d-clear').disabled = !measured.length;
+}
+
+$('d-undo').addEventListener('click', () => {
+  measured.pop();
+  showMeasured();
+});
+$('d-clear').addEventListener('click', () => {
+  measured.length = 0;
+  showMeasured();
+});
+$('measure').addEventListener('toggle', () => {
+  if ($('measure').open && smallMap()) { // a panel would leave little of the map to press
+    closeAirport();
+    select(null);
+  }
+  showMeasured();
+});
+
 // ---- Between two airports ----
 
 const placeLabel = (places) => (places.length > 1 ? placeName(places) : `${places[0].iata} ${placeName(places)}`);
@@ -2746,6 +2821,7 @@ function showAll() {
   showStrip();
   showTraffic();
   showWall();
+  if ($('measure').open) showMeasured();
   showReplay();
   showAlerts();
   if (!map.isMoving()) keepClear();
