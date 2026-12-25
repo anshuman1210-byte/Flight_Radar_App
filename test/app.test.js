@@ -13,6 +13,7 @@ import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { createWeather, toSky } from '../server/weather.js';
 import { circlesOf, roundsText } from '../public/circles.js';
 import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../public/daylight.js';
+import { ringShapes, ringStep } from '../public/rings.js';
 import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
@@ -42,7 +43,7 @@ import {
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
-import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
+import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
@@ -1637,4 +1638,22 @@ test('sunrise and sunset are told for airports, and for people on board', () => 
   const events = [{ time: day + 4800, up: false, side: 'left' }, { time: day + 21_600, up: true, side: 'ahead' }];
   assert.equal(sunAheadText(events, day, (minutes) => `${minutes} min`), 'Sunset on board in 80 min, on the left. Sunrise in 360 min, straight ahead');
   assert.equal(sunAheadText([], day, String), '');
+});
+
+test('distance rings are as far away as they say, and fit the map', () => {
+  assert.deepEqual([2, 30, 130, 700, 5000].map(ringStep), [1, 10, 50, 200, 2000]);
+  for (const place of [{ lat: 51, lon: 0 }, { lat: 10, lon: 179 }, { lat: -80, lon: -20 }]) {
+    const rings = ringShapes(place, 200);
+    assert.deepEqual(rings.map(({ properties }) => properties.title), ['200 nm', '400 nm', '600 nm', '800 nm', '1,000 nm', '1,200 nm']);
+    rings.forEach(({ geometry: { coordinates } }, i) => {
+      for (const [lon, lat] of coordinates) assert.ok(Math.abs(distanceNm(place, { lon, lat }) - (i + 1) * 200) < 0.01);
+      for (const [k, [lon]] of coordinates.slice(1).entries()) assert.ok(Math.abs(lon - coordinates[k][0]) <= 180); // no line across the whole map
+    });
+  }
+  assert.ok(ringShapes({ lat: 0, lon: 0 }, 2000).length === 4); // not on the far side of the Earth
+  useUnits('metric');
+  assert.equal(ringShapes({ lat: 0, lon: 0 }, ringStep(130))[0].properties.title, '50 km');
+  useUnits('aviation');
+  const there = placeFrom({ lat: 0, lon: 179.5 }, 90, 60);
+  assert.ok(Math.abs(there.lat) < 1e-9 && Math.abs(there.lon + 179.5) < 0.01);
 });

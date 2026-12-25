@@ -43,6 +43,7 @@ import { circlesOf, roundsText } from './circles.js';
 import { sunAhead, sunAheadText, sunTimesText } from './daylight.js';
 import { comingWeather, forecastRow } from './forecast.js';
 import { KEYS, shortcutOf } from './keys.js';
+import { ringShapes, ringStep } from './rings.js';
 import { signLayers, spotText } from './apron.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
@@ -603,6 +604,7 @@ map.on('load', () => {
   showNight();
   showClouds();
   showRain();
+  showRings();
   showUsAreas();
   showWarnings();
   showStorms();
@@ -625,6 +627,17 @@ map.on('load', () => {
   });
   map.addSource('trail', { type: 'geojson', data: collection([]) });
   map.addSource('tip', { type: 'geojson', data: collection([]) }); // from the last report to the plane
+  map.addSource('rings', { type: 'geojson', data: collection([]) });
+  map.addLayer({ id: 'rings', type: 'line', source: 'rings', filter: ['has', 'title'], paint: { 'line-color': '#5a6b8c', 'line-width': 1.2, 'line-opacity': 0.8 } });
+  map.addLayer({
+    id: 'rings-middle', type: 'circle', source: 'rings', filter: ['!', ['has', 'title']],
+    paint: { 'circle-radius': 3, 'circle-color': '#5a6b8c', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'rings-text', type: 'symbol', source: 'rings', filter: ['has', 'title'],
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 260, 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 },
+    paint: { 'text-color': '#33415f', 'text-halo-color': '#fff', 'text-halo-width': 2 },
+  });
   map.addSource('measured', { type: 'geojson', data: collection([]) });
   map.addSource('ahead', { type: 'geojson', data: collection([]) });
   map.addSource('planes', { type: 'geojson', data: collection([]) });
@@ -2495,6 +2508,28 @@ async function showWarnings() {
 }
 $('show-warnings').addEventListener('change', showWarnings);
 
+let ringsShown = '';
+
+/** Rings around the open airport or flight. With nothing open, they are around the middle of the map and move with it. */
+function showRings() {
+  if (!map.getSource('rings')) return;
+  const on = $('show-rings').checked;
+  const plane = !airport && shown().get(selectedId);
+  const { lng, lat: middle } = map.getCenter().wrap();
+  const [lon, lat] = airport ? [airport.lon, airport.lat] : plane ? displayed(plane, moment()) : [lng, middle];
+  const pixel = (21_639 * Math.cos((middle * Math.PI) / 180)) / (512 * 2 ** map.getZoom()); // in nautical miles
+  const step = ringStep((Math.min(innerWidth, innerHeight) / 2) * pixel);
+  const now = on ? [lon.toFixed(3), lat.toFixed(3), step, unitsNow().distance].join() : '';
+  const name = on ? `Distance rings around ${airport ? airport.iata || airport.icao : plane ? nameOf(plane) : 'the middle'}` : 'Distance rings';
+  if ($('rings-name').textContent !== name) $('rings-name').textContent = name;
+  if (now === ringsShown) return;
+  ringsShown = now;
+  const dot = { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [lon, lat] } };
+  map.getSource('rings').setData(collection(on ? [...ringShapes({ lon, lat }, step), dot] : []));
+}
+$('show-rings').addEventListener('change', showRings);
+map.on('move', showRings);
+
 let usAreas = [];
 
 async function showUsAreas() {
@@ -3423,6 +3458,7 @@ function showAll() {
   showTraffic();
   showWall();
   if ($('measure').open) showMeasured();
+  showRings();
   showReplay();
   showAlerts();
   if (!map.isMoving()) keepClear();
