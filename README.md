@@ -6,11 +6,14 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Altitude, speed, heading, squawk, registration and aircraft model
 - Usual route with progress, the landing time on the clocks there, the whole path flown so far coloured by height, and a photo
 - One button that fits a flight's whole route on the map
+- A picture of a flight to send to others, with the map, route, height, speed and time
 - Up to four flights compared, on the map and in shared graphs
 - Earlier flights that day by the same plane, each drawn on the map when picked
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
 - Search by callsign or airport, and a follow mode
+- Flights in the air between two airports or cities
+- Distances between places, airports and planes, with the direction and how long an airliner takes
 - Airports with their local time, weather, the runways in use, and the planes landing, leaving and on the ground
 - Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos
@@ -18,10 +21,12 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Download of a flight's path for Google Earth or a spreadsheet
 - Replay of the last hour this page has seen
 - Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
+- What pilots report about turbulence and ice in the last two hours, mostly over North America
 - Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
 - Parts of the map kept as places, with a link to each
-- A full-screen board of an airport's flights for a screen on the wall, which tours the airports you saved
+- Full-screen boards for a screen on the wall: an airport's flights, touring the airports you saved, or one flight
+  after another from the ones you saved or compare
 - A small live map to put on another website
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air, and for any airline, type or registration you choose. They can also come as notifications
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
@@ -113,7 +118,20 @@ Use the code from the online version, because an address with `localhost` only w
 The small map keeps nothing in the visitor's browser. It asks for planes once a minute, and only while it can be seen.
 Every request counts towards the same daily allowance as your own map, so it suits a small website. The full-screen
 board also asks once a minute. Left on all day it would need 1,440 requests, more than the 1,000 a day that a key
-allows, so close it when nobody is watching.
+allows, so close it when nobody is watching. A board of flights can take up to four requests a minute, because each
+flight has to be found and has a path of its own.
+
+## Find flights between two airports
+
+The list has the usual flights for a pair of airports, and the app then asks adsb.lol which of them are in the air. That
+takes one request for every 400 flights. adsb.lol only knows planes that a volunteer's receiver can hear, so flights over
+oceans and thinly covered countries can be missing.
+
+## Send a picture of a flight
+
+"Picture" in a flight's panel shows the map the way you have it, so move or zoom it first. Phones offer the apps to
+send it with, and computers put it with the downloads. The credits at the bottom are required by the sources, so leave
+them in. The photo of the plane is left out because it belongs to its photographer.
 
 ## Where the data comes from
 
@@ -122,6 +140,7 @@ allows, so close it when nobody is watching.
 | Live aircraft, paths, worldwide lists | [adsb.lol](https://www.adsb.lol/docs/open-data/api/) | 500 requests a day, 1,000 with an ad hoc key | ODbL 1.0, credit required |
 | Wide views, backup | [OpenSky](https://openskynetwork.github.io/opensky-api/rest.html) | 400 credits a day, 4,000 with a free account | Research and non-commercial use |
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
+| Flights between airports | [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) | Kept in `public/routes/`. Refresh them with `node scripts/update-routes.js` | CC0 |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
 | Airports and runways | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json` and `public/runways.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
 | Time zones of airports | [tz-lookup](https://github.com/photostructure/tz-lookup) and the [IANA time zone database](https://www.iana.org/time-zones) | Kept in `public/airports.json` | Public domain |
@@ -130,7 +149,7 @@ allows, so close it when nobody is watching.
 | Named points around the North Atlantic | [FAA](https://adds-faa.opendata.arcgis.com) | Kept in `public/ocean-points.json`. Refresh them with the same command | US government data |
 | Tracks over the North Atlantic | [FAA](https://nms.aim.faa.gov/nat) | No limit stated | US government service |
 | Delays at US airports | [FAA](https://nasstatus.faa.gov) | No limit stated | US government service |
-| Airport weather and warnings | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
+| Airport weather, warnings and pilot reports | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
 | Winds on the map and at a flight | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor. Each arrow on the map counts as one, and is kept for the hour | Non-commercial use, CC BY 4.0 |
 | Tropical storms | [GDACS](https://www.gdacs.org), by the United Nations and the European Commission | No limit stated, asked every 30 minutes at most | Credit required, for information only |
 | Satellite photos | [EOxCloudless 2016](https://cloudless.eox.at) | Shared fairly between everyone | CC BY 4.0 |
