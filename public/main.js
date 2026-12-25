@@ -39,6 +39,7 @@ import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
+import { KEYS, shortcutOf } from './keys.js';
 import { signLayers, spotText } from './apron.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
@@ -1752,7 +1753,53 @@ $('s-wall').addEventListener('click', openFlightWall);
 $('b-close').addEventListener('click', closeWall);
 document.addEventListener('fullscreenchange', () => document.fullscreenElement || closeWall());
 document.addEventListener('visibilitychange', keepAwake);
-addEventListener('keydown', (e) => e.key === 'Escape' && closeWall());
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !wall) return;
+  e.stopImmediatePropagation(); // the panel behind it stays open
+  closeWall();
+});
+
+// ---- Keyboard shortcuts ----
+
+$('keys-list').append(...KEYS.map(({ key, does }) => {
+  const row = document.createElement('div');
+  const name = document.createElement('dt');
+  name.append(Object.assign(document.createElement('kbd'), { textContent: key }));
+  row.append(name, Object.assign(document.createElement('dd'), { textContent: does }));
+  return row;
+}));
+try {
+  $('keys-on').checked = storage.getItem('keys') !== 'off';
+} catch {}
+$('keys-on').addEventListener('change', () => {
+  try {
+    storage.setItem('keys', $('keys-on').checked ? 'on' : 'off');
+  } catch {}
+});
+$('keys-open').addEventListener('click', () => $('keys').showModal());
+$('keys-close').addEventListener('click', () => $('keys').close());
+
+const byKey = {
+  '/': () => $('query').select(),
+  '?': () => $('keys').showModal(),
+  M: () => ($('key').open = !$('key').open),
+  D: () => {
+    $('theme').value = isDark() ? 'light' : 'dark';
+    $('theme').dispatchEvent(new Event('change'));
+  },
+  Esc: () => (airport ? closeAirport() : selectedId && select(null)),
+};
+
+addEventListener('keydown', (e) => {
+  if (embedded || wall || !$('keys-on').checked || document.querySelector('dialog[open]')) return;
+  const shortcut = shortcutOf(e);
+  if (!shortcut) return;
+  const button = shortcut.press?.map($).find((element) => !element.disabled && (shortcut.hidden || element.checkVisibility()));
+  if (!button && !byKey[shortcut.key]) return;
+  if (shortcut.key !== 'Esc') e.preventDefault(); // or "/" would also be typed into the search box
+  if (button) button.click();
+  else byKey[shortcut.key]();
+});
 
 // The pointer and the button get out of the way when nobody uses them.
 let stillTimer = null;

@@ -147,6 +147,17 @@ button { cursor: pointer; }
 form.add { display: flex; gap: 8px; padding: 6px 8px; }
 form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 .summary form.add button { flex: none; justify-content: center; align-items: center; width: auto; min-height: 34px; padding: 3px 14px; border: 1px solid var(--ink); border-radius: 3px; }
+#keys { width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 16px 18px; overflow-y: auto; font-size: 14px; color: var(--ink); background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
+#keys::backdrop { background: rgb(10 20 45 / .45); }
+#keys h2 { font-size: 18px; }
+#keys dl { margin: 10px 0; }
+#keys dl > div { display: flex; align-items: center; gap: 12px; min-height: 30px; border-top: 1px solid var(--line); }
+#keys dt { flex: none; width: 44px; }
+#keys kbd { display: inline-block; min-width: 26px; padding: 2px 6px; font: inherit; font-weight: 700; text-align: center; background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
+#keys label { display: flex; align-items: center; gap: 8px; min-height: 30px; cursor: pointer; }
+#keys label input { width: 15px; height: 15px; }
+#keys button { width: 100%; min-height: 36px; margin-top: 8px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
+@media (hover: none) and (pointer: coarse) { #keys-open { display: none; } }
 form.log { display: grid; grid-template-columns: 1fr 1fr; }
 form.log input { width: 100%; min-width: 0; }
 .summary form.log button { grid-column: 1 / -1; }

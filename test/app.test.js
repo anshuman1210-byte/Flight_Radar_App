@@ -25,6 +25,7 @@ import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/c
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totals, totalsText, whichText } from '../public/logbook.js';
+import { KEYS, shortcutOf } from '../public/keys.js';
 import { metresToLine, signLayers, spotText } from '../public/apron.js';
 import { bumpsText, findBumps, heightAt, indexOf, placesAhead, stretches } from '../public/bumps.js';
 import { LANGUAGES, nameTexts } from '../public/names.js';
@@ -1493,4 +1494,18 @@ test('own flights are kept newest first, counted, and moved in a file', () => {
   assert.equal(flightCode('ek 543'), 'EK543');
   assert.match(whichText(' Dubai', [{ iata: 'DWC' }, { iata: 'DXB', large: true }]), /^Dubai has several airports\..* DXB, DWC\.$/);
   assert.equal(whichText('Xyz', []), 'No airport found for "Xyz".');
+});
+
+test('shortcuts leave typing and the browser alone, and press things that exist', async () => {
+  const typing = { closest: () => ({}) };
+  const map = { closest: () => null };
+  assert.equal(shortcutOf({ key: 'f', target: map }).does, 'Follow the open flight');
+  assert.equal(shortcutOf({ key: 'Escape', target: map }).key, 'Esc');
+  assert.equal(shortcutOf({ key: '?', shiftKey: true, target: map }).key, '?');
+  for (const press of [{ key: 'f', target: typing }, { key: 'f', ctrlKey: true, target: map }, { key: 'p', metaKey: true, target: map }, { key: 'f', repeat: true, target: map }, { key: 'x', target: map }]) {
+    assert.equal(shortcutOf(press), null);
+  }
+  assert.equal(new Set(KEYS.map(({ key }) => key)).size, KEYS.length);
+  const page = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  for (const id of KEYS.flatMap(({ press = [] }) => press)) assert.ok(page.includes(`id="${id}"`), id);
 });

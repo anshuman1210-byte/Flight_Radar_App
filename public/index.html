@@ -266,6 +266,7 @@
             <option value="dark">Dark</option>
           </select>
         </label>
+        <button id="keys-open" type="button">Keyboard shortcuts</button>
         <button id="install" type="button" hidden>Install as an app</button>
       </details>
     </section>
@@ -388,6 +389,13 @@
       </footer>
     </section>
     <button id="b-close" type="button" hidden>Close</button>
+
+    <dialog id="keys" aria-labelledby="keys-title">
+      <h2 id="keys-title">Keyboard shortcuts</h2>
+      <dl id="keys-list"></dl>
+      <label><input id="keys-on" type="checkbox" checked /> Use these shortcuts</label>
+      <button id="keys-close" type="button">Close</button>
+    </dialog>
 
     <dialog id="cockpit" aria-labelledby="c-name">
       <div id="c-view"></div>
