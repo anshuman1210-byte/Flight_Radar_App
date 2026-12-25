@@ -29,6 +29,7 @@ import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
+import { creditText, cropFor, drawPicture, shapeFor } from './picture.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { reportShapes, reportText, reportTitle } from './reports.js';
@@ -1697,6 +1698,91 @@ for (const [save, share] of [['save', 'share'], ['a-save', 'a-share']]) {
     setTimeout(() => ($(share).textContent = 'Copy link'), 2000);
   });
 }
+
+// ---- Picture of a flight ----
+
+/** What the panel says about the flight, for its picture. The photo stays out: it belongs to its photographer. */
+function flightTexts() {
+  const said = (id) => $(id).textContent;
+  const onRoute = route && !$('s-line').hidden;
+  return {
+    title: said('s-callsign'),
+    lines: [said('s-about'), said('s-airline')].filter(Boolean),
+    alert: said('s-alert'),
+    from: onRoute ? route.origin : null,
+    to: onRoute ? route.destination : null,
+    done: Number.parseFloat($('s-line').style.getPropertyValue('--done')) / 100 || 0,
+    progress: said('s-route'),
+    lands: $('s-lands')?.textContent ?? '',
+    facts: [['Altitude', said('s-altitude'), .28], ['Climb', said('s-climb'), .44], ['Speed', said('s-speed'), .28]], // name, value, share of the width
+    time: new Date(moment() * 1000).toLocaleString([], { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
+    credits: creditText(document.querySelector('.maplibregl-ctrl-attrib-inner').textContent),
+  };
+}
+
+/** A copy of the map as it is on the screen. The map only holds on to its pixels while it draws. */
+const photoOfMap = () => new Promise((done) => {
+  map.once('render', () => {
+    const { width, height } = map.getCanvas();
+    const copy = Object.assign(document.createElement('canvas'), { width, height });
+    copy.getContext('2d').drawImage(map.getCanvas(), 0, 0);
+    done(copy);
+  });
+  map.triggerRepaint();
+});
+
+async function pictureOf(id) {
+  const place = () => map.project(displayed(shown().get(id)));
+  const { clientWidth: width, clientHeight: height } = map.getCanvas();
+  const { x, y } = place();
+  if (x < 0 || y < 0 || x > width || y > height) map.jumpTo({ center: displayed(shown().get(id)) });
+  const from = Date.now();
+  const ready = () => map.areTilesLoaded() && map.queryRenderedFeatures({ layers: ['selected'] }).length;
+  while (!ready() && Date.now() - from < 3000) await new Promise((done) => setTimeout(done, 100));
+  await Promise.all([400, 700].map((weight) => document.fonts.load(`${weight} 20px B612`)));
+  if (selectedId !== id || !shown().has(id)) return null;
+  const at = place();
+  const flight = flightTexts();
+  const photo = await photoOfMap();
+  const shape = shapeFor({ width, height }, Boolean(flight.from));
+  const sharp = photo.width / width; // pixels of the screen for each of the page
+  const crop = cropFor(photo, shape, { x: at.x * sharp, y: at.y * sharp });
+  const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const colors = { paper: color('--paper'), ink: color('--ink'), soft: color('--ink-soft'), line: color('--line'), magenta: color('--magenta') };
+  const canvas = document.createElement('canvas');
+  drawPicture(canvas, { photo, crop, shape, flight, colors });
+  return new Promise((done) => canvas.toBlob(done, 'image/png'));
+}
+
+/** Phones and tablets offer the apps to send it with. Computers put it with the other downloads. */
+async function sendPicture(blob, title) {
+  const name = `${title}-${new Date(moment() * 1000).toISOString().slice(0, 16)}.png`.replace(/[^\w.-]+/g, '-');
+  const files = [new File([blob], name, { type: blob.type })];
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files })) {
+    try {
+      await navigator.share({ files, title });
+      return 'Picture';
+    } catch (error) {
+      if (error.name === 'AbortError') return 'Picture'; // changed their mind
+    }
+  }
+  download(name, blob.type, blob);
+  return 'Downloaded';
+}
+
+$('picture').addEventListener('click', async () => {
+  const button = $('picture');
+  button.disabled = true;
+  try {
+    const title = $('s-callsign').textContent;
+    const blob = await pictureOf(selectedId);
+    button.textContent = blob ? await sendPicture(blob, title) : 'Picture';
+  } catch {
+    button.textContent = 'No picture';
+  }
+  button.disabled = false;
+  setTimeout(() => (button.textContent = 'Picture'), 2000);
+});
 
 /** Opens a saved or shared flight or airport. Flights are looked up worldwide if they are not nearby. */
 async function openItem({ kind, code }) {

@@ -33,6 +33,7 @@ import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, 
 import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
+import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
 import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
@@ -296,6 +297,22 @@ test('a route listed backwards is turned round', () => {
   assert.deepEqual(['origin', 'destination'].map((end) => turnedRoute(route, kualaLumpur, arabia)[end].code), ['KUL', 'LHR']);
   assert.equal(turnedRoute(route, london, arabia), route);
   assert.equal(turnedRoute(route, kualaLumpur, nearKualaLumpur), route); // seen only as it lands
+});
+
+test('a picture shows the plane, the map around it and all credits', () => {
+  const wide = shapeFor({ width: 1440, height: 700 });
+  const tall = shapeFor({ width: 390, height: 844 });
+  assert.ok(wide.width > wide.height && tall.width < tall.height);
+  assert.deepEqual(cropFor({ width: 1440, height: 700 }, wide, { x: 100, y: 100 }), { x: 0, y: 0, width: 1440, height: 504 });
+  for (const plane of [{ x: 5, y: 5 }, { x: 1430, y: 690 }, { x: 700, y: 350 }]) {
+    const { x, y, width, height } = cropFor({ width: 1440, height: 300 }, wide, plane);
+    assert.ok(x >= 0 && y >= 0 && x + width <= 1440.01 && y + height <= 300.01);
+    assert.ok(plane.x >= x && plane.x <= x + width);
+  }
+  const letters = (text) => text.length;
+  assert.deepEqual(linesOf('Flights: adsb.lol  (ODbL), The OpenSky Network', 20, letters), ['Flights: adsb.lol', '(ODbL), The OpenSky', 'Network']);
+  assert.deepEqual([shortened('Air India', 9, letters), shortened('Air India Express', 10, letters)], ['Air India', 'Air India…']);
+  assert.equal(creditText('OpenFreeMap © OpenMapTiles  Data from OpenStreetMap'), 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap (openstreetmap.org/copyright)');
 });
 
 test('distances are measured along the shortest line over the globe', () => {
