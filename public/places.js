@@ -43,8 +43,8 @@ export function viewFrom(hash) {
 }
 
 /** The code that puts a view on another website. `address` is where this map is, like "https://example.com/". */
-export function embedCode(address, view, { theme, units }) {
-  const looks = [theme === 'dark' && '&theme=dark', units === 'metric' && '&units=metric'].filter(Boolean).join('');
+export function embedCode(address, view, { theme, units, names }) {
+  const looks = [theme === 'dark' && '&theme=dark', units === 'metric' && '&units=metric', names && `&names=${names}`].filter(Boolean).join('');
   return `<iframe src="${address}?embed${looks.replaceAll('&', '&amp;')}${viewLink(view)}" title="Live flights" style="width: 100%; height: 450px; border: 0" loading="lazy"></iframe>`;
 }
 

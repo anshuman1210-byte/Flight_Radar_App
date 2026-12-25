@@ -24,6 +24,7 @@ import { landingText, lengthText, localTimeText, minutesAhead } from '../public/
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { LANGUAGES, nameTexts } from '../public/names.js';
 import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/ground.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
@@ -365,6 +366,16 @@ test('a surprise is an airline flight in the air that has not come up before', (
   const aircraft = [{ id: 'a', callsign: 'UAE1' }, { id: 'b', callsign: 'N123' }, { id: 'c', callsign: 'SIA2', onGround: true }, { id: 'd' }, { id: 'e', callsign: 'QFA9' }];
   assert.equal(surpriseOf(aircraft, new Set(['a']), () => 0).id, 'e');
   assert.equal(surpriseOf(aircraft, new Set(['a', 'e'])), undefined);
+});
+
+test('place names come in the chosen language, and in English where there is none', () => {
+  const own = ['case', ['has', 'name:nonlatin'], ['concat', ['get', 'name:latin'], ' ', ['get', 'name:nonlatin']], ['get', 'name']];
+  const layers = [{ id: 'city', layout: { 'text-field': own } }, { id: 'road-number', layout: { 'text-field': ['get', 'ref'] } }, { id: 'water' }];
+  assert.deepEqual(nameTexts(layers, ''), { city: own });
+  assert.deepEqual(nameTexts(layers, 'nonsense'), { city: own });
+  assert.deepEqual(nameTexts(layers, 'ta').city.slice(0, 3), ['coalesce', ['get', 'name:ta'], ['get', 'name:en']]);
+  assert.ok(Object.keys(LANGUAGES).length > 20);
+  assert.match(embedCode('https://example.com/', { lat: 1, lon: 2, zoom: 3 }, { names: 'ta' }), /&amp;names=ta#/);
 });
 
 test('distances are measured along the shortest line over the globe', () => {

@@ -42,6 +42,7 @@ import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
+import { LANGUAGES, nameTexts } from './names.js';
 import { LISTS, surpriseOf, surprises, worldRows } from './world.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
@@ -61,6 +62,11 @@ try {
 } catch {}
 if (embedded && new URLSearchParams(location.search).get('units') === 'metric') $('units').value = 'metric';
 useUnits($('units').value);
+for (const [id, name] of Object.entries(LANGUAGES)) $('names').append(new Option(name, id));
+try {
+  const language = embedded ? new URLSearchParams(location.search).get('names') : storage.getItem('names');
+  if (LANGUAGES[language]) $('names').value = language;
+} catch {}
 for (const [id, { name }] of Object.entries(LABELS)) $('labels').append(new Option(name, id));
 try {
   const saved = storage.getItem('labels');
@@ -113,12 +119,16 @@ function savedView() {
 const isDark = () => $('theme').value === 'dark';
 const shapeOfEarth = () => ($('show-globe').checked ? 'globe' : 'mercator');
 const lightPaint = new Map(); // layer id -> its colours on the light map
+let drawnMap = []; // the layers of the map as they come, before any changes
 
 /** Runs before the map first shows, so a dark map does not start with a white flash. */
 function dressed(_, style) {
   const layers = style.layers.map((layer) => (layer.id === 'water' ? { ...layer, paint: { ...layer.paint, 'fill-color': '#bcd6e6' } } : layer));
   for (const { id, paint } of layers) lightPaint.set(id, paint ?? {});
-  return { ...style, projection: { type: shapeOfEarth() }, layers: isDark() ? darkened(layers) : layers };
+  drawnMap = layers;
+  const names = nameTexts(layers, $('names').value);
+  const named = layers.map((layer) => (names[layer.id] ? { ...layer, layout: { ...layer.layout, 'text-field': names[layer.id] } } : layer));
+  return { ...style, projection: { type: shapeOfEarth() }, layers: isDark() ? darkened(named) : named };
 }
 
 const map = new MapView({
@@ -1919,7 +1929,7 @@ function copies(id, what) {
 }
 const address = location.origin + location.pathname;
 copies('m-link', () => address + viewLink(viewNow()));
-copies('m-embed', () => embedCode(address, viewNow(), { theme: $('theme').value, units: $('units').value }));
+copies('m-embed', () => embedCode(address, viewNow(), { theme: $('theme').value, units: $('units').value, names: $('names').value }));
 
 /** The small map leads to the same place on the full one. */
 if (embedded) {
@@ -3048,6 +3058,12 @@ $('theme').addEventListener('change', () => {
   } catch {}
   showTheme();
   showClouds(); // white clouds would not show on the light map
+});
+$('names').addEventListener('change', () => {
+  try {
+    storage.setItem('names', $('names').value);
+  } catch {}
+  for (const [id, text] of Object.entries(nameTexts(drawnMap, $('names').value))) map.setLayoutProperty(id, 'text-field', text);
 });
 $('labels').addEventListener('change', () => {
   try {
