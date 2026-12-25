@@ -11,7 +11,7 @@ import {
   LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
-import { clockThere, landingText, lengthText, localTimeText } from './clock.js';
+import { clockIn, clockThere, landingText, lengthText, localTimeText } from './clock.js';
 import {
   areaAt, beaconIcon, beaconText, loadAreas, loadBeacons, loadOceanPoints, trackLine, trackText, trackWay,
 } from './airspace.js';
@@ -40,6 +40,7 @@ import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlight
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
 import { circlesOf, roundsText } from './circles.js';
+import { sunAhead, sunAheadText, sunTimesText } from './daylight.js';
 import { comingWeather, forecastRow } from './forecast.js';
 import { KEYS, shortcutOf } from './keys.js';
 import { signLayers, spotText } from './apron.js';
@@ -1114,6 +1115,15 @@ function drawBumps() {
   map.getSource('bumps')?.setData(collection(ahead.flatMap(({ level, points }) => lines(points, { level }).features)));
 }
 
+/** When the sun comes up or goes down for the people on board, on a flight whose route is known. */
+function showSun(plane) {
+  const known = route && !plane.onGround && plane.speed != null && !$('s-line').hidden;
+  const [lon, lat] = displayed(plane);
+  const text = known ? sunAheadText(sunAhead({ ...plane, lon, lat }, route.destination, moment()), moment(), durationText) : '';
+  $('s-sun').hidden = !text;
+  if ($('s-sun').textContent !== text) $('s-sun').textContent = text;
+}
+
 function showBumps(plane) {
   const can = canAskBumps(plane);
   $('s-bumps-ask').hidden = !can || Boolean(bumps);
@@ -1195,6 +1205,7 @@ function showStrip() {
   set('s-circles', !circles ? '' : circles.misled ? 'Its GPS seems to be misled, as no plane can fly these circles' : `Flying in circles, ${roundsText(circles)}`);
   showRoute(plane);
   showAir(plane);
+  showSun(plane);
   showBumps(plane);
   showGraphs();
 }
@@ -1649,9 +1660,15 @@ function showRunwayUse() {
   if ($('a-runway-use').textContent !== text) $('a-runway-use').textContent = text;
 }
 
+let sunShown = '';
+
 function showLocalTime() {
   const text = airport.zone ? localTimeText(airport.zone, onThisClock(moment())) : '';
   if ($('a-time').textContent !== text) $('a-time').textContent = text;
+  const sun = `${airport.icao} ${Math.floor(moment() / 60)}`; // looking for it takes a moment, so only once a minute
+  if (sun === sunShown) return;
+  sunShown = sun;
+  $('a-sun').textContent = airport.zone ? sunTimesText(airport, moment(), (seconds) => clockIn(airport.zone, onThisClock(seconds))) : '';
 }
 
 function closeAirport() {

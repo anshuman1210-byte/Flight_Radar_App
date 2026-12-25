@@ -12,6 +12,7 @@ import { flightsFrom } from '../server/trace.js';
 import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { createWeather, toSky } from '../server/weather.js';
 import { circlesOf, roundsText } from '../public/circles.js';
+import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../public/daylight.js';
 import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
@@ -1611,4 +1612,29 @@ test('planes that fly round and round are told from those that only turn', () =>
   assert.equal(straight([...high(fly(hold, 20)).map((p) => ({ ...p, lon: p.lon + 3 })), { time: 740, lat: 51.5, lon: -0.5, altitude: 12_000, track: 90, onGround: false }]), null);
   assert.deepEqual([{ rounds: 1, seconds: 250 }, { rounds: 3, seconds: 840 }].map(roundsText), ['1 round in 4 min', '3 rounds in 14 min']);
   assert.equal(circlesOf([], 0), null);
+});
+
+test('sunrise and sunset are told for airports, and for people on board', () => {
+  const day = Date.UTC(2026, 11, 25) / 1000;
+  const near = (time, hours, minutes) => Math.abs(time - (day + hours * 3600 + minutes * 60)) < 90;
+  const heathrow = { lat: 51.47, lon: -0.45 };
+  const [rise, set] = sunTimes(heathrow, day);
+  assert.ok(rise.up && near(rise.time, 8, 6) && !set.up && near(set.time, 15, 57)); // as Open-Meteo has them
+  const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 16);
+  assert.match(sunTimesText(heathrow, day + 12 * 3600, clock), /^Sunset 15:5\d, sunrise 08:0\d$/);
+  assert.equal(sunTimesText({ lat: 69.68, lon: 18.92 }, day, clock), 'The sun stays down all day'); // Tromso
+  assert.equal(sunTimesText({ lat: -77.85, lon: 166.67 }, day, clock), 'The sun stays up all day');
+  assert.ok(Math.abs(sunFrom(heathrow, day + 12 * 3600).towards - 180) < 3);
+
+  const kennedy = { lat: 40.64, lon: -73.78 };
+  const plane = { ...heathrow, speed: 240, altitude: 11_000 };
+  const [evening, ...rest] = sunAhead(plane, kennedy, day + 16 * 3600);
+  assert.ok(!evening.up && evening.side === 'left' && evening.time > set.time + 3600 && !rest.length); // it follows the sun
+  const [morning] = sunAhead({ ...plane, ...kennedy }, heathrow, day + 2 * 3600);
+  assert.ok(morning.up && near(morning.time, 8, 4));
+  assert.deepEqual(sunAhead(plane, kennedy, day + 9 * 3600), []); // daylight all the way
+  assert.deepEqual(sunAhead({ ...plane, speed: 0 }, kennedy, day), []);
+  const events = [{ time: day + 4800, up: false, side: 'left' }, { time: day + 21_600, up: true, side: 'ahead' }];
+  assert.equal(sunAheadText(events, day, (minutes) => `${minutes} min`), 'Sunset on board in 80 min, on the left. Sunrise in 360 min, straight ahead');
+  assert.equal(sunAheadText([], day, String), '');
 });
