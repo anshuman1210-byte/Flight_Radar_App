@@ -3,6 +3,7 @@
 A live flight map that costs nothing to run. It needs no accounts, API keys or paid services.
 
 - Live aircraft worldwide, moving smoothly between updates
+- The Earth as a globe or a flat map
 - Altitude, speed, heading, squawk, registration and aircraft model
 - Usual route with progress, the landing time on the clocks there, the whole path flown so far coloured by height, and a photo
 - One button that fits a flight's whole route on the map
@@ -14,10 +15,10 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Search by callsign or airport, and a follow mode
 - Flights in the air between two airports or cities
 - Distances between places, airports and planes, with the direction and how long an airliner takes
-- Airports with their local time, weather, the runways in use, and the planes landing, leaving and on the ground
+- Airports with their local time, weather, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
 - Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos
-- Graphs of a flight's height and speed
+- Graphs of a flight's height and speed, with the ground below it
 - Download of a flight's path for Google Earth or a spreadsheet
 - Replay of the last hour this page has seen
 - Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
@@ -31,11 +32,13 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air, and for any airline, type or registration you choose. They can also come as notifications
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
 - Lists from around the world: emergency codes, military aircraft, and rare types like the Airbus A380
+- A surprise flight from anywhere in the world
 - Planes in the sky near you, with where to look for them
 - Map of where planes report trouble with GPS
 - The control areas whose controllers guide the planes, radio beacons, and the day's tracks over the North Atlantic
 - Delays and closures at airports in the United States
 - Choice of labels next to each plane
+- Place names on the map in 24 languages. The rest of the page is in English
 - Light or dark colours
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 - Feet and knots, or metres and km/h
@@ -110,7 +113,7 @@ in the installed app.
 ## Put a small map on another website
 
 Move the map to the part you want, then open "Saved places" and use "Copy website code". Paste the code into the
-page. It keeps the colours and units you picked, and the map has a link to the full one.
+page. It keeps the colours, units and language of place names you picked, and the map has a link to the full one.
 
 The code can also open a flight or an airport: replace the part after `#` with `airport=VOMM` or `flight=SWR1`.
 Use the code from the online version, because an address with `localhost` only works on your own computer.
@@ -142,7 +145,7 @@ them in. The photo of the plane is left out because it belongs to its photograph
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
 | Flights between airports | [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) | Kept in `public/routes/`. Refresh them with `node scripts/update-routes.js` | CC0 |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
-| Airports and runways | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json` and `public/runways.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
+| Airports, runways and radio frequencies | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json`, `public/runways.json` and `public/radio.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
 | Time zones of airports | [tz-lookup](https://github.com/photostructure/tz-lookup) and the [IANA time zone database](https://www.iana.org/time-zones) | Kept in `public/airports.json` | Public domain |
 | Radio beacons | [OurAirports](https://ourairports.com/data/) | Kept in `public/beacons.json`. Refresh them with `node scripts/update-airspace.js` | Public domain |
 | Control areas | [VATSIM](https://github.com/vatsimnetwork/vatspy-data-project), a flight simulator network | Kept in `public/areas.json`, with groups and sectors merged. Refresh them with the same command | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), which also covers this file |
@@ -174,5 +177,7 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
-wrong. The control areas come from a flight simulator and only roughly follow the real ones. Storm forecasts can
-be hours old, so follow your local weather service for warnings. Do not use this app for navigation.
+wrong. The control areas come from a flight simulator and only roughly follow the real ones. Radio frequencies come
+from a list that volunteers keep, so some are out of date or missing, and in some countries it is not allowed to listen
+to them. Storm forecasts can be hours old, so follow your local weather service for warnings. Do not use this app for
+navigation.

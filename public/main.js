@@ -6,9 +6,9 @@ import {
   BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
-import { boundsOf, circleFor, distanceNm, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
+import { boundsOf, circleFor, distanceNm, facesReader, globeFit, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
-  LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
+  LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { clockThere, landingText, lengthText, localTimeText } from './clock.js';
@@ -21,7 +21,8 @@ import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from './compare.js';
 import { createHistory } from './history.js';
-import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
+import { GRAPH, graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
+import { groundAt, groundBelow } from './ground.js';
 import {
   PHOTOS, PHOTO_SEA, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
@@ -41,7 +42,8 @@ import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
-import { LISTS, worldRows } from './world.js';
+import { LANGUAGES, nameTexts } from './names.js';
+import { LISTS, surpriseOf, surprises, worldRows } from './world.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 addProtocol('clouds', cloudTile);
@@ -60,6 +62,11 @@ try {
 } catch {}
 if (embedded && new URLSearchParams(location.search).get('units') === 'metric') $('units').value = 'metric';
 useUnits($('units').value);
+for (const [id, name] of Object.entries(LANGUAGES)) $('names').append(new Option(name, id));
+try {
+  const language = embedded ? new URLSearchParams(location.search).get('names') : storage.getItem('names');
+  if (LANGUAGES[language]) $('names').value = language;
+} catch {}
 for (const [id, { name }] of Object.entries(LABELS)) $('labels').append(new Option(name, id));
 try {
   const saved = storage.getItem('labels');
@@ -110,13 +117,18 @@ function savedView() {
 }
 
 const isDark = () => $('theme').value === 'dark';
+const shapeOfEarth = () => ($('show-globe').checked ? 'globe' : 'mercator');
 const lightPaint = new Map(); // layer id -> its colours on the light map
+let drawnMap = []; // the layers of the map as they come, before any changes
 
 /** Runs before the map first shows, so a dark map does not start with a white flash. */
 function dressed(_, style) {
   const layers = style.layers.map((layer) => (layer.id === 'water' ? { ...layer, paint: { ...layer.paint, 'fill-color': '#bcd6e6' } } : layer));
   for (const { id, paint } of layers) lightPaint.set(id, paint ?? {});
-  return { ...style, layers: isDark() ? darkened(layers) : layers };
+  drawnMap = layers;
+  const names = nameTexts(layers, $('names').value);
+  const named = layers.map((layer) => (names[layer.id] ? { ...layer, layout: { ...layer.layout, 'text-field': names[layer.id] } } : layer));
+  return { ...style, projection: { type: shapeOfEarth() }, layers: isDark() ? darkened(named) : named };
 }
 
 const map = new MapView({
@@ -134,6 +146,7 @@ const map = new MapView({
     customAttribution: [
       'Flights: <a href="https://www.adsb.lol">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>), <a href="https://opensky-network.org">The OpenSky Network</a>',
       'Routes: <a href="https://www.adsbdb.com">adsbdb</a>',
+      ...(embedded ? [] : ['Ground heights: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>']),
     ],
   },
 });
@@ -738,12 +751,15 @@ map.on('dragstart', () => follow(false));
 
 // ---- Selected flight ----
 
+const NO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
+
 /** Where the open panel reaches the middle of the map, centre planes in the space above it. */
 function clearOfPanel() {
   if (wall) return [0, 0]; // boards have a place of their own
   const panel = $('strip').hidden ? $('airport') : $('strip');
   const { right, height } = panel.getBoundingClientRect();
-  return [0, right > innerWidth / 2 ? -height / 2 : 0];
+  const { top, bottom, left, right: end } = map.getPadding(); // a globe that was moved aside stays there
+  return [(end - left) / 2, (right > innerWidth / 2 ? -height / 2 : 0) + (bottom - top) / 2];
 }
 
 let untouched = false; // whether the reader has left the map alone since opening a flight or airport
@@ -765,6 +781,7 @@ function keepClear() {
 const panelWatch = new ResizeObserver(() => {
   const height = Math.max($('strip').offsetHeight, $('airport').offsetHeight);
   document.documentElement.style.setProperty('--panel', `${height}px`); // the search box ends above it
+  if (!height && Object.values(map.getPadding()).some(Boolean)) map.easeTo({ padding: NO_PADDING, animate: !calm.matches });
   keepClear();
 });
 panelWatch.observe($('strip'));
@@ -907,6 +924,11 @@ function fitTo(points) {
   const [across, down] = [fits('left', 'right', innerWidth - 120), fits('top', 'bottom', innerHeight - 80)];
   for (const side of ['left', 'right']) padding[side] *= across;
   for (const side of ['top', 'bottom']) padding[side] *= down;
+  if (shapeOfEarth() === 'globe') {
+    // Turning a small globe cannot move its places out from behind a panel, so the globe itself moves.
+    const room = { width: innerWidth - padding.left - padding.right, height: innerHeight - padding.top - padding.bottom };
+    return map.easeTo({ ...globeFit(points, room, 11), padding, duration: 1500, animate: !calm.matches });
+  }
   const bounds = boundsOf(points);
   if (bounds[0][0] < -180 || bounds[1][0] > 180) map.setRenderWorldCopies(true); // both sides of the date line at once
   map.fitBounds(bounds, { padding, maxZoom: 11, animate: !calm.matches });
@@ -1083,23 +1105,48 @@ function showStrip() {
 // ---- Height and speed graphs ----
 
 const GRAPHS = {
-  height: { measure: heightOf, words: (metres) => heightText(metres, unitsNow().height === 'ft' ? 100 : 50) },
-  speed: { measure: speedOf, words: (speed) => speedText({ speed }) },
+  height: { words: (metres) => heightText(metres, unitsNow().height === 'ft' ? 100 : 50) },
+  speed: { words: (speed) => speedText({ speed }) },
 };
 let pointedAt = null; // how far along the graphs the reader is pointing, from 0 to 1
 
+let ground = []; // below the selected flight, as { time, value }
+let groundFor = '';
+
+/** Reads the ground below the flight, and again every minute as it flies on. */
+function loadGround() {
+  const [first, last] = [trail[0], trail.at(-1)];
+  const wanted = `${selectedId} ${first.time} ${Math.floor((last.time - first.time) / 60)}`;
+  if (embedded || wanted === groundFor) return;
+  if (!groundFor.startsWith(`${selectedId} `)) ground = [];
+  groundFor = wanted;
+  setTimeout(async () => {
+    if (wanted !== groundFor) return; // the rest of the path came in
+    try {
+      const found = await groundBelow(trail);
+      if (wanted === groundFor) ground = found;
+    } catch {} // the graph does without
+  }, 800);
+}
+
 function showGraphs() {
   const path = flown();
-  const graphs = Object.entries(GRAPHS).map(([id, { measure }]) => [id, graphOf(path, measure)]);
+  if (path.length > 1) loadGround();
+  const highest = Math.round(Math.max(0, ...ground.map(({ value }) => value)));
+  const height = ground.length ? (p) => (p.onGround ? groundAt(ground, p.time) : heightOf(p)) : heightOf; // on the ground planes do not send one
+  const graphs = [['height', graphOf(path, height, highest)], ['speed', graphOf(path, speedOf)]];
   $('graphs').hidden = $('s-files').hidden = graphs.some(([, graph]) => !graph);
   if ($('graphs').hidden) return;
   for (const [id, graph] of graphs) {
     const { words } = GRAPHS[id];
     const svg = $(`g-${id}`);
-    const [area, line, mark] = svg.children;
-    area.setAttribute('d', graph.area);
-    line.setAttribute('d', graph.line);
-    const whole = `up to ${words(graph.top)} in ${waitText(graph.span)}`;
+    const mark = svg.querySelector('line');
+    svg.querySelector('.area').setAttribute('d', graph.area);
+    svg.querySelector('.line').setAttribute('d', graph.line);
+    const below = id === 'height' && ground.length > 0;
+    if (id === 'height') svg.querySelector('.ground').setAttribute('d', groundShape(ground, graph));
+    const top = Math.max(...graph.known.map((p) => p.value));
+    const whole = `up to ${words(top)} in ${waitText(graph.span)}${below && highest ? `, over ground up to ${words(highest)}` : ''}`;
     svg.setAttribute('aria-label', `${id === 'height' ? 'Height' : 'Speed'}, ${whole}. Use the arrow keys to read it.`);
     const report = pointedAt === null ? null : reportAt(graph, pointedAt);
     mark.style.visibility = report ? 'visible' : 'hidden';
@@ -1108,7 +1155,8 @@ function showGraphs() {
       mark.setAttribute('x1', x);
       mark.setAttribute('x2', x);
     }
-    $(`g-${id}-text`).textContent = report ? `${words(report.value)} at ${clockAt(report.time)}` : whole;
+    const under = report && below ? `, ground ${words(groundAt(ground, report.time))}` : '';
+    $(`g-${id}-text`).textContent = report ? `${words(report.value)} at ${clockAt(report.time)}${under}` : whole;
   }
 }
 
@@ -1411,10 +1459,24 @@ async function openAirport(chosen) {
   showTraffic();
   loadWeather(chosen);
   loadDelays(chosen);
-  const found = await loadRunways(chosen.icao);
+  $('a-radio').hidden = true;
+  const [found, radio] = await Promise.all([loadRunways(chosen.icao), loadRadio(chosen.icao)]);
   if (airport !== chosen) return;
   runways = found;
   showWeather();
+  showRadio(radio);
+}
+
+/** Where to hear the airport on an aviation radio. */
+function showRadio(rows) {
+  $('a-radio').hidden = !rows.length;
+  $('a-radio').replaceChildren('Radio in MHz', ...rows.map(([who, ...mhz]) => {
+    const item = document.createElement('span');
+    const numbers = document.createElement('b');
+    numbers.textContent = mhz.join(', ');
+    item.append(`${who} `, numbers);
+    return item;
+  }));
 }
 
 async function loadWeather(chosen) {
@@ -1494,6 +1556,7 @@ async function keepAwake() {
 /** `tour` lists airports, or flights as { id, callsign, name }. */
 function openWall(tour, flying = false) {
   replay(null);
+  map.setPadding(NO_PADDING);
   wall = { tour, flying, since: Date.now(), stop: 0 };
   document.body.classList.add('wall');
   document.body.classList.toggle('flying', flying);
@@ -1866,7 +1929,7 @@ function copies(id, what) {
 }
 const address = location.origin + location.pathname;
 copies('m-link', () => address + viewLink(viewNow()));
-copies('m-embed', () => embedCode(address, viewNow(), { theme: $('theme').value, units: $('units').value }));
+copies('m-embed', () => embedCode(address, viewNow(), { theme: $('theme').value, units: $('units').value, names: $('names').value }));
 
 /** The small map leads to the same place on the full one. */
 if (embedded) {
@@ -2155,6 +2218,16 @@ function showNight() {
   map.getSource('night')?.setData(collection(on ? [night] : []));
 }
 $('show-night').addEventListener('change', showNight);
+
+/** The flat map stretches places near the poles. The globe shows them in their real size, and close up both look alike. */
+function showGlobe() {
+  document.documentElement.dataset.earth = shapeOfEarth();
+  if (map.isStyleLoaded()) map.setProjection({ type: shapeOfEarth() }); // otherwise the style starts with it
+  map.setPadding(NO_PADDING);
+  map.setMinZoom(shapeOfEarth() === 'globe' ? 0 : 1);
+}
+showGlobe();
+$('show-globe').addEventListener('change', showGlobe);
 
 async function showRain() {
   const on = $('show-rain').checked;
@@ -2638,6 +2711,32 @@ async function showWorld() {
   }
 }
 $('world').addEventListener('toggle', showWorld);
+
+const surprised = new Set(); // ids of planes, so that each comes up once
+
+$('w-surprise').addEventListener('click', async () => {
+  const button = $('w-surprise');
+  const words = button.textContent;
+  const before = selectedId;
+  button.disabled = true;
+  button.textContent = 'Looking for one';
+  let note = 'None found this time. Try again.';
+  try {
+    for (const { path, query } of surprises(airports)) {
+      const plane = surpriseOf((await api(path, query)).aircraft, surprised);
+      if (!plane) continue;
+      surprised.add(plane.id);
+      note = '';
+      if (selectedId === before) goTo(plane); // unless something else was opened meanwhile
+      break;
+    }
+  } catch (error) {
+    note = `${error.message}${error.retryAfter ? ` Try again in ${waitText(error.retryAfter)}.` : ''}`;
+  }
+  if (note) $('w-note').textContent = note;
+  button.disabled = false;
+  button.textContent = words;
+});
 $('w-list').addEventListener('change', showWorld);
 
 // ---- Measuring distances ----
@@ -2849,7 +2948,9 @@ for (const list of document.querySelectorAll('.finder details')) list.addEventLi
 
 function inView() {
   const area = view();
-  return [...shown().values()].filter((p) => p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east);
+  const { lng: lon, lat } = map.getCenter();
+  const reader = shapeOfEarth() === 'globe' && { center: { lon, lat }, zoom: map.getZoom(), height: innerHeight };
+  return [...shown().values()].filter((p) => p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east && (!reader || facesReader(p, reader)));
 }
 
 let summaryShown = '';
@@ -2957,6 +3058,12 @@ $('theme').addEventListener('change', () => {
   } catch {}
   showTheme();
   showClouds(); // white clouds would not show on the light map
+});
+$('names').addEventListener('change', () => {
+  try {
+    storage.setItem('names', $('names').value);
+  } catch {}
+  for (const [id, text] of Object.entries(nameTexts(drawnMap, $('names').value))) map.setLayoutProperty(id, 'text-field', text);
 });
 $('labels').addEventListener('change', () => {
   try {

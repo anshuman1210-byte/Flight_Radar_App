@@ -23,22 +23,24 @@ import { SourceError } from '../server/shared.js';
 import { landingText, lengthText, localTimeText, minutesAhead } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
-import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { LANGUAGES, nameTexts } from '../public/names.js';
+import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/ground.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
-import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
-import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
+import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
 import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
 import { readWatched, unwatch, watch, watchName, watchedPlanes } from '../public/watch.js';
-import { cityNear, worldRows } from '../public/world.js';
+import { LISTS, cityNear, surpriseOf, surprises, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
 
@@ -313,6 +315,67 @@ test('a picture shows the plane, the map around it and all credits', () => {
   assert.deepEqual(linesOf('Flights: adsb.lol  (ODbL), The OpenSky Network', 20, letters), ['Flights: adsb.lol', '(ODbL), The OpenSky', 'Network']);
   assert.deepEqual([shortened('Air India', 9, letters), shortened('Air India Express', 10, letters)], ['Air India', 'Air India…']);
   assert.equal(creditText('OpenFreeMap © OpenMapTiles  Data from OpenStreetMap'), 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap (openstreetmap.org/copyright)');
+});
+
+test('a globe turns to a route and shows only its near side', () => {
+  const room = { width: 800, height: 400 };
+  const across = globeFit([[-20, 0], [20, 0]], room, 11);
+  assert.deepEqual(across.center.map(Math.round), [0, 0]);
+  const halfWay = globeRadius(across.zoom, 0) * Math.sin((20 * Math.PI) / 180);
+  assert.ok(Math.abs(halfWay - 400) < 1); // reaches from edge to edge
+  const pacific = globeFit([[170, 10], [-170, 10]], room, 11);
+  assert.equal(Math.round(Math.abs(pacific.center[0])), 180);
+  const farApart = globeFit([[0, 0], [175, 0]], room, 11);
+  assert.ok(globeRadius(farApart.zoom, 0) <= 200.1); // the whole ball fits
+  assert.equal(globeFit([[8, 47], [8, 47]], room, 11).zoom, 11);
+  const reader = { center: { lon: 80, lat: 13 }, zoom: 1.6, height: 700 };
+  assert.deepEqual([{ lon: 77, lat: 28 }, { lon: -100, lat: 40 }, { lon: 175, lat: 13 }].map((place) => facesReader(place, reader)), [true, false, false]);
+});
+
+test('airports list the radio frequencies people talk on', () => {
+  const heathrow = [['ATIS', 113.75], ['ATIS', 121.935], ['CLD', 121.975], ['DIR', 119.725], ['GND', 121.9], ['GND', 121.7], ['GND', 121.7], ['TWR', 118.5], ['UNIC', 122.95], ['TWR', 257.8]];
+  assert.deepEqual(radioOf(heathrow), [['Information', 121.935], ['Delivery', 121.975], ['Ground', 121.7, 121.9], ['Tower', 118.5], ['Approach', 119.725]]);
+  assert.deepEqual(radioOf([['CTAF', 122.8], ['ASOS', 119.9]]), [['Pilots', 122.8]]);
+  assert.deepEqual(radioOf([]), []);
+});
+
+test('the ground below a flight comes from a few height pictures', () => {
+  const path = [{ time: 0, lat: 47, lon: 8 }, { time: 60, lat: 47, lon: 8.1 }, { time: 3600, lat: 47, lon: 15 }];
+  const spots = spotsAlong(path);
+  assert.ok(spots.length > 140 && spots.length < 160);
+  assert.ok(spots.every(({ time }, i) => !i || time > spots[i - 1].time));
+  assert.deepEqual([spots[0].lon, spots.at(-1).lon], [8, 15]);
+  assert.ok(Math.abs(spots.find(({ time }) => time > 1800).lon - 11.5) < 0.2); // fills the gap
+  assert.ok(new Set(spots.map((spot) => tileOf(spot, zoomFor(spots)).tile)).size <= 6);
+  assert.equal(zoomFor([path[0]]), 9);
+  assert.deepEqual(tileOf({ lon: 0, lat: 0 }, 1), { tile: '1/1/1', x: 0, y: 0 });
+  assert.deepEqual(tileOf({ lon: 180, lat: 90 }, 1).tile, '1/1/0');
+  assert.deepEqual([metresOf(128, 0, 0), metresOf(130, 100, 128), metresOf(120, 0, 0)], [0, 612.5, 0]);
+  const ground = [{ time: 0, value: 0 }, { time: 100, value: 200 }];
+  assert.deepEqual([-5, 50, 100, 200].map((time) => groundAt(ground, time)), [0, 100, 200, 200]);
+  assert.equal(groundShape(ground, { from: 0, span: 200, top: 400 }), 'M0 40L0.0 40.0L0.0 40.0L150.0 20.0L300.0 20.0L300 40Z');
+  assert.equal(groundShape([], { from: 0, span: 200, top: 400 }), '');
+});
+
+test('a surprise is an airline flight in the air that has not come up before', () => {
+  const airports = [{ large: true, lat: 13, lon: 80 }, { large: false, lat: 1, lon: 1 }, { large: true, lat: -17, lon: 179 }];
+  const looks = surprises(airports, () => 0.99);
+  assert.deepEqual(looks.map(({ path }) => path), ['/api/aircraft', '/api/world', '/api/aircraft', '/api/world']);
+  assert.deepEqual(looks[0].query, { south: -19, north: -15, west: 177, east: 180 });
+  assert.ok(surprises(airports).filter(({ query }) => query.list).every(({ query }) => query.list in LISTS));
+  const aircraft = [{ id: 'a', callsign: 'UAE1' }, { id: 'b', callsign: 'N123' }, { id: 'c', callsign: 'SIA2', onGround: true }, { id: 'd' }, { id: 'e', callsign: 'QFA9' }];
+  assert.equal(surpriseOf(aircraft, new Set(['a']), () => 0).id, 'e');
+  assert.equal(surpriseOf(aircraft, new Set(['a', 'e'])), undefined);
+});
+
+test('place names come in the chosen language, and in English where there is none', () => {
+  const own = ['case', ['has', 'name:nonlatin'], ['concat', ['get', 'name:latin'], ' ', ['get', 'name:nonlatin']], ['get', 'name']];
+  const layers = [{ id: 'city', layout: { 'text-field': own } }, { id: 'road-number', layout: { 'text-field': ['get', 'ref'] } }, { id: 'water' }];
+  assert.deepEqual(nameTexts(layers, ''), { city: own });
+  assert.deepEqual(nameTexts(layers, 'nonsense'), { city: own });
+  assert.deepEqual(nameTexts(layers, 'ta').city.slice(0, 3), ['coalesce', ['get', 'name:ta'], ['get', 'name:en']]);
+  assert.ok(Object.keys(LANGUAGES).length > 20);
+  assert.match(embedCode('https://example.com/', { lat: 1, lon: 2, zoom: 3 }, { names: 'ta' }), /&amp;names=ta#/);
 });
 
 test('distances are measured along the shortest line over the globe', () => {

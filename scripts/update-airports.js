@@ -1,7 +1,8 @@
-// Rebuilds public/airports.json and public/runways.json from OurAirports, which is in the public domain. Run it now and then.
+// Rebuilds public/airports.json, public/runways.json and public/radio.json from OurAirports, which is in the public domain. Run it now and then.
 // Time zones come from a small lookup table (CC0), checked against the official list of zones for each country.
 import { writeFile } from 'node:fs/promises';
 import lookUpZone from '@photostructure/tz-lookup';
+import { radioOf } from '../public/airports.js';
 import { bearing, distanceNm } from '../public/geo.js';
 import { table } from './csv.js';
 
@@ -39,7 +40,7 @@ function zoneOf(airport, icao) {
   return own.reduce((best, zone) => (distanceNm(zone, { lat, lon }) < distanceNm(best, { lat, lon }) ? zone : best)).name;
 }
 
-const [allAirports, allRunways, zones] = await Promise.all([table('airports'), table('runways'), zonesByCountry()]);
+const [allAirports, allRunways, allRadio, zones] = await Promise.all([table('airports'), table('runways'), table('airport-frequencies'), zonesByCountry()]);
 
 const codes = new Map(); // OurAirports' own code -> the one used here
 const airports = allAirports
@@ -76,6 +77,15 @@ for (const r of allRunways) {
 }
 for (const list of Object.values(runways)) list.sort((a, b) => b[2] - a[2]);
 
+const pairs = {};
+for (const r of allRadio) {
+  const icao = codes.get(r.airport_ident);
+  if (icao) (pairs[icao] ??= []).push([r.type, Number(r.frequency_mhz)]);
+}
+const radio = Object.fromEntries(Object.entries(pairs).map(([icao, list]) => [icao, radioOf(list)]).filter(([, rows]) => rows.length));
+
+const byAirport = (all) => `{\n${Object.keys(all).sort().map((icao) => `"${icao}":${JSON.stringify(all[icao])}`).join(',\n')}\n}\n`;
 await save('airports', `[\n${airports.map((a) => JSON.stringify(a)).join(',\n')}\n]\n`);
-await save('runways', `{\n${Object.keys(runways).sort().map((icao) => `"${icao}":${JSON.stringify(runways[icao])}`).join(',\n')}\n}\n`);
-console.log(`Saved ${airports.length} airports, ${Object.keys(runways).length} of them with runways.`);
+await save('runways', byAirport(runways));
+await save('radio', byAirport(radio));
+console.log(`Saved ${airports.length} airports, ${Object.keys(runways).length} of them with runways and ${Object.keys(radio).length} with radio frequencies.`);
