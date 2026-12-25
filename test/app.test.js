@@ -24,6 +24,7 @@ import { landingText, lengthText, localTimeText, minutesAhead } from '../public/
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { metresToLine, signLayers, spotText } from '../public/apron.js';
 import { bumpsText, findBumps, heightAt, indexOf, placesAhead, stretches } from '../public/bumps.js';
 import { LANGUAGES, nameTexts } from '../public/names.js';
 import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/ground.js';
@@ -1436,4 +1437,23 @@ test('turbulence comes from the hour a plane gets there, and is told in stretche
   assert.equal(bumpsText(ahead, 20_000, words), '');
   const mixed = [[1, 600, 1200], [2, 1200, 2400], [0, 2400, 4800], [1, 4800, 5400]].map(([level, from, until]) => ({ level, from, until }));
   assert.equal(bumpsText(mixed, 0, words), 'Likely bumpy in 10 min for about 30 min, maybe in 80 min for about 10 min');
+});
+
+test('a plane on the ground is told by its runway, gate or taxiway', () => {
+  const line = (kind, ref, coordinates) => ({ properties: { class: kind, ref }, geometry: { type: 'LineString', coordinates } });
+  const features = [
+    line('runway', '09L/27R', [[-0.49, 51.4775], [-0.43, 51.4777]]),
+    line('taxiway', 'A', [[-0.49, 51.4760], [-0.43, 51.4760]]),
+    line('taxiway', undefined, [[-0.49, 51.4750], [-0.43, 51.4750]]),
+    { properties: { class: 'gate', ref: 'A23' }, geometry: { type: 'Point', coordinates: [-0.46, 51.4735] } },
+    { properties: { class: 'gate', ref: 'Bay 29' }, geometry: { type: 'Point', coordinates: [-0.45, 51.4735] } },
+  ];
+  assert.equal(spotText({ lat: 51.4776, lon: -0.46, speed: 60 }, features), 'On runway 09L/27R');
+  assert.equal(spotText({ lat: 51.4761, lon: -0.46, speed: 8 }, features), 'On taxiway A');
+  assert.equal(spotText({ lat: 51.4738, lon: -0.46, speed: 0 }, features), 'By gate A23');
+  assert.equal(spotText({ lat: 51.4738, lon: -0.45, speed: 0 }, features), 'By bay 29');
+  assert.equal(spotText({ lat: 51.4738, lon: -0.46, speed: 9 }, features), ''); // rolling past
+  assert.equal(spotText({ lat: 51.4750, lon: -0.44, speed: 9 }, features), ''); // a taxiway without a name
+  assert.ok(Math.abs(metresToLine({ lat: 0, lon: 0 }, [[-1, 0.001], [1, 0.001]]) - 111.2) < 0.1);
+  assert.equal(new Set(signLayers.map(({ id }) => id)).size, 3);
 });

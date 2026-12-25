@@ -38,6 +38,7 @@ import { reportShapes, reportText, reportTitle } from './reports.js';
 import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
+import { signLayers, spotText } from './apron.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
@@ -561,6 +562,7 @@ map.on('load', () => {
     },
     paint: { 'text-color': AIR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  for (const layer of signLayers) map.addLayer(layer);
   addAirportIcons(map);
   map.addSource('airports', { type: 'geojson', data: collection([]) });
   const byZoom = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
@@ -1122,6 +1124,15 @@ $('s-bumps-ask').addEventListener('click', () => {
 
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
+let signs = { until: 0, features: [] }; // gates, taxiways and runways on the part of the map that is loaded
+
+/** Where a plane is at its airport, once the map is close enough to know. */
+function groundSpot(plane) {
+  if (map.getZoom() < 13) return '';
+  if (Date.now() > signs.until) signs = { until: Date.now() + 3000, features: map.querySourceFeatures('openmaptiles', { sourceLayer: 'aeroway' }).map(({ properties, geometry }) => ({ properties, geometry })) };
+  return spotText(plane, signs.features);
+}
+
 function showStrip() {
   const plane = shown().get(selectedId);
   $('strip').hidden = !plane;
@@ -1148,7 +1159,7 @@ function showStrip() {
   set('s-alert', alert ?? '');
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
   const area = !plane.onGround && areaAt(areas, plane);
-  set('s-area', area ? `In the ${area.name} control area` : '');
+  set('s-area', plane.onGround ? groundSpot(plane) : area ? `In the ${area.name} control area` : '');
   showRoute(plane);
   showAir(plane);
   showBumps(plane);
@@ -1770,6 +1781,12 @@ function showTraffic() {
   }
   if (focused) $('airport').querySelector(`[data-plane="${CSS.escape(focused)}"]`)?.focus();
 }
+
+$('a-plan').addEventListener('click', () => {
+  const { lon, lat } = airport;
+  $('a-close').click(); // it would hide most of the airport
+  map.flyTo({ center: [lon, lat], offset: [0, 0], zoom: Math.max(map.getZoom(), 14.6), animate: !calm.matches });
+});
 
 function goToAirport(chosen) {
   clearSearch();
