@@ -115,3 +115,34 @@ export const warningShapes = (warnings) => warnings.map((w, index) => ({
   properties: { index, title: warningTitle(w) },
   geometry: { type: 'MultiPolygon', coordinates: w.areas.map((ring) => [ring]) },
 }));
+
+/** Charts that pilots use, from the FAA. They only cover the US, and each only comes at some zooms. */
+export const CHARTS = {
+  high: { name: 'High-altitude routes', service: 'IFR_High', from: 5, to: 9 },
+  low: { name: 'Low-altitude routes', service: 'IFR_AreaLow', from: 7, to: 12 },
+  visual: { name: 'Visual flying', service: 'VFR_Sectional', from: 8, to: 12 },
+};
+const CHARTED = [-180, 12, -52, 72]; // from Alaska to Puerto Rico
+
+export const chartSource = ({ service, from, to }) => ({
+  type: 'raster', tileSize: 256, minzoom: from, maxzoom: to, bounds: CHARTED,
+  tiles: [`charts://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`],
+  attribution: 'Charts: <a href="https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/" target="_blank" rel="noopener">FAA</a>',
+});
+
+const BLANK = 2500; // bytes, as tiles without any chart are plain white and very small
+
+/** Loads one tile of a chart. Blank ones come out clear, so that the map shows there. */
+export async function chartTile({ url }, { signal }) {
+  const res = await fetch(url.replace(/^charts:/, 'https:'), { signal });
+  if (!res.ok) throw new Error(`The FAA returned an error (${res.status}).`);
+  const picture = await res.blob();
+  return { data: await createImageBitmap(picture.size < BLANK ? new ImageData(1, 1) : picture) };
+}
+
+/** What to do to see a chart, or '' when it shows. */
+export function chartHint({ from }, { zoom, lat, lon }) {
+  const [west, south, east, north] = CHARTED;
+  if (!(lon >= west && lon <= east && lat >= south && lat <= north)) return 'Move the map to the US to see it.';
+  return zoom < from - 1 ? 'Zoom in to see it.' : 'Not for navigation.';
+}

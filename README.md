@@ -10,12 +10,14 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - A picture of a flight to send to others, with the map, route, height, speed and time
 - Up to four flights compared, on the map and in shared graphs
 - Earlier flights that day by the same plane, each drawn on the map when picked
+- A rough estimate of the turbulence on the next three hours of a flight's route
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
 - Search by callsign or airport, and a follow mode
 - Flights in the air between two airports or cities
 - Distances between places, airports and planes, with the direction and how long an airliner takes
 - Airports with their local time, weather, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
+- Gates, taxiways and runway names when zoomed in on an airport, and which of them a plane on the ground is at
 - Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos
 - Graphs of a flight's height and speed, with the ground below it
@@ -25,6 +27,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - What pilots report about turbulence and ice in the last two hours, mostly over North America
 - Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
+- A logbook of the flights you have taken, with a map and totals. It stays in your browser, and a file moves it to another device
 - Parts of the map kept as places, with a link to each
 - Full-screen boards for a screen on the wall: an airport's flights, touring the airports you saved, or one flight
   after another from the ones you saved or compare
@@ -37,11 +40,13 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Map of where planes report trouble with GPS
 - The control areas whose controllers guide the planes, radio beacons, and the day's tracks over the North Atlantic
 - Delays and closures at airports in the United States
+- The FAA's aeronautical charts of the United States: high-altitude routes, low-altitude routes and visual flying
 - Choice of labels next to each plane
 - Place names on the map in 24 languages. The rest of the page is in English
 - Light or dark colours
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 - Feet and knots, or metres and km/h
+- Keyboard shortcuts: press ? for the list
 - Can be installed as an app on phones and computers
 
 ## Run it on your computer
@@ -153,13 +158,14 @@ them in. The photo of the plane is left out because it belongs to its photograph
 | Tracks over the North Atlantic | [FAA](https://nms.aim.faa.gov/nat) | No limit stated | US government service |
 | Delays at US airports | [FAA](https://nasstatus.faa.gov) | No limit stated | US government service |
 | Airport weather, warnings and pilot reports | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
-| Winds on the map and at a flight | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor. Each arrow on the map counts as one, and is kept for the hour | Non-commercial use, CC BY 4.0 |
+| Winds on the map and at a flight, and turbulence ahead of it | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor. Each arrow on the map counts as one, and is kept for the hour. Checking a flight for turbulence takes up to 60 | Non-commercial use, CC BY 4.0 |
+| Charts of the US | [FAA](https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/) | No limit stated | US government service, for public use |
 | Tropical storms | [GDACS](https://www.gdacs.org), by the United Nations and the European Commission | No limit stated, asked every 30 minutes at most | Credit required, for information only |
 | Satellite photos | [EOxCloudless 2016](https://cloudless.eox.at) | Shared fairly between everyone | CC BY 4.0 |
 | Ground heights | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | No limit stated | Credit required |
 | Clouds | [EUMETView](https://view.eumetsat.int) | No limit stated, a new picture every 3 hours | CC BY 4.0, credit required |
 | Rain radar | [RainViewer](https://www.rainviewer.com/api.html) | 100 pictures a minute per visitor | Personal and small community use, credit required |
-| Map | [OpenFreeMap](https://openfreemap.org) | Unlimited | Credit required |
+| Map, with gates and taxiways | [OpenFreeMap](https://openfreemap.org) | Unlimited | Credit required |
 
 An open map asks for new data every 20 seconds, more slowly as the allowance runs low, and stops while
 the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to add free keys. They stay on the server.
@@ -179,5 +185,6 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
 wrong. The control areas come from a flight simulator and only roughly follow the real ones. Radio frequencies come
 from a list that volunteers keep, so some are out of date or missing, and in some countries it is not allowed to listen
-to them. Storm forecasts can be hours old, so follow your local weather service for warnings. Do not use this app for
+to them. The turbulence estimate is worked out from a wind forecast. In a small comparison with pilot reports it was higher where
+they reported bumps, but it misses some and warns of others that do not come. Storm forecasts can be hours old, so follow your local weather service for warnings. Do not use this app for
 navigation.

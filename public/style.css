@@ -147,6 +147,20 @@ button { cursor: pointer; }
 form.add { display: flex; gap: 8px; padding: 6px 8px; }
 form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 .summary form.add button { flex: none; justify-content: center; align-items: center; width: auto; min-height: 34px; padding: 3px 14px; border: 1px solid var(--ink); border-radius: 3px; }
+#keys { width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 16px 18px; overflow-y: auto; font-size: 14px; color: var(--ink); background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
+#keys::backdrop { background: rgb(10 20 45 / .45); }
+#keys h2 { font-size: 18px; }
+#keys dl { margin: 10px 0; }
+#keys dl > div { display: flex; align-items: center; gap: 12px; min-height: 30px; border-top: 1px solid var(--line); }
+#keys dt { flex: none; width: 44px; }
+#keys kbd { display: inline-block; min-width: 26px; padding: 2px 6px; font: inherit; font-weight: 700; text-align: center; background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
+#keys label { display: flex; align-items: center; gap: 8px; min-height: 30px; cursor: pointer; }
+#keys label input { width: 15px; height: 15px; }
+#keys button { width: 100%; min-height: 36px; margin-top: 8px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
+@media (hover: none) and (pointer: coarse) { #keys-open { display: none; } }
+form.log { display: grid; grid-template-columns: 1fr 1fr; }
+form.log input { width: 100%; min-width: 0; }
+.summary form.log button { grid-column: 1 / -1; }
 .removable li { display: flex; }
 #x-messages { display: flex; align-items: start; gap: 8px; padding: 6px 8px; cursor: pointer; }
 #x-messages[hidden] { display: none; }
@@ -295,7 +309,7 @@ body.wall :is(.finder, .legend, .strip.airport, .maplibregl-ctrl-top-right, .map
 body.flying #strip { inset: 0 auto 0 0; width: 54vw; max-height: none; grid-template: auto auto auto auto 1fr auto / 1fr 1fr; gap: 1em 0; padding: 3vh 2.2vw 2vh; overflow: hidden; font-size: clamp(14px, min(1.25vw, 2.3vh), 30px); border: 0; border-right: 1px solid var(--frame); border-radius: 0; }
 #s-next { display: none; }
 body.flying #s-next { display: block; grid-area: 6 / 1 / auto / -1; font-size: .8em; color: var(--ink-soft); }
-body.flying #strip :is(.actions, .earlier, #s-whole, #s-air-credit) { display: none; }
+body.flying #strip :is(.actions, .earlier, #s-whole, #s-air-credit, #s-bumps-ask, #s-bumps) { display: none; }
 body.flying #strip .route { grid-area: 2 / 1 / auto / -1; min-height: auto; padding: 0 0 .8em; }
 body.flying #strip :is(.place, .progress, #s-lands, .air) { font-size: 1em; }
 body.flying #strip .place b { font-size: 2em; line-height: 1.1; }

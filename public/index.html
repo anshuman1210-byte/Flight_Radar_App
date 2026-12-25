@@ -170,6 +170,26 @@
           </div>
         </div>
       </details>
+      <details id="log" name="tools">
+        <summary>Your flights</summary>
+        <div class="summary">
+          <p id="l-totals">Keep a list of flights you have taken, on this device only.</p>
+          <form id="l-form" class="add log">
+            <input id="l-from" aria-label="From" placeholder="From, like MAA" autocomplete="off" required />
+            <input id="l-to" aria-label="To" placeholder="To, like DXB" autocomplete="off" required />
+            <input id="l-day" type="date" aria-label="Date" min="1920-01-01" required />
+            <input id="l-flight" aria-label="Flight number, if you know it" placeholder="Flight number" maxlength="10" autocomplete="off" spellcheck="false" />
+            <button>Add</button>
+          </form>
+          <p id="l-note" aria-live="polite" hidden></p>
+          <ul id="l-list" class="removable"></ul>
+          <div class="pair">
+            <button id="l-save" type="button">Save as a file</button>
+            <button id="l-open" type="button">Open a file</button>
+          </div>
+          <input id="l-file" type="file" accept=".csv,text/csv" aria-label="File with flights" hidden />
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>
@@ -218,6 +238,12 @@
             <label><input id="show-gps" type="checkbox" /> GPS trouble</label>
             <ul id="gps-key" class="scale" hidden></ul>
             <p id="gps-none" class="scale" hidden>No reports here yet. Zoom in, or wait a minute.</p>
+            <label class="units">US charts
+              <select id="charts" aria-label="Aeronautical charts of the US">
+                <option value="">None</option>
+              </select>
+            </label>
+            <p id="charts-far" class="scale" hidden></p>
           </details>
         </fieldset>
         <label class="units">Labels
@@ -240,6 +266,7 @@
             <option value="dark">Dark</option>
           </select>
         </label>
+        <button id="keys-open" type="button">Keyboard shortcuts</button>
         <button id="install" type="button" hidden>Install as an app</button>
       </details>
     </section>
@@ -251,6 +278,7 @@
           <div class="line" id="s-line" hidden><i id="s-plane"></i></div>
           <p id="s-route"></p>
           <button id="s-whole" type="button">Show whole route</button>
+          <button id="s-bumps-ask" type="button" hidden>Check for turbulence</button>
         </div>
         <p id="s-to" class="place"></p>
       </div>
@@ -288,6 +316,10 @@
         <a id="s-air-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>
         <span id="s-instruments"></span>
       </p>
+      <p id="s-bumps" class="air" aria-live="polite" hidden>
+        <span id="s-bumps-text"></span>
+        <a id="s-bumps-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">Rough estimate from winds by Open-Meteo.com</a>
+      </p>
       <div class="earlier">
         <h3 id="s-earlier-title" hidden>Earlier flights</h3>
         <ul id="s-earlier" hidden></ul>
@@ -322,6 +354,7 @@
       <div class="actions">
         <button id="a-save" type="button" aria-pressed="false">Save</button>
         <button id="a-share" type="button">Copy link</button>
+        <button id="a-plan" type="button">Gates</button>
         <button id="a-wall" type="button">Full screen</button>
         <button id="a-close" type="button">Close</button>
       </div>
@@ -356,6 +389,13 @@
       </footer>
     </section>
     <button id="b-close" type="button" hidden>Close</button>
+
+    <dialog id="keys" aria-labelledby="keys-title">
+      <h2 id="keys-title">Keyboard shortcuts</h2>
+      <dl id="keys-list"></dl>
+      <label><input id="keys-on" type="checkbox" checked /> Use these shortcuts</label>
+      <button id="keys-close" type="button">Close</button>
+    </dialog>
 
     <dialog id="cockpit" aria-labelledby="c-name">
       <div id="c-view"></div>

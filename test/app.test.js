@@ -24,11 +24,17 @@ import { landingText, lengthText, localTimeText, minutesAhead } from '../public/
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totals, totalsText, whichText } from '../public/logbook.js';
+import { KEYS, shortcutOf } from '../public/keys.js';
+import { metresToLine, signLayers, spotText } from '../public/apron.js';
+import { bumpsText, findBumps, heightAt, indexOf, placesAhead, stretches } from '../public/bumps.js';
 import { LANGUAGES, nameTexts } from '../public/names.js';
 import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/ground.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
-import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
+import {
+  chartHint, CHARTS, chartSource, cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle,
+} from '../public/layers.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
@@ -1389,4 +1395,117 @@ test('distances, great circles and route checks', () => {
   const half = routeProgress({ origin: zrh, destination: krk }, { lon: path[24][0], lat: path[24][1] });
   assert.ok(Math.abs(half.fraction - 0.5) < 0.01);
   assert.equal(routeProgress({ origin: zrh, destination: krk }, { lat: -33.9, lon: 151.2 }), null);
+});
+
+test('turbulence is looked for on the way ahead, up to the descent', () => {
+  const plane = { lat: 50, lon: 0, speed: 240 };
+  const near = placesAhead(plane, { lat: 50, lon: 10 }, 1000);
+  assert.ok(near.length >= 4 && near.length <= 5, String(near.length));
+  assert.equal(near[0].time, 1000);
+  assert.ok(near.at(-1).lon < 8);
+  assert.equal(placesAhead(plane, { lat: 40, lon: -74 }, 0).length, 20);
+  assert.deepEqual(placesAhead(plane, { lat: 50, lon: 3 }, 0), []);
+  assert.deepEqual(placesAhead({ ...plane, speed: null }, { lat: 40, lon: -74 }, 0), []);
+});
+
+test('the turbulence index grows with changes of wind by height and by place', () => {
+  const calm = [[20, 0], [20, 0]];
+  const sheared = [[20, 0], [40, 0]];
+  const thick = 1200;
+  assert.equal(indexOf([calm, calm, calm], { share: 0.5, thick }), 0);
+  assert.equal(indexOf([sheared, sheared, sheared], { share: 0.5, thick }), 0); // the same everywhere
+  const index = indexOf([sheared, [[30, 0], [50, 0]], sheared], { share: 0, thick });
+  assert.ok(Math.abs(index - (20 / 1200) * (10 / 111_195) * 1e7) < 1e-6);
+  for (const metres of [3000, 9000, 12_000]) assert.ok(Math.abs(heightAt(pressureAt(metres)) - metres) < 2);
+});
+
+test('turbulence comes from the hour a plane gets there, and is told in stretches', async () => {
+  const places = [0, 1, 2, 3].map((i) => ({ lat: 50, lon: i, time: i * 3600 }));
+  const speeds = { 300: [20, 20, 20, 20], 250: [20, 60, 60, 20] };
+  const answer = (i) => ({ hourly: Object.fromEntries([['time', [0, 3600, 7200, 10_800]], ...[300, 250].flatMap((level) => [
+    [`wind_speed_${level}hPa`, speeds[level].map((v) => v + (i % 3 === 1 ? 10 : 0))], [`wind_direction_${level}hPa`, [270, 270, 270, 270]],
+  ])]) });
+  let asked;
+  const found = await findBumps(places, 9800, async (url) => {
+    asked = url;
+    return { ok: true, json: async () => Array.from({ length: 12 }, (_, i) => answer(i)) };
+  });
+  assert.match(asked, /wind_speed_300hPa,wind_direction_300hPa,wind_speed_250hPa/);
+  assert.deepEqual(found.map(({ level }) => level), [0, 2, 2, 0]);
+  const ahead = stretches(found);
+  assert.deepEqual(ahead.map(({ level, from, until }) => [level, from, until]), [[0, 0, 3600], [2, 3600, 10_800]]);
+  const words = (minutes) => `${minutes} min`;
+  assert.equal(bumpsText(ahead, 1200, words), 'Likely bumpy in 40 min for about 120 min');
+  assert.equal(bumpsText(ahead, 7200, words), 'Likely bumpy now for about 60 min');
+  assert.equal(bumpsText(ahead.slice(0, 1), 0, words), 'Looks smooth for the next 60 min');
+  assert.equal(bumpsText(ahead, 20_000, words), '');
+  const mixed = [[1, 600, 1200], [2, 1200, 2400], [0, 2400, 4800], [1, 4800, 5400]].map(([level, from, until]) => ({ level, from, until }));
+  assert.equal(bumpsText(mixed, 0, words), 'Likely bumpy in 10 min for about 30 min, maybe in 80 min for about 10 min');
+});
+
+test('a plane on the ground is told by its runway, gate or taxiway', () => {
+  const line = (kind, ref, coordinates) => ({ properties: { class: kind, ref }, geometry: { type: 'LineString', coordinates } });
+  const features = [
+    line('runway', '09L/27R', [[-0.49, 51.4775], [-0.43, 51.4777]]),
+    line('taxiway', 'A', [[-0.49, 51.4760], [-0.43, 51.4760]]),
+    line('taxiway', undefined, [[-0.49, 51.4750], [-0.43, 51.4750]]),
+    { properties: { class: 'gate', ref: 'A23' }, geometry: { type: 'Point', coordinates: [-0.46, 51.4735] } },
+    { properties: { class: 'gate', ref: 'Bay 29' }, geometry: { type: 'Point', coordinates: [-0.45, 51.4735] } },
+  ];
+  assert.equal(spotText({ lat: 51.4776, lon: -0.46, speed: 60 }, features), 'On runway 09L/27R');
+  assert.equal(spotText({ lat: 51.4761, lon: -0.46, speed: 8 }, features), 'On taxiway A');
+  assert.equal(spotText({ lat: 51.4738, lon: -0.46, speed: 0 }, features), 'By gate A23');
+  assert.equal(spotText({ lat: 51.4738, lon: -0.45, speed: 0 }, features), 'By bay 29');
+  assert.equal(spotText({ lat: 51.4738, lon: -0.46, speed: 9 }, features), ''); // rolling past
+  assert.equal(spotText({ lat: 51.4750, lon: -0.44, speed: 9 }, features), ''); // a taxiway without a name
+  assert.ok(Math.abs(metresToLine({ lat: 0, lon: 0 }, [[-1, 0.001], [1, 0.001]]) - 111.2) < 0.1);
+  assert.equal(new Set(signLayers.map(({ id }) => id)).size, 3);
+});
+
+test('charts of the US say when they cannot be seen', () => {
+  const denver = { lat: 39.8, lon: -104.7 };
+  assert.equal(chartHint(CHARTS.visual, { ...denver, zoom: 5 }), 'Zoom in to see it.');
+  assert.equal(chartHint(CHARTS.visual, { ...denver, zoom: 9 }), 'Not for navigation.');
+  assert.match(chartHint(CHARTS.high, { lat: 13, lon: 80, zoom: 9 }), /US/);
+  for (const chart of Object.values(CHARTS)) assert.match(chartSource(chart).tiles[0], /^charts:\/\/tiles\.arcgis\.com\/.+\/\{z\}\/\{y\}\/\{x\}$/);
+});
+
+test('own flights are kept newest first, counted, and moved in a file', () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  const airports = [
+    { icao: 'VOMM', iata: 'MAA', country: 'IN', lat: 12.99, lon: 80.17 }, { icao: 'OMDB', iata: 'DXB', country: 'AE', lat: 25.25, lon: 55.36 },
+    { icao: 'EGLL', iata: 'LHR', country: 'GB', lat: 51.47, lon: -0.46 },
+  ];
+  const first = { day: '2024-05-01', from: 'VOMM', to: 'OMDB', flight: 'EK543' };
+  const second = { day: '2025-01-31', from: 'OMDB', to: 'EGLL' };
+  addFlown(storage, first);
+  assert.deepEqual(addFlown(storage, second, first), [second, first]); // the same flight counts once
+  for (const wrong of [{ ...first, day: '2025-02-30' }, { ...first, to: 'VOMM' }, { ...first, from: '<b>' }, null]) assert.equal(addFlown(storage, wrong).length, 2);
+  const legs = flownLegs(readFlown(storage), airports);
+  const sum = totals(legs);
+  assert.ok(sum.miles > 4300 && sum.miles < 4700, String(sum.miles));
+  assert.deepEqual([sum.airports, sum.countries], [3, 3]);
+  assert.match(totalsText(legs, (miles) => `${Math.round(miles)} nm`), /^2 flights, \d+ nm, about 1[01] hours in the air\. 3 airports in 3 countries\. That is 0\.2 times around the Earth\.$/);
+  const file = flownFile(readFlown(storage));
+  assert.deepEqual(flownFrom(file, airports), { flights: [{ ...second, flight: '' }, first], skipped: 0 });
+  assert.deepEqual(flownFrom('\uFEFFDate;From;To\n2024-05-01;"maa";dxb\nyesterday;MAA;DXB\n', airports), { flights: [{ ...first, flight: '' }], skipped: 1 });
+  assert.equal(removeFlown(storage, first).length, 1);
+  assert.equal(flightCode('ek 543'), 'EK543');
+  assert.match(whichText(' Dubai', [{ iata: 'DWC' }, { iata: 'DXB', large: true }]), /^Dubai has several airports\..* DXB, DWC\.$/);
+  assert.equal(whichText('Xyz', []), 'No airport found for "Xyz".');
+});
+
+test('shortcuts leave typing and the browser alone, and press things that exist', async () => {
+  const typing = { closest: () => ({}) };
+  const map = { closest: () => null };
+  assert.equal(shortcutOf({ key: 'f', target: map }).does, 'Follow the open flight');
+  assert.equal(shortcutOf({ key: 'Escape', target: map }).key, 'Esc');
+  assert.equal(shortcutOf({ key: '?', shiftKey: true, target: map }).key, '?');
+  for (const press of [{ key: 'f', target: typing }, { key: 'f', ctrlKey: true, target: map }, { key: 'p', metaKey: true, target: map }, { key: 'f', repeat: true, target: map }, { key: 'x', target: map }]) {
+    assert.equal(shortcutOf(press), null);
+  }
+  assert.equal(new Set(KEYS.map(({ key }) => key)).size, KEYS.length);
+  const page = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  for (const id of KEYS.flatMap(({ press = [] }) => press)) assert.ok(page.includes(`id="${id}"`), id);
 });

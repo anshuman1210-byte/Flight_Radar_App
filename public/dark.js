@@ -1,10 +1,14 @@
 // The colours of the dark map, for each layer of the light one and for the app's own layers.
+import { SIGNS } from './apron.js';
+
 const LAND = '#1c2740';
 const SEA = '#111a2e';
 const NAMES = '#dbe4f1';
 const AIR = '#b9a6f2';
 
 const OWN = {
+  ...SIGNS,
+  'sign-gates': { 'text-color': NAMES, 'text-halo-color': SEA },
   night: { 'fill-color': '#000', 'fill-opacity': 0.42 },
   'warnings-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   'storms-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
@@ -13,6 +17,9 @@ const OWN = {
   areas: { 'line-color': AIR },
   'areas-name': { 'text-color': AIR, 'text-halo-color': SEA },
   'delays-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
+  flown: { 'line-color': '#5fd3b0' },
+  'flown-dots': { 'circle-color': '#5fd3b0', 'circle-stroke-color': SEA },
+  'flown-name': { 'text-color': '#8be3c8', 'text-halo-color': SEA },
   'measured-edge': { 'line-color': SEA },
   measured: { 'line-color': NAMES },
   'measured-dots': { 'circle-color': NAMES, 'circle-stroke-color': SEA },

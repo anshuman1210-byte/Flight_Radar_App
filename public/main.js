@@ -17,6 +17,7 @@ import {
 } from './airspace.js';
 import { openCockpit } from './cockpit.js';
 import { delayLabel, delayText } from './delays.js';
+import { LOWEST, bumpsText, findBumps, placesAhead, stretches } from './bumps.js';
 import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from './compare.js';
@@ -24,7 +25,7 @@ import { createHistory } from './history.js';
 import { GRAPH, graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import { groundAt, groundBelow } from './ground.js';
 import {
-  PHOTOS, PHOTO_SEA, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
+  CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
@@ -37,6 +38,9 @@ import { reportShapes, reportText, reportTitle } from './reports.js';
 import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
+import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
+import { KEYS, shortcutOf } from './keys.js';
+import { signLayers, spotText } from './apron.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
@@ -47,6 +51,7 @@ import { LISTS, surpriseOf, surprises, worldRows } from './world.js';
 
 setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 addProtocol('clouds', cloudTile);
+addProtocol('charts', chartTile);
 
 const $ = (id) => document.getElementById(id);
 const MOST = 40; // planes to list at once
@@ -560,6 +565,7 @@ map.on('load', () => {
     },
     paint: { 'text-color': AIR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  for (const layer of signLayers) map.addLayer(layer);
   addAirportIcons(map);
   map.addSource('airports', { type: 'geojson', data: collection([]) });
   const byZoom = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
@@ -581,6 +587,7 @@ map.on('load', () => {
   }
   showAirports();
   showPhotos();
+  showCharts();
   showNight();
   showClouds();
   showRain();
@@ -608,6 +615,11 @@ map.on('load', () => {
   map.addSource('measured', { type: 'geojson', data: collection([]) });
   map.addSource('ahead', { type: 'geojson', data: collection([]) });
   map.addSource('planes', { type: 'geojson', data: collection([]) });
+  map.addSource('bumps', { type: 'geojson', data: collection([]) });
+  map.addLayer({
+    id: 'bumps', type: 'line', source: 'bumps', layout: { 'line-cap': 'round' },
+    paint: { 'line-color': ['match', ['get', 'level'], 2, '#d9480f', '#f2a33a'], 'line-width': 7, 'line-opacity': 0.75 },
+  });
   map.addLayer({
     id: 'ahead', type: 'line', source: 'ahead',
     paint: { 'line-color': SELECTED, 'line-width': 1.5, 'line-dasharray': [2, 3] },
@@ -680,6 +692,17 @@ map.on('load', () => {
     layout: { ...looks, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
   });
   const drawn = ['==', ['geometry-type'], 'LineString'];
+  map.addSource('flown', { type: 'geojson', data: collection([]) });
+  map.addLayer({ id: 'flown', type: 'line', source: 'flown', filter: drawn, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0f7b5f', 'line-width': 2, 'line-opacity': 0.8 } });
+  map.addLayer({
+    id: 'flown-dots', type: 'circle', source: 'flown', filter: ['!', drawn],
+    paint: { 'circle-radius': 4, 'circle-color': '#0f7b5f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'flown-name', type: 'symbol', source: 'flown', filter: ['has', 'code'],
+    layout: { 'text-field': ['get', 'code'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.5] },
+    paint: { 'text-color': '#0b5c47', 'text-halo-color': '#fff', 'text-halo-width': 2 },
+  });
   map.addLayer({ id: 'measured-edge', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#fff', 'line-width': 5 } });
   map.addLayer({ id: 'measured', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#14264f', 'line-width': 2 } });
   map.addLayer({
@@ -805,6 +828,8 @@ function select(id) {
   showEnds();
   air = null;
   airAskedAt = 0;
+  bumps = null;
+  drawBumps();
   follow(false);
   const plane = shown().get(id);
   $('s-route').textContent = 'Looking up the route';
@@ -1068,7 +1093,60 @@ async function loadAir(plane) {
   showStrip();
 }
 
+let bumps = null; // on the way ahead of the selected plane once the reader asked: { places, askedAt, failed }
+
+const canAskBumps = (plane) => route && !$('s-line').hidden && !plane.onGround && replayAt === null && plane.altitude >= LOWEST;
+
+function drawBumps() {
+  const ahead = bumps?.places ? stretches(bumps.places).filter(({ level, until }) => level && until > time()) : [];
+  map.getSource('bumps')?.setData(collection(ahead.flatMap(({ level, points }) => lines(points, { level }).features)));
+}
+
+function showBumps(plane) {
+  const can = canAskBumps(plane);
+  $('s-bumps-ask').hidden = !can || Boolean(bumps);
+  $('s-bumps').hidden = !can || !bumps;
+  map.getLayer('bumps') && map.setLayoutProperty('bumps', 'visibility', can ? 'visible' : 'none');
+  if (!can || !bumps) return;
+  if (bumps.places && !document.hidden && Date.now() - bumps.askedAt > 30 * 60_000) loadBumps(plane);
+  const text = bumps.places ? bumpsText(stretches(bumps.places), time(), durationText) || 'No turbulence estimate for the rest of the flight'
+    : bumps.failed ? 'No turbulence estimate right now' : 'Looking at the winds ahead';
+  if ($('s-bumps-text').textContent !== text) $('s-bumps-text').textContent = text;
+}
+
+async function loadBumps(plane) {
+  const wanted = { ...bumps, askedAt: Date.now(), failed: false };
+  bumps = wanted;
+  const [lon, lat] = displayed(plane);
+  try {
+    const places = placesAhead({ ...plane, lon, lat }, route.destination, time());
+    wanted.places = places.length ? await findBumps(places, plane.altitude) : [];
+  } catch {
+    wanted.failed = true;
+    delete wanted.places;
+  }
+  if (bumps !== wanted) return; // another flight by now
+  drawBumps();
+  showStrip();
+}
+
+$('s-bumps-ask').addEventListener('click', () => {
+  const plane = shown().get(selectedId);
+  if (!plane || !canAskBumps(plane)) return;
+  loadBumps(plane);
+  showStrip();
+});
+
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
+
+let signs = { until: 0, features: [] }; // gates, taxiways and runways on the part of the map that is loaded
+
+/** Where a plane is at its airport, once the map is close enough to know. */
+function groundSpot(plane) {
+  if (map.getZoom() < 13) return '';
+  if (Date.now() > signs.until) signs = { until: Date.now() + 3000, features: map.querySourceFeatures('openmaptiles', { sourceLayer: 'aeroway' }).map(({ properties, geometry }) => ({ properties, geometry })) };
+  return spotText(plane, signs.features);
+}
 
 function showStrip() {
   const plane = shown().get(selectedId);
@@ -1096,9 +1174,10 @@ function showStrip() {
   set('s-alert', alert ?? '');
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
   const area = !plane.onGround && areaAt(areas, plane);
-  set('s-area', area ? `In the ${area.name} control area` : '');
+  set('s-area', plane.onGround ? groundSpot(plane) : area ? `In the ${area.name} control area` : '');
   showRoute(plane);
   showAir(plane);
+  showBumps(plane);
   showGraphs();
 }
 
@@ -1674,7 +1753,53 @@ $('s-wall').addEventListener('click', openFlightWall);
 $('b-close').addEventListener('click', closeWall);
 document.addEventListener('fullscreenchange', () => document.fullscreenElement || closeWall());
 document.addEventListener('visibilitychange', keepAwake);
-addEventListener('keydown', (e) => e.key === 'Escape' && closeWall());
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !wall) return;
+  e.stopImmediatePropagation(); // the panel behind it stays open
+  closeWall();
+});
+
+// ---- Keyboard shortcuts ----
+
+$('keys-list').append(...KEYS.map(({ key, does }) => {
+  const row = document.createElement('div');
+  const name = document.createElement('dt');
+  name.append(Object.assign(document.createElement('kbd'), { textContent: key }));
+  row.append(name, Object.assign(document.createElement('dd'), { textContent: does }));
+  return row;
+}));
+try {
+  $('keys-on').checked = storage.getItem('keys') !== 'off';
+} catch {}
+$('keys-on').addEventListener('change', () => {
+  try {
+    storage.setItem('keys', $('keys-on').checked ? 'on' : 'off');
+  } catch {}
+});
+$('keys-open').addEventListener('click', () => $('keys').showModal());
+$('keys-close').addEventListener('click', () => $('keys').close());
+
+const byKey = {
+  '/': () => $('query').select(),
+  '?': () => $('keys').showModal(),
+  M: () => ($('key').open = !$('key').open),
+  D: () => {
+    $('theme').value = isDark() ? 'light' : 'dark';
+    $('theme').dispatchEvent(new Event('change'));
+  },
+  Esc: () => (airport ? closeAirport() : selectedId && select(null)),
+};
+
+addEventListener('keydown', (e) => {
+  if (embedded || wall || !$('keys-on').checked || document.querySelector('dialog[open]')) return;
+  const shortcut = shortcutOf(e);
+  if (!shortcut) return;
+  const button = shortcut.press?.map($).find((element) => !element.disabled && (shortcut.hidden || element.checkVisibility()));
+  if (!button && !byKey[shortcut.key]) return;
+  if (shortcut.key !== 'Esc') e.preventDefault(); // or "/" would also be typed into the search box
+  if (button) button.click();
+  else byKey[shortcut.key]();
+});
 
 // The pointer and the button get out of the way when nobody uses them.
 let stillTimer = null;
@@ -1717,6 +1842,12 @@ function showTraffic() {
   }
   if (focused) $('airport').querySelector(`[data-plane="${CSS.escape(focused)}"]`)?.focus();
 }
+
+$('a-plan').addEventListener('click', () => {
+  const { lon, lat } = airport;
+  $('a-close').click(); // it would hide most of the airport
+  map.flyTo({ center: [lon, lat], offset: [0, 0], zoom: Math.max(map.getZoom(), 14.6), animate: !calm.matches });
+});
 
 function goToAirport(chosen) {
   clearSearch();
@@ -2184,6 +2315,40 @@ function showPhotos() {
 $('show-photos').addEventListener('change', () => {
   showPhotos();
   showClouds(); // white clouds would not show on the drawn map
+});
+
+$('charts').append(...Object.entries(CHARTS).map(([id, { name }]) => new Option(name, id)));
+try {
+  const saved = storage.getItem('charts');
+  if (Object.hasOwn(CHARTS, saved ?? '')) $('charts').value = saved;
+} catch {}
+
+/** Lays one of the pilots' charts over the drawn map, under everything the app adds. */
+function showCharts() {
+  const chosen = CHARTS[$('charts').value];
+  if (map.getSource('charts')?.tiles?.[0] !== (chosen && chartSource(chosen).tiles[0])) {
+    if (map.getLayer('charts')) map.removeLayer('charts');
+    if (map.getSource('charts')) map.removeSource('charts');
+    if (chosen) {
+      map.addSource('charts', chartSource(chosen));
+      map.addLayer({ id: 'charts', type: 'raster', source: 'charts' }, 'night');
+    }
+  }
+  if (chosen) map.setPaintProperty('charts', 'raster-brightness-max', isDark() ? 0.7 : 1); // white paper is bright at night
+  hintCharts();
+}
+function hintCharts() {
+  const chosen = CHARTS[$('charts').value];
+  const { lat, lng } = map.getCenter();
+  $('charts-far').hidden = !chosen;
+  if (chosen) $('charts-far').textContent = chartHint(chosen, { zoom: map.getZoom(), lat, lon: lng });
+}
+map.on('moveend', hintCharts);
+$('charts').addEventListener('change', () => {
+  try {
+    storage.setItem('charts', $('charts').value);
+  } catch {}
+  showCharts();
 });
 
 let cloudsShown = '';
@@ -2862,6 +3027,90 @@ function openBetween(ends) {
   showBetween(ends);
 }
 
+// ---- The reader's own flights ----
+
+const LOG_ROWS = 100;
+const dayWords = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dayNow = () => new Intl.DateTimeFormat('sv-SE').format(new Date()); // like 2026-03-12, on this clock
+
+function logNote(text) {
+  $('l-note').textContent = text;
+  $('l-note').hidden = !text;
+}
+
+function showFlown() {
+  const open = $('log').open;
+  const legs = open ? flownLegs(readFlown(storage), airports) : [];
+  const ends = new Map(legs.flatMap(({ from, to }) => [from, to]).map((place) => [place.icao, place]));
+  map.getSource('flown')?.setData(collection([
+    ...[...new Map(legs.map(({ from, to }) => [[from.icao, to.icao].sort().join(), [from, to]])).values()].flatMap(([from, to]) => lines(greatCircle(from, to)).features),
+    ...[...ends.values()].map(({ lon, lat, iata }) => ({ type: 'Feature', properties: { code: iata }, geometry: { type: 'Point', coordinates: [lon, lat] } })),
+  ]));
+  if (!open) return;
+  $('l-totals').textContent = legs.length ? totalsText(legs, distanceText) : 'Keep a list of flights you have taken, on this device only.';
+  $('l-save').disabled = !legs.length;
+  $('l-list').replaceChildren(...legs.slice(0, LOG_ROWS).map(({ flight, from, to, miles }) => {
+    const item = document.createElement('li');
+    const name = `${from.iata} to ${to.iata}`;
+    const row = resultButton(name, [flight.flight, dayWords.format(new Date(flight.day))].filter(Boolean).join(', '), () => fitTo(greatCircle(from, to)));
+    row.title = `${from.city || from.name} to ${to.city || to.name}, ${distanceText(miles)}`;
+    item.append(row, removeButton(`Remove ${name} on ${dayWords.format(new Date(flight.day))}`, () => {
+      removeFlown(storage, flight);
+      showFlown();
+    }));
+    return item;
+  }));
+  if (legs.length > LOG_ROWS) logNote(`The newest ${LOG_ROWS} are listed here. All ${legs.length} count and are on the map.`);
+}
+
+$('log').addEventListener('toggle', () => {
+  logNote('');
+  if ($('log').open) {
+    $('l-day').max = dayNow();
+    const plane = shown().get(selectedId);
+    if (plane && route && !$('l-from').value) { // the open flight may be the one to add
+      [$('l-from').value, $('l-to').value, $('l-day').value] = [route.origin.code, route.destination.code, dayNow()];
+      $('l-flight').value = plane.callsign ?? '';
+    }
+  }
+  showFlown();
+});
+
+$('l-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const ends = [$('l-from'), $('l-to')].map((box) => ({ box, found: placesFor(airports, box.value) }));
+  const unclear = ends.find(({ found }) => found.length !== 1);
+  if (unclear) {
+    logNote(whichText(unclear.box.value, unclear.found));
+    unclear.box.focus();
+    return;
+  }
+  const [from, to] = ends.map(({ found }) => found[0]);
+  if (from === to) return logNote('Enter two different airports.');
+  const flight = { day: $('l-day').value, from: from.icao, to: to.icao, flight: flightCode($('l-flight').value) };
+  const list = addFlown(storage, flight);
+  const kept = list.some((other) => other.day === flight.day && other.from === flight.from && other.to === flight.to);
+  showFlown();
+  logNote(kept ? `Added ${from.iata} to ${to.iata}.` : 'This browser does not allow saving it.');
+  if (kept) for (const id of ['l-from', 'l-to', 'l-flight']) $(id).value = '';
+});
+
+$('l-save').addEventListener('click', () => {
+  download(`flights-${dayNow()}.csv`, 'text/csv', flownFile(readFlown(storage)));
+  logNote('Saved. Open the file on another device to have your flights there too.');
+});
+$('l-open').addEventListener('click', () => $('l-file').click());
+$('l-file').addEventListener('change', async () => {
+  const [file] = $('l-file').files;
+  if (!file) return;
+  const before = readFlown(storage).length;
+  const { flights, skipped } = flownFrom(await file.text(), airports);
+  $('l-file').value = ''; // so that the same file can be opened again
+  const added = addFlown(storage, ...flights).length - before;
+  showFlown();
+  logNote(`${added} new ${added === 1 ? 'flight' : 'flights'} added.${skipped ? ` ${skipped} ${skipped === 1 ? 'row was' : 'rows were'} left out: each needs a date like 2026-03-12 and two airport codes.` : ''}`);
+});
+
 // ---- Planes near you ----
 
 let watcher = null; // where to look from; stays in this page
@@ -3057,6 +3306,7 @@ $('theme').addEventListener('change', () => {
     storage.setItem('theme', $('theme').value);
   } catch {}
   showTheme();
+  showCharts();
   showClouds(); // white clouds would not show on the light map
 });
 $('names').addEventListener('change', () => {
