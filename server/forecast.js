@@ -20,7 +20,8 @@ function toPart(f) {
     chance: number(f.probability),
     ...(f.wspd != null && { windFrom: number(f.wdir), windSpeed: number(f.wspd), windGust: number(f.wgst) }),
     ...(f.visib != null && f.visib !== '' && { visibility: String(f.visib) }),
-    ...((f.wxString || f.visib != null) && { conditions: f.wxString || null }), // a new view without weather means that it ends
+    // Weather ends with the code NSW, or when only a new visibility is given.
+    ...((f.wxString || f.visib != null) && { conditions: f.wxString && f.wxString !== 'NSW' ? f.wxString : null }),
     ...(clouds.length && { cloud: clouds.reduce((most, { cover }) => (COVER.indexOf(cover) > COVER.indexOf(most) ? cover : most), 'SKC'), ceiling: low.length ? Math.min(...low) : null }),
   };
 }

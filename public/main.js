@@ -1598,7 +1598,9 @@ async function loadForecast(chosen) {
   let forecast = null;
   try {
     ({ forecast } = await api('/api/forecast', { airport: chosen.icao }));
-  } catch {} // the panel does without
+  } catch (error) { // the panel does without for now
+    setTimeout(() => airport === chosen && loadForecast(chosen), (error.retryAfter ?? 30) * 1000);
+  }
   if (airport !== chosen || !forecast) return;
   const rows = comingWeather(forecast, time()).slice(0, 12).map((part) => forecastRow(part, time(), chosen.zone));
   $('a-forecast').hidden = !rows.length;

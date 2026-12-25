@@ -1537,6 +1537,9 @@ test('the forecast of an airport is told in stretches, with passing weather that
   assert.match(rows[2].when, /^0?6:00.* to 0?8:00/);
   assert.deepEqual([rows[2].what, rows[2].more], ['Fog', 'At times']);
   assert.deepEqual(comingWeather(forecast, 95_000), []);
+  const alone = (change) => comingWeather(toForecast({ ...FORECAST, fcsts: [FORECAST.fcsts[1], { timeFrom: 14_400, timeTo: 18_000, fcstChange: 'TEMPO', clouds: [], ...change }] }), 11_000)
+    .slice(1).map((part) => forecastRow(part, 11_000, 'UTC').what);
+  assert.deepEqual([{ visib: 1.24 }, { clouds: [{ cover: 'OVC', base: 400 }] }, { wxString: 'NSW' }].map(alone), [['Visibility 2 km'], ['Clouds at 400 ft'], []]);
   assert.deepEqual([[6, null], [5, null], [10, 3000], [2.9, null], [10, 900], [0.5, null], [10, 400]].map(([visibility, ceiling]) => landingLevel({ visibility: String(visibility), ceiling })),
     ['VFR', 'MVFR', 'MVFR', 'IFR', 'IFR', 'LIFR', 'LIFR']);
 });

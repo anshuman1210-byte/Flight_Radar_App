@@ -1,5 +1,5 @@
 // The weather to come at an airport, told in a few stretches.
-import { conditionsText, windText } from './airports.js';
+import { conditionsText, visibilityText, windText } from './airports.js';
 import { clockIn } from './clock.js';
 import { feetText } from './units.js';
 
@@ -38,9 +38,9 @@ export function forecastRow(part, now, zone) {
   const begun = part.from <= now;
   if (part.maybe) {
     const often = part.chance ? `${part.chance}% chance` : 'At times';
-    const text = conditionsText({ conditions: part.named.conditions, cloud: part.named.cloud });
-    const low = part.named.ceiling != null && !part.named.conditions ? `Clouds at ${feetText(part.named.ceiling)}` : text;
-    return { when: `${begun ? 'Until' : `${clock(part.from)} to`} ${clock(part.until)}`, what: low, more: often, level: part.level };
+    const { conditions, ceiling } = part.named;
+    const what = conditions ? conditionsText({ conditions }) : ceiling != null ? `Clouds at ${feetText(ceiling)}` : `Visibility ${visibilityText(part)}`;
+    return { when: `${begun ? 'Until' : `${clock(part.from)} to`} ${clock(part.until)}`, what, more: often, level: part.level };
   }
   return { when: begun ? 'Now' : `From ${clock(part.from)}`, what: conditionsText(part), more: part.windSpeed == null ? '' : windText(part), level: part.level };
 }
