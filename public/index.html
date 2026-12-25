@@ -145,6 +145,30 @@
           <p>The code puts this view on another website as a small live map.</p>
         </div>
       </details>
+      <details id="between" name="tools">
+        <summary>Between airports</summary>
+        <div class="summary">
+          <p>Planes in the air now between two airports. Enter a city or a code for each.</p>
+          <form id="r-form" class="add">
+            <input id="r-from" aria-label="One airport" placeholder="Dubai" autocomplete="off" />
+            <input id="r-to" aria-label="The other airport" placeholder="LHR" autocomplete="off" />
+            <button>Find</button>
+          </form>
+          <p id="r-note" aria-live="polite" hidden></p>
+          <div id="r-flights"></div>
+        </div>
+      </details>
+      <details id="measure" name="tools">
+        <summary>Measure distance</summary>
+        <div class="summary">
+          <p id="d-note" aria-live="polite"></p>
+          <ul id="d-legs"></ul>
+          <div class="pair">
+            <button id="d-undo" type="button">Undo</button>
+            <button id="d-clear" type="button">Clear</button>
+          </div>
+        </div>
+      </details>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>
@@ -167,6 +191,12 @@
             <label><input id="show-clouds" type="checkbox" /> <span id="clouds-name">Clouds</span></label>
             <label><input id="show-rain" type="checkbox" /> <span id="rain-name">Rain and snow</span></label>
             <label><input id="show-warnings" type="checkbox" /> <span id="warnings-name">Weather warnings</span></label>
+            <label><input id="show-reports" type="checkbox" /> <span id="reports-name">Pilot reports</span></label>
+            <ul id="reports-key" class="scale" hidden>
+              <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 15 7 9l5 6 5-6 5 6" /></svg>Turbulence</li>
+              <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" /></svg>Ice</li>
+              <li>Filled ones are moderate, dark ones severe. Most come from North America.</li>
+            </ul>
             <label><input id="show-winds" type="checkbox" /> <span id="winds-name">High winds</span></label>
             <div id="winds-more" hidden>
               <select id="winds-height" aria-label="Height of the winds"></select>
@@ -242,6 +272,8 @@
         <button id="share" type="button">Copy link</button>
         <button id="compare" type="button" aria-pressed="false">Compare</button>
         <button id="look" type="button">3D view</button>
+        <button id="s-wall" type="button">Full screen</button>
+        <button id="picture" type="button">Picture</button>
         <button id="close" type="button">Close</button>
       </div>
       <p id="s-air" class="air" hidden>
@@ -264,6 +296,7 @@
           <svg id="g-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><path class="area" /><path class="line" /><line y1="0" y2="40" /></svg>
         </div>
       </div>
+      <p id="s-next"></p>
     </section>
 
     <section id="airport" class="strip airport" aria-label="Selected airport" hidden>
@@ -313,8 +346,8 @@
         <p id="b-next"></p>
         <p>Worked out from live positions, not airline timetables.</p>
       </footer>
-      <button id="b-close" type="button">Close</button>
     </section>
+    <button id="b-close" type="button" hidden>Close</button>
 
     <dialog id="cockpit" aria-labelledby="c-name">
       <div id="c-view"></div>

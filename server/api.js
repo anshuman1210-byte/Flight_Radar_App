@@ -1,4 +1,5 @@
 // The app's API, shared by the local Node server and the Cloudflare Worker.
+import { AT_ONCE } from '../public/routes.js';
 import { LISTS } from '../public/world.js';
 
 export function parseBbox(params) {
@@ -26,6 +27,12 @@ async function route(source, { pathname, searchParams }) {
     const ids = searchParams.get('ids') ?? '';
     return /^[0-9a-f]{6}(,[0-9a-f]{6}){0,4}$/.test(ids) ? { status: 200, body: await source.getPlanes(ids.split(',')) } : bad('Invalid aircraft ids');
   }
+  if (pathname === '/api/flights') {
+    const callsigns = (searchParams.get('callsigns') ?? '').split(',');
+    return callsigns.length <= AT_ONCE && callsigns.every((callsign) => /^[A-Z0-9]{2,8}$/.test(callsign))
+      ? { status: 200, body: await source.getFlights(callsigns) }
+      : bad('Invalid callsigns');
+  }
   if (pathname === '/api/weather') {
     const airport = searchParams.get('airport') ?? '';
     return /^[A-Z][A-Z0-9]{3}$/.test(airport)
@@ -33,6 +40,7 @@ async function route(source, { pathname, searchParams }) {
       : bad('Invalid airport code');
   }
   if (pathname === '/api/sky') return { status: 200, body: await source.getSky() };
+  if (pathname === '/api/reports') return { status: 200, body: await source.getReports() };
   if (pathname === '/api/storms') return { status: 200, body: await source.getStorms() };
   if (pathname === '/api/delays') return { status: 200, body: await source.getDelays() };
   if (pathname === '/api/tracks') return { status: 200, body: await source.getTracks() };

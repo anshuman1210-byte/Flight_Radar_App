@@ -143,6 +143,11 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
       return (await cached(path, 15_000, () => request(path))).aircraft;
     },
     /** Planes picked one by one, wherever they are. Together they cost one request. */
+    /** Which of many callsigns are in the air or on the ground right now. They all fit in one request. */
+    getFlights(callsigns) {
+      const path = `/callsign/${[...new Set(callsigns)].sort().join(',')}`;
+      return cached(path, 60_000, () => request(path, true));
+    },
     getPlanes(ids) {
       const path = `/hex/${[...new Set(ids)].sort().join(',')}`;
       return cached(path, 50_000, () => request(path, true));

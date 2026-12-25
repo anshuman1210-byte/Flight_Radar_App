@@ -1,4 +1,4 @@
-// Airport weather reports (METARs) and warnings for pilots (SIGMETs), from the Aviation Weather Center.
+// Airport weather reports (METARs), and reports from pilots and warnings for them (PIREPs and SIGMETs), from the Aviation Weather Center.
 import { createAviation } from './aviation.js';
 import { createCache } from './shared.js';
 
@@ -30,6 +30,22 @@ export const toWarning = (w) => ({
   // One area, or a list of them, each a ring of [longitude, latitude].
   areas: (Array.isArray(w.coords[0]) ? w.coords : [w.coords]).map((ring) => ring.map(({ lon, lat }) => [lon, lat])),
 });
+
+// Pilots grade bumps and ice, like "LGT", "MOD-SEV" or "TRACE". A range counts as its stronger end.
+const GRADES = [/TRACE|TRC|LGT|LIGHT/, /MOD/, /SEV|HVY/, /EXT/];
+const grade = (...codes) => Math.max(0, ...codes.map((code) => GRADES.findLastIndex((words) => words.test(code ?? '')) + 1));
+
+export function toReport(r) {
+  const own = r.pirepType === 'AIREP'; // sent for a named flight, while the others only name the type of plane
+  const bumps = grade(r.tbInt1, r.tbInt2);
+  const layer = bumps ? [r.tbBas1, r.tbTop1] : [r.icgBas1, r.icgTop1]; // hundreds of feet, like the height
+  const feet = (level) => (level > 0 ? level * 100 : null);
+  const name = /^[A-Z0-9]{2,8}$/.test(r.acType ?? '') ? r.acType : null;
+  return {
+    at: [r.lon, r.lat], time: r.obsTime, height: feet(r.fltLvl), low: feet(layer[0]), high: feet(layer[1]),
+    turbulence: bumps, ice: grade(r.icgInt1, r.icgInt2), flight: own ? name : null, type: own ? null : name,
+  };
+}
 
 const newestStart = (list) => (list.length ? Math.max(...list.map((w) => w.validTimeFrom)) : null);
 
@@ -70,6 +86,16 @@ export function createWeather({ now = Date.now, ...options } = {}) {
 
     /** How good the weather for landing is at every airport that reports it. */
     getSky: () => cached('sky', KEEP, async () => ({ sky: toSky(await everyReport(), now() / 1000) })),
+
+    /** Turbulence and ice that pilots met in the last two hours. */
+    async getReports() {
+      const { reports } = await cached('reports', ({ old }) => (old ? RETRY : KEEP), async () => {
+        const { list, old } = await ask('pirep', { bbox: '-90,-180,90,180', age: 2, inten: 'lgt' }, (all) => (all.length ? Math.max(...all.map((r) => r.obsTime)) : null));
+        const reports = list.filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon)).map(toReport).filter((r) => r.turbulence || r.ice);
+        return { reports, old };
+      });
+      return { reports };
+    },
 
     /** Storms, turbulence, ice and volcanic ash that pilots are being warned about right now. */
     async getWarnings() {

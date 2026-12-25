@@ -10,14 +10,17 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createWeather, toSky } from '../server/weather.js';
-import { boardRows, otherEnd, stopAt, tourOf } from '../public/wall.js';
+import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
+import { reportShapes, reportText, reportTitle } from '../public/reports.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
 import { createStorms, stormName, toStorm } from '../server/storms.js';
+import { legText, legsOf, measuredLines, wholeText } from '../public/measure.js';
+import { AT_ONCE, inParts, onTheWay, placeName, routeIn, usualFlights } from '../public/routes.js';
 import { stormShapes, stormText } from '../public/storms.js';
 import { createFaa, toDelays, toTracks } from '../server/faa.js';
 import { delayLabel, delayText, reasonText } from '../public/delays.js';
 import { SourceError } from '../server/shared.js';
-import { landingText, localTimeText, minutesAhead } from '../public/clock.js';
+import { landingText, lengthText, localTimeText, minutesAhead } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
@@ -27,9 +30,10 @@ import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, 
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
-import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress } from '../public/geo.js';
+import { bearing, boundsOf, circleFor, covers, distanceNm, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
+import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
 import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
@@ -252,6 +256,93 @@ test('current weather warnings come from both lists, even when one is down', asy
   assert.deepEqual(warningShapes(warnings)[0].geometry.coordinates, [[[[1, 2], [3, 4], [1, 2]]]]);
   down = true;
   assert.equal((await createWeather(options).getWarnings()).warnings.length, 2);
+});
+
+test('flights between two airports', async (t) => {
+  const airport = (iata, icao, city, country, lat, lon) => ({ iata, icao, city, country, name: `${iata} Airport`, lat, lon, large: true });
+  const airports = [
+    airport('DXB', 'OMDB', 'Dubai', 'AE', 25.25, 55.36), airport('DWC', 'OMDW', 'Dubai(Jebel Ali)', 'AE', 24.9, 55.16),
+    airport('LHR', 'EGLL', 'London', 'GB', 51.47, -0.45), airport('YXU', 'CYXU', 'London', 'CA', 43.04, -81.15),
+    airport('LOS', 'DNMM', 'Lagos', 'NG', 6.58, 3.32), airport('LAX', 'KLAX', 'Los Angeles', 'US', 33.94, -118.41),
+  ];
+  const [dubai, jebelAli, london, , lagos] = airports;
+  for (const query of ['DXB LHR', 'omdb-egll', 'dxb to LHR', 'DXB>LHR']) assert.deepEqual(routeIn(airports, query), [[dubai], [london]], query);
+  assert.deepEqual(routeIn(airports, 'dubai to London'), [[dubai, jebelAli], [london]]);
+  for (const query of ['Los Angeles', 'DXB', 'DXB DXB', 'Dubai to', 'Dubai to DWC', 'UAE1']) assert.equal(routeIn(airports, query), null, query);
+  assert.deepEqual([placeName([dubai, jebelAli]), placeName([london])], ['Dubai', 'London']);
+  assert.deepEqual(inParts(Array(AT_ONCE + 1).fill('A')).map((part) => part.length), [AT_ONCE, 1]);
+
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    asked.push(url);
+    return url.includes('/EG') ? { ok: true, json: async () => ({ EGLL: { OMDB: 'BAW105,107 UAE2|UAE1,3,5,7' } }) } : { status: 404 };
+  });
+  const legs = await usualFlights([dubai, jebelAli], [london]);
+  assert.deepEqual(legs.map(({ from, back, callsigns }) => [from.iata, back, callsigns]), [
+    ['DXB', false, ['UAE1', 'UAE3', 'UAE5', 'UAE7']], ['LHR', true, ['BAW105', 'BAW107', 'UAE2']],
+  ]);
+  assert.deepEqual(await usualFlights([lagos], [dubai]), []);
+  assert.deepEqual(asked, ['/routes/EG.json', '/routes/DN.json']);
+
+  const plane = (callsign, lat, lon, onGround = false) => ({ id: callsign, callsign, lat, lon, onGround });
+  const planes = [plane('UAE1', 30, 48), plane('UAE3', 51.47, -0.45, true), plane('UAE5', 6, 100), plane('BAW1', 40, 30), plane('UAE7', 45, 20), plane('UAE2', 45, 20)];
+  assert.deepEqual(onTheWay(planes, legs).map((f) => [f.plane.callsign, f.leg.to.iata, f.landed]), [
+    ['UAE3', 'LHR', true], ['UAE7', 'LHR', false], ['UAE2', 'DXB', false], ['UAE1', 'LHR', false],
+  ]);
+});
+
+test('a route listed backwards is turned round', () => {
+  const route = { origin: { code: 'LHR', lat: 51.47, lon: -0.45 }, destination: { code: 'KUL', lat: 2.75, lon: 101.7 } };
+  const [kualaLumpur, london, arabia, nearKualaLumpur] = [{ lat: 2.8, lon: 101.6 }, { lat: 51.4, lon: -0.5 }, { lat: 25, lon: 50 }, { lat: 2.9, lon: 101.8 }];
+  assert.deepEqual(['origin', 'destination'].map((end) => turnedRoute(route, kualaLumpur, arabia)[end].code), ['KUL', 'LHR']);
+  assert.equal(turnedRoute(route, london, arabia), route);
+  assert.equal(turnedRoute(route, kualaLumpur, nearKualaLumpur), route); // seen only as it lands
+});
+
+test('a picture shows the plane, the map around it and all credits', () => {
+  const wide = shapeFor({ width: 1440, height: 700 });
+  const tall = shapeFor({ width: 390, height: 844 });
+  assert.ok(wide.width > wide.height && tall.width < tall.height);
+  assert.deepEqual(cropFor({ width: 1440, height: 700 }, wide, { x: 100, y: 100 }), { x: 0, y: 0, width: 1440, height: 504 });
+  for (const plane of [{ x: 5, y: 5 }, { x: 1430, y: 690 }, { x: 700, y: 350 }]) {
+    const { x, y, width, height } = cropFor({ width: 1440, height: 300 }, wide, plane);
+    assert.ok(x >= 0 && y >= 0 && x + width <= 1440.01 && y + height <= 300.01);
+    assert.ok(plane.x >= x && plane.x <= x + width);
+  }
+  const letters = (text) => text.length;
+  assert.deepEqual(linesOf('Flights: adsb.lol  (ODbL), The OpenSky Network', 20, letters), ['Flights: adsb.lol', '(ODbL), The OpenSky', 'Network']);
+  assert.deepEqual([shortened('Air India', 9, letters), shortened('Air India Express', 10, letters)], ['Air India', 'Air India…']);
+  assert.equal(creditText('OpenFreeMap © OpenMapTiles  Data from OpenStreetMap'), 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap (openstreetmap.org/copyright)');
+});
+
+test('distances are measured along the shortest line over the globe', () => {
+  const [london, newYork] = [{ lat: 51.47, lon: -0.45 }, { lat: 40.64, lon: -73.78 }];
+  const legs = legsOf([london, newYork, london]);
+  assert.deepEqual(legs.map(legText), ['2,992 nm to the W (288°)', '2,992 nm to the NE (051°)']);
+  assert.equal(wholeText(legs.slice(0, 1), lengthText), '2,992 nm, about 6 h 25 min at 467 kt.');
+  assert.equal(wholeText(legs, lengthText), 'Altogether 5,983 nm, about 12 h 50 min at 467 kt.');
+  const [{ line, middle, text }] = measuredLines(legs);
+  assert.ok(line.length > 40 && middle[1] > 51.5 && text === '2,992 nm');
+  assert.deepEqual([legsOf([]), legsOf([london])], [[], []]);
+});
+
+test('pilot reports tell how strong the bumps and the ice were', async () => {
+  const blank = { obsTime: 99_000, lat: 40, lon: -100, fltLvl: 360, pirepType: 'PIREP', acType: 'BCS3', tbInt1: '', tbInt2: '', icgInt1: '', icgInt2: '' };
+  const list = [
+    { ...blank, tbInt1: 'LGT', tbInt2: 'MOD-SEV', tbBas1: 330, tbTop1: 360 },
+    { ...blank, icgInt1: 'LGT-MOD', tbInt1: 'LGT', pirepType: 'AIREP', acType: 'UAL14' },
+    { ...blank, tbInt1: 'NEG' },
+    { ...blank, tbInt1: 'SEV', lat: null },
+  ];
+  let asked;
+  const fetch = async (url) => ((asked = url), reply(list));
+  const { reports } = await createWeather({ now: () => 100_000_000, patience: [500, 500], fetch }).getReports();
+  assert.ok(asked.includes('/pirep?') && asked.includes('inten=lgt'));
+  assert.deepEqual(reports.map(reportTitle), ['Severe turbulence', 'Light turbulence and moderate icing']);
+  assert.deepEqual(reports.map((report) => reportText(report, () => '9:41')), [
+    'Between 33,000 ft and 36,000 ft, reported at 9:41 from an Airbus A220-300.', 'At 36,000 ft, reported at 9:41 by flight UAL14.',
+  ]);
+  assert.deepEqual(reportShapes(reports).map(({ properties }) => properties.icon), ['bumps-3', 'ice-2']);
 });
 
 test('airports are sorted by their weather for landing', async () => {
@@ -902,7 +993,10 @@ test('the full-screen board tours the saved airports', () => {
   assert.deepEqual([0, 59.5, 60, 185].map((s) => stopAt(s, 3)), [{ stop: 0, left: 60 }, { stop: 0, left: 1 }, { stop: 1, left: 60 }, { stop: 0, left: 55 }]);
   const chennai = { iata: 'MAA', icao: 'VOMM' };
   const route = { origin: { code: 'DEL', city: 'Delhi' }, destination: { code: 'MAA', city: 'Chennai' } };
-  assert.deepEqual([otherEnd(route, chennai, true), otherEnd(route, chennai, false), otherEnd(null, chennai, true)], ['Delhi', '', '']);
+  const dubai = { iata: 'DXB', icao: 'OMDB' };
+  assert.deepEqual([otherEnd(route, chennai), otherEnd(route, dubai), otherEnd(null, chennai)], ['Delhi', '', '']);
+  const [open, quiet, other] = [{ id: 'a', callsign: 'SWR1' }, { id: 'b', callsign: '' }, { id: 'c', callsign: '' }];
+  assert.deepEqual(flightTour([open, quiet, other, quiet, { callsign: 'SWR1' }, { callsign: 'UAE2' }]), [open, quiet, other, { callsign: 'UAE2' }]);
   const plane = { id: 'abc123', callsign: '', registration: 'VT-ABC', type: 'A20N' };
   assert.deepEqual(boardRows([{ plane, miles: 3 }, { plane, miles: 5 }], 1), [{ plane, miles: 3, name: 'VT-ABC', type: 'Airbus A320neo' }]);
 });

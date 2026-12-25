@@ -20,7 +20,8 @@ export const homeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const written = (zone, ms, parts) => new Intl.DateTimeFormat([], { timeZone: zone, ...parts }).format(ms);
 
-const lengthText = (minutes) => {
+/** Like "3 h 5 min". */
+export const lengthText = (minutes) => {
   const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
   return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ');
 };
