@@ -18,7 +18,11 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Download of a flight's path for Google Earth or a spreadsheet
 - Replay of the last hour this page has seen
 - Satellite photos, clouds, rain radar, weather warnings for pilots, and shading where it is night
+- Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
+- Parts of the map kept as places, with a link to each
+- A full-screen board of an airport's flights for a screen on the wall, which tours the airports you saved
+- A small live map to put on another website
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air, and for any airline, type or registration you choose. They can also come as notifications
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
 - Lists from around the world: emergency codes, military aircraft, and rare types like the Airbus A380
@@ -98,6 +102,19 @@ every 5 minutes, for up to 6 hours, because every look takes one of the day's re
 asked for the same area. Phones and computers may put a page to sleep sooner. On an iPhone or iPad they only work
 in the installed app.
 
+## Put a small map on another website
+
+Move the map to the part you want, then open "Saved places" and use "Copy website code". Paste the code into the
+page. It keeps the colours and units you picked, and the map has a link to the full one.
+
+The code can also open a flight or an airport: replace the part after `#` with `airport=VOMM` or `flight=SWR1`.
+Use the code from the online version, because an address with `localhost` only works on your own computer.
+
+The small map keeps nothing in the visitor's browser. It asks for planes once a minute, and only while it can be seen.
+Every request counts towards the same daily allowance as your own map, so it suits a small website. The full-screen
+board also asks once a minute. Left on all day it would need 1,440 requests, more than the 1,000 a day that a key
+allows, so close it when nobody is watching.
+
 ## Where the data comes from
 
 | Data | Source | Free allowance | Conditions |
@@ -114,7 +131,8 @@ in the installed app.
 | Tracks over the North Atlantic | [FAA](https://nms.aim.faa.gov/nat) | No limit stated | US government service |
 | Delays at US airports | [FAA](https://nasstatus.faa.gov) | No limit stated | US government service |
 | Airport weather and warnings | [Aviation Weather Center](https://aviationweather.gov/data/api/) | 100 requests a minute | US government service |
-| Wind at a flight | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor | Non-commercial use, CC BY 4.0 |
+| Winds on the map and at a flight | [Open-Meteo](https://open-meteo.com) | 10,000 requests a day per visitor. Each arrow on the map counts as one, and is kept for the hour | Non-commercial use, CC BY 4.0 |
+| Tropical storms | [GDACS](https://www.gdacs.org), by the United Nations and the European Commission | No limit stated, asked every 30 minutes at most | Credit required, for information only |
 | Satellite photos | [EOxCloudless 2016](https://cloudless.eox.at) | Shared fairly between everyone | CC BY 4.0 |
 | Ground heights | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | No limit stated | Credit required |
 | Clouds | [EUMETView](https://view.eumetsat.int) | No limit stated, a new picture every 3 hours | CC BY 4.0, credit required |
@@ -129,6 +147,7 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/source.js`: picks a provider for each request and falls back to the other
 - `server/adsblol.js` and `server/opensky.js`: the two providers, with caching and limit handling
 - `server/faa.js`: tracks over the North Atlantic and delays at US airports
+- `server/storms.js`: tropical storms
 - `server/trace.js`: sorts a plane's day into flights
 - `server/api.js`: the app's API, shared by both ways of running it
 - `server/app.js`: the local web server
@@ -136,5 +155,5 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
-wrong. The control areas come from a flight simulator and only roughly follow the real ones. Do not use this app
-for navigation.
+wrong. The control areas come from a flight simulator and only roughly follow the real ones. Storm forecasts can
+be hours old, so follow your local weather service for warnings. Do not use this app for navigation.
