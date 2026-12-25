@@ -21,7 +21,8 @@ import { darkPaint, darkened } from './dark.js';
 import { GPS_LEVELS, createGpsMap, gpsText } from './gps.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from './compare.js';
 import { createHistory } from './history.js';
-import { GRAPH, graphOf, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
+import { GRAPH, graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
+import { groundAt, groundBelow } from './ground.js';
 import {
   PHOTOS, PHOTO_SEA, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
@@ -135,6 +136,7 @@ const map = new MapView({
     customAttribution: [
       'Flights: <a href="https://www.adsb.lol">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>), <a href="https://opensky-network.org">The OpenSky Network</a>',
       'Routes: <a href="https://www.adsbdb.com">adsbdb</a>',
+      ...(embedded ? [] : ['Ground heights: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>']),
     ],
   },
 });
@@ -1093,23 +1095,48 @@ function showStrip() {
 // ---- Height and speed graphs ----
 
 const GRAPHS = {
-  height: { measure: heightOf, words: (metres) => heightText(metres, unitsNow().height === 'ft' ? 100 : 50) },
-  speed: { measure: speedOf, words: (speed) => speedText({ speed }) },
+  height: { words: (metres) => heightText(metres, unitsNow().height === 'ft' ? 100 : 50) },
+  speed: { words: (speed) => speedText({ speed }) },
 };
 let pointedAt = null; // how far along the graphs the reader is pointing, from 0 to 1
 
+let ground = []; // below the selected flight, as { time, value }
+let groundFor = '';
+
+/** Reads the ground below the flight, and again every minute as it flies on. */
+function loadGround() {
+  const [first, last] = [trail[0], trail.at(-1)];
+  const wanted = `${selectedId} ${first.time} ${Math.floor((last.time - first.time) / 60)}`;
+  if (embedded || wanted === groundFor) return;
+  if (!groundFor.startsWith(`${selectedId} `)) ground = [];
+  groundFor = wanted;
+  setTimeout(async () => {
+    if (wanted !== groundFor) return; // the rest of the path came in
+    try {
+      const found = await groundBelow(trail);
+      if (wanted === groundFor) ground = found;
+    } catch {} // the graph does without
+  }, 800);
+}
+
 function showGraphs() {
   const path = flown();
-  const graphs = Object.entries(GRAPHS).map(([id, { measure }]) => [id, graphOf(path, measure)]);
+  if (path.length > 1) loadGround();
+  const highest = Math.round(Math.max(0, ...ground.map(({ value }) => value)));
+  const height = ground.length ? (p) => (p.onGround ? groundAt(ground, p.time) : heightOf(p)) : heightOf; // on the ground planes do not send one
+  const graphs = [['height', graphOf(path, height, highest)], ['speed', graphOf(path, speedOf)]];
   $('graphs').hidden = $('s-files').hidden = graphs.some(([, graph]) => !graph);
   if ($('graphs').hidden) return;
   for (const [id, graph] of graphs) {
     const { words } = GRAPHS[id];
     const svg = $(`g-${id}`);
-    const [area, line, mark] = svg.children;
-    area.setAttribute('d', graph.area);
-    line.setAttribute('d', graph.line);
-    const whole = `up to ${words(graph.top)} in ${waitText(graph.span)}`;
+    const mark = svg.querySelector('line');
+    svg.querySelector('.area').setAttribute('d', graph.area);
+    svg.querySelector('.line').setAttribute('d', graph.line);
+    const below = id === 'height' && ground.length > 0;
+    if (id === 'height') svg.querySelector('.ground').setAttribute('d', groundShape(ground, graph));
+    const top = Math.max(...graph.known.map((p) => p.value));
+    const whole = `up to ${words(top)} in ${waitText(graph.span)}${below && highest ? `, over ground up to ${words(highest)}` : ''}`;
     svg.setAttribute('aria-label', `${id === 'height' ? 'Height' : 'Speed'}, ${whole}. Use the arrow keys to read it.`);
     const report = pointedAt === null ? null : reportAt(graph, pointedAt);
     mark.style.visibility = report ? 'visible' : 'hidden';
@@ -1118,7 +1145,8 @@ function showGraphs() {
       mark.setAttribute('x1', x);
       mark.setAttribute('x2', x);
     }
-    $(`g-${id}-text`).textContent = report ? `${words(report.value)} at ${clockAt(report.time)}` : whole;
+    const under = report && below ? `, ground ${words(groundAt(ground, report.time))}` : '';
+    $(`g-${id}-text`).textContent = report ? `${words(report.value)} at ${clockAt(report.time)}${under}` : whole;
   }
 }
 

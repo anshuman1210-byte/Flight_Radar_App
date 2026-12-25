@@ -23,7 +23,8 @@ import { SourceError } from '../server/shared.js';
 import { landingText, lengthText, localTimeText, minutesAhead } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
-import { graphOf, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
+import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/ground.js';
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import { cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle } from '../public/layers.js';
@@ -335,6 +336,24 @@ test('airports list the radio frequencies people talk on', () => {
   assert.deepEqual(radioOf(heathrow), [['Information', 121.935], ['Delivery', 121.975], ['Ground', 121.7, 121.9], ['Tower', 118.5], ['Approach', 119.725]]);
   assert.deepEqual(radioOf([['CTAF', 122.8], ['ASOS', 119.9]]), [['Pilots', 122.8]]);
   assert.deepEqual(radioOf([]), []);
+});
+
+test('the ground below a flight comes from a few height pictures', () => {
+  const path = [{ time: 0, lat: 47, lon: 8 }, { time: 60, lat: 47, lon: 8.1 }, { time: 3600, lat: 47, lon: 15 }];
+  const spots = spotsAlong(path);
+  assert.ok(spots.length > 140 && spots.length < 160);
+  assert.ok(spots.every(({ time }, i) => !i || time > spots[i - 1].time));
+  assert.deepEqual([spots[0].lon, spots.at(-1).lon], [8, 15]);
+  assert.ok(Math.abs(spots.find(({ time }) => time > 1800).lon - 11.5) < 0.2); // fills the gap
+  assert.ok(new Set(spots.map((spot) => tileOf(spot, zoomFor(spots)).tile)).size <= 6);
+  assert.equal(zoomFor([path[0]]), 9);
+  assert.deepEqual(tileOf({ lon: 0, lat: 0 }, 1), { tile: '1/1/1', x: 0, y: 0 });
+  assert.deepEqual(tileOf({ lon: 180, lat: 90 }, 1).tile, '1/1/0');
+  assert.deepEqual([metresOf(128, 0, 0), metresOf(130, 100, 128), metresOf(120, 0, 0)], [0, 612.5, 0]);
+  const ground = [{ time: 0, value: 0 }, { time: 100, value: 200 }];
+  assert.deepEqual([-5, 50, 100, 200].map((time) => groundAt(ground, time)), [0, 100, 200, 200]);
+  assert.equal(groundShape(ground, { from: 0, span: 200, top: 400 }), 'M0 40L0.0 40.0L0.0 40.0L150.0 20.0L300.0 20.0L300 40Z');
+  assert.equal(groundShape([], { from: 0, span: 200, top: 400 }), '');
 });
 
 test('distances are measured along the shortest line over the globe', () => {

@@ -236,6 +236,7 @@ form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 .graph path, .graph line { vector-effect: non-scaling-stroke; }
 .graph .line { fill: none; stroke: var(--magenta); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .graph .area { fill: var(--magenta); opacity: .1; }
+.graph .ground { fill: var(--ink-soft); opacity: .45; }
 .graph g path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .graph line { stroke: var(--ink); stroke-width: 1; visibility: hidden; }
 
