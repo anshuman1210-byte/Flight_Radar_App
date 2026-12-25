@@ -11,6 +11,7 @@ import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { circlesOf, roundsText } from '../public/circles.js';
 import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
@@ -1565,4 +1566,49 @@ test('areas of ice and turbulence over the US come from the weather service', as
   assert.deepEqual(areas.map(({ kind, low }) => [kind, low]), [['ice', 'ice'], ['turbulence', 18_000]]);
   assert.deepEqual(areas.map(usAreaHeights), ['From the freezing level up to 26,000 ft', '18,000 ft to 42,000 ft']);
   assert.equal(usAreaShapes(areas)[1].properties.title, 'Turbulence');
+});
+
+/** Flies legs of [seconds, degrees turned a second] from Heathrow and reports every so often. */
+function fly(legs, every, { track = 90, speed = 120, tracked = true } = {}) {
+  let [lat, lon, time] = [51.5, -0.5, 0];
+  const points = [];
+  for (const [seconds, rate] of legs) {
+    for (let i = 0; i < seconds; i++, time++) {
+      if (time % every === 0) points.push({ time, lat, lon, track: tracked ? track : null, onGround: false });
+      track = (track + rate + 360) % 360;
+      lat += (speed * Math.cos((track * Math.PI) / 180)) / 111_320;
+      lon += (speed * Math.sin((track * Math.PI) / 180)) / 69_300;
+    }
+  }
+  return points;
+}
+
+test('planes that fly round and round are told from those that only turn', () => {
+  const hold = Array.from({ length: 3 }, () => [[60, 0], [60, 3], [60, 0], [60, 3]]).flat();
+  for (const every of [5, 20, 45, 80]) {
+    for (const tracked of [true, false].slice(0, every > 45 ? 1 : 2)) {
+      const path = fly([[120, 0], ...hold], every, { tracked });
+      const found = circlesOf(path, path.at(-1).time);
+      assert.ok(found?.rounds >= 2 && found.rounds <= 3, `${every} ${tracked} ${found?.rounds}`);
+    }
+  }
+  const left = fly(hold.map(([seconds, rate]) => [seconds, -rate]), 20);
+  const end = left.at(-1).time;
+  assert.equal(circlesOf(left, end).rounds, 2);
+  assert.equal(circlesOf(left, end + 300), null); // not heard for a while
+  assert.equal(circlesOf([...left, { ...left.at(-1), time: end + 5, onGround: true }], end + 5), null);
+  const straight = (path) => circlesOf(path, path.at(-1).time);
+  assert.equal(straight(fly([[600, 0], [30, 3], [600, 0]], 20)), null);
+  assert.equal(straight(fly([[200, 0], [60, 3], [200, 0], [60, 3], [100, 0]], 20)), null); // once round, like on the way to a runway
+  assert.equal(straight(fly(Array.from({ length: 6 }, (_, i) => [[150, 0], [60, i % 2 ? 3 : -3]]).flat(), 20)), null); // to and fro, like for a survey
+  assert.equal(straight(fly([...hold, [170, 0], [170, 0]], 20)), null); // done with it
+  // GPS that is misled: a jump, and then circles too slow for a plane at that height.
+  const high = (path) => path.map((p) => ({ ...p, altitude: 12_000 }));
+  const slow = high(fly(Array.from({ length: 6 }, () => [60, 6]), 3, { speed: 22, tracked: false }));
+  assert.equal(straight(slow).misled, true);
+  assert.equal(straight(high(fly(hold, 20))).misled, false);
+  assert.equal(straight(slow.map((p) => ({ ...p, altitude: 300 }))).misled, false); // a helicopter
+  assert.equal(straight([...high(fly(hold, 20)).map((p) => ({ ...p, lon: p.lon + 3 })), { time: 740, lat: 51.5, lon: -0.5, altitude: 12_000, track: 90, onGround: false }]), null);
+  assert.deepEqual([{ rounds: 1, seconds: 250 }, { rounds: 3, seconds: 840 }].map(roundsText), ['1 round in 4 min', '3 rounds in 14 min']);
+  assert.equal(circlesOf([], 0), null);
 });

@@ -39,6 +39,7 @@ import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
+import { circlesOf, roundsText } from './circles.js';
 import { comingWeather, forecastRow } from './forecast.js';
 import { KEYS, shortcutOf } from './keys.js';
 import { signLayers, spotText } from './apron.js';
@@ -1159,6 +1160,9 @@ function groundSpot(plane) {
   return spotText(plane, signs.features);
 }
 
+/** How often a plane went round lately, as of the moment that the map shows. */
+const circling = (path) => circlesOf(until(path), moment());
+
 function showStrip() {
   const plane = shown().get(selectedId);
   $('strip').hidden = !plane;
@@ -1186,6 +1190,9 @@ function showStrip() {
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
   const area = !plane.onGround && areaAt(areas, plane);
   set('s-area', plane.onGround ? groundSpot(plane) : area ? `In the ${area.name} control area` : '');
+  const circles = plane.onGround ? null : circling(trail);
+  $('s-circles').hidden = !circles;
+  set('s-circles', !circles ? '' : circles.misled ? 'Its GPS seems to be misled, as no plane can fly these circles' : `Flying in circles, ${roundsText(circles)}`);
   showRoute(plane);
   showAir(plane);
   showBumps(plane);
@@ -3264,7 +3271,11 @@ let summaryShown = '';
 /** What is flying in view. Picking an airline or type filters the map to it, and picking it again undoes that. */
 function showSummary() {
   if (!$('summary').open) return;
-  const { airlines, types, highest, fastest } = summaryOf(inView().filter(visible));
+  const seen = inView().filter(visible);
+  const { airlines, types, highest, fastest } = summaryOf(seen);
+  const rounds = seen.filter(({ onGround }) => !onGround)
+    .map((plane) => ({ plane, circles: circling(memory.path(plane.id)) }))
+    .filter(({ circles }) => circles && !circles.misled).sort((a, b) => b.circles.rounds - a.circles.rounds || a.plane.id.localeCompare(b.plane.id)).slice(0, 6);
   const picked = $('filter-form').elements.text.value;
   const filterTo = (code) => () => {
     $('filter-form').elements.text.value = $('filter-form').elements.text.value === code ? '' : code;
@@ -3279,9 +3290,10 @@ function showSummary() {
       highest && ['highest', `Highest: ${nameOf(highest)}`, altitudeText(highest), flyTo(highest)],
       fastest && ['fastest', `Fastest: ${nameOf(fastest)}`, speedText(fastest), flyTo(fastest)],
     ].filter(Boolean),
+    circles: rounds.map(({ plane, circles }) => [plane.id, nameOf(plane), roundsText(circles), flyTo(plane)]),
   };
   // Rebuilding the lists would take the focus away from a button, so only do it when something changed.
-  const now = JSON.stringify([lists, highest?.id, fastest?.id]);
+  const now = JSON.stringify([lists, highest?.id, fastest?.id, !seen.length]);
   if (now === summaryShown) return;
   summaryShown = now;
   $('v-none').hidden = Object.values(lists).some((rows) => rows.length);
@@ -3294,8 +3306,9 @@ function showSummary() {
       if (pressed !== undefined) item.firstChild.setAttribute('aria-pressed', pressed);
       return item;
     }));
-    $(`v-${list}`).previousElementSibling.hidden = !rows.length;
+    $(`v-${list}`).previousElementSibling.hidden = !rows.length && (list !== 'circles' || !seen.length);
   }
+  $('v-circles-none').hidden = rounds.length > 0 || !seen.length;
   if (focused) $('summary').querySelector(`[data-row="${CSS.escape(focused)}"]`)?.focus();
 }
 $('summary').addEventListener('toggle', showSummary);
