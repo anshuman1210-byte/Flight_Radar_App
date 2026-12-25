@@ -31,7 +31,7 @@ import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewL
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
-import { airportTraffic, conditionsText, intoWind, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
@@ -328,6 +328,13 @@ test('a globe turns to a route and shows only its near side', () => {
   assert.equal(globeFit([[8, 47], [8, 47]], room, 11).zoom, 11);
   const reader = { center: { lon: 80, lat: 13 }, zoom: 1.6, height: 700 };
   assert.deepEqual([{ lon: 77, lat: 28 }, { lon: -100, lat: 40 }, { lon: 175, lat: 13 }].map((place) => facesReader(place, reader)), [true, false, false]);
+});
+
+test('airports list the radio frequencies people talk on', () => {
+  const heathrow = [['ATIS', 113.75], ['ATIS', 121.935], ['CLD', 121.975], ['DIR', 119.725], ['GND', 121.9], ['GND', 121.7], ['GND', 121.7], ['TWR', 118.5], ['UNIC', 122.95], ['TWR', 257.8]];
+  assert.deepEqual(radioOf(heathrow), [['Information', 121.935], ['Delivery', 121.975], ['Ground', 121.7, 121.9], ['Tower', 118.5], ['Approach', 119.725]]);
+  assert.deepEqual(radioOf([['CTAF', 122.8], ['ASOS', 119.9]]), [['Pilots', 122.8]]);
+  assert.deepEqual(radioOf([]), []);
 });
 
 test('distances are measured along the shortest line over the globe', () => {

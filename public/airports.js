@@ -83,20 +83,47 @@ export function airportTraffic(airport, planes) {
   return traffic;
 }
 
-let runways = null;
+
+/** Reads a list with something about each airport when it is first needed. */
+function listOf(file) {
+  let list = null;
+  return async (icao) => {
+    list ??= fetch(`/${file}.json`).then((res) => {
+      if (!res.ok) throw new Error(`No ${file}`);
+      return res.json();
+    });
+    try {
+      return (await list)[icao] ?? [];
+    } catch {
+      list = null; // worth trying again next time
+      return [];
+    }
+  };
+}
 
 /** An airport's runways, longest first, as [one end, other end, length in feet, heading of the first end]. */
-export async function loadRunways(icao) {
-  runways ??= fetch('/runways.json').then((res) => {
-    if (!res.ok) throw new Error('No runways');
-    return res.json();
-  });
-  try {
-    return (await runways)[icao] ?? [];
-  } catch {
-    runways = null; // worth trying again next time
-    return [];
-  }
+export const loadRunways = listOf('runways');
+
+/** An airport's radio frequencies in megahertz, as [who, ...frequencies]. */
+export const loadRadio = listOf('radio');
+
+const SERVICES = [ // how lists of frequencies name them, in the order a departing plane calls them
+  ['Information', /^(D-?)?ATIS|^AFIS/i],
+  ['Delivery', /^(CLD|CLR|DEL|GCCD)/i],
+  ['Ground', /^(GND|GROUND|SMC)/i],
+  ['Tower', /^(TWR|TOWER|A\/D|ADC)/i],
+  ['Departure', /^DEP/i],
+  ['Approach', /^(APP|ARR|DIR)/i],
+  ['Pilots', /^(CTAF|UNIC|MF$|ATF)/i], // where they talk to each other, as there is no tower
+];
+const MOST = 4; // of each, which is plenty even for London
+
+/** The frequencies that matter from [type, megahertz] pairs. Navigation beacons and military radios work outside this band. */
+export function radioOf(pairs) {
+  const spoken = pairs.filter(([, mhz]) => mhz >= 118 && mhz < 137);
+  const found = SERVICES.map(([who, types]) => [who, ...new Set(spoken.filter(([type]) => types.test(type)).map(([, mhz]) => mhz))]).filter((row) => row.length > 1);
+  const towered = found.some(([who]) => who === 'Tower');
+  return found.filter(([who]) => who !== 'Pilots' || !towered).map(([who, ...mhz]) => [who, ...mhz.sort((a, b) => a - b).slice(0, MOST)]);
 }
 
 /** Names the four longest, which is all of them at most airports. */

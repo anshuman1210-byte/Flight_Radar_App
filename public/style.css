@@ -210,6 +210,9 @@ form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 /* Long lines wrap instead of making the panel wider. */
 .air { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 6px 12px; font-size: 13px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .air[hidden] { display: none; }
+#a-radio { justify-content: flex-start; }
+#a-radio, #a-radio span { color: var(--ink-soft); }
+#a-radio b { font-weight: 400; color: var(--ink); }
 .air a { font-size: 12px; color: var(--ink-soft); }
 .earlier { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; align-items: center; border-top: 1px solid var(--line); }
 .earlier:not(:has(> :not([hidden]))) { display: none; }

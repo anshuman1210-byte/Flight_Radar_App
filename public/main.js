@@ -8,7 +8,7 @@ import {
 } from './flight.js';
 import { boundsOf, circleFor, distanceNm, facesReader, globeFit, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
-  LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
+  LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { clockThere, landingText, lengthText, localTimeText } from './clock.js';
@@ -1421,10 +1421,24 @@ async function openAirport(chosen) {
   showTraffic();
   loadWeather(chosen);
   loadDelays(chosen);
-  const found = await loadRunways(chosen.icao);
+  $('a-radio').hidden = true;
+  const [found, radio] = await Promise.all([loadRunways(chosen.icao), loadRadio(chosen.icao)]);
   if (airport !== chosen) return;
   runways = found;
   showWeather();
+  showRadio(radio);
+}
+
+/** Where to hear the airport on an aviation radio. */
+function showRadio(rows) {
+  $('a-radio').hidden = !rows.length;
+  $('a-radio').replaceChildren('Radio in MHz', ...rows.map(([who, ...mhz]) => {
+    const item = document.createElement('span');
+    const numbers = document.createElement('b');
+    numbers.textContent = mhz.join(', ');
+    item.append(`${who} `, numbers);
+    return item;
+  }));
 }
 
 async function loadWeather(chosen) {
