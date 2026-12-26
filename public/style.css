@@ -249,6 +249,15 @@ form.log input { width: 100%; min-width: 0; }
 #a-radio { justify-content: flex-start; }
 #a-radio, #a-radio span { color: var(--ink-soft); }
 #a-radio b { font-weight: 400; color: var(--ink); }
+.forecast { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; border-top: 1px solid var(--line); font-size: 12px; }
+.forecast[hidden] { display: none; }
+.forecast h3 { flex: none; align-self: center; padding: 0 4px 0 12px; font-size: 12px; }
+.forecast ul { flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: thin; list-style: none; }
+.forecast li { flex: none; max-width: 170px; padding: 6px 12px; }
+.forecast li + li { border-left: 1px solid var(--line); }
+.forecast li :is(b, span) { display: block; }
+.forecast li span { color: var(--ink-soft); }
+.forecast i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 1px solid var(--paper); border-radius: 50%; }
 .air a { font-size: 12px; color: var(--ink-soft); }
 .earlier { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; align-items: center; border-top: 1px solid var(--line); }
 .earlier:not(:has(> :not([hidden]))) { display: none; }
@@ -306,7 +315,7 @@ form.log input { width: 100%; min-width: 0; }
 /* The small map for other websites: just the map, and the main facts of what is picked on it. */
 #full-map { position: absolute; top: 10px; left: 10px; padding: 6px 12px; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--frame); border-radius: 3px; text-decoration: none; }
 #full-map:hover { background: var(--field); }
-[data-embed] :is(.finder, .legend, .actions button:not(#close, #a-close), .air, .earlier, .graphs, .boards, .strip .note, .progress button) { display: none; }
+[data-embed] :is(.forecast, .finder, .legend, .actions button:not(#close, #a-close), .air, .earlier, .graphs, .boards, .strip .note, .progress button) { display: none; }
 [data-embed] .strip { max-height: 62dvh; overflow-y: auto; }
 
 /* A board for a screen on the wall: the airport's flights on one side and its map on the other. */
@@ -331,7 +340,7 @@ body.wall :is(.finder, .legend, .strip.airport, .maplibregl-ctrl-top-right, .map
 body.flying #strip { inset: 0 auto 0 0; width: 54vw; max-height: none; grid-template: auto auto auto auto 1fr auto / 1fr 1fr; gap: 1em 0; padding: 3vh 2.2vw 2vh; overflow: hidden; font-size: clamp(14px, min(1.25vw, 2.3vh), 30px); border: 0; border-right: 1px solid var(--frame); border-radius: 0; }
 #s-next { display: none; }
 body.flying #s-next { display: block; grid-area: 6 / 1 / auto / -1; font-size: .8em; color: var(--ink-soft); }
-body.flying #strip :is(.actions, .earlier, #s-whole, #s-air-credit, #s-bumps-ask, #s-bumps) { display: none; }
+body.flying #strip :is(.actions, .earlier, #s-whole, #s-air-credit, #s-bumps-ask, #s-bumps, #s-sun) { display: none; }
 body.flying #strip .route { grid-area: 2 / 1 / auto / -1; min-height: auto; padding: 0 0 .8em; }
 body.flying #strip :is(.place, .progress, #s-lands, .air) { font-size: 1em; }
 body.flying #strip .place b { font-size: 2em; line-height: 1.1; }

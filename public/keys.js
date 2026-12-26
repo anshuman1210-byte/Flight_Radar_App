@@ -12,6 +12,7 @@ export const KEYS = [
   { key: 'S', does: 'Save the open flight or airport', press: ['save', 'a-save'] },
   { key: 'M', does: 'Open or close the map key' },
   { key: 'E', does: 'Round or flat Earth', press: ['show-globe'], hidden: true },
+  { key: 'R', does: 'Distance rings', press: ['show-rings'], hidden: true },
   { key: 'P', does: 'Satellite photos', press: ['show-photos'], hidden: true },
   { key: 'D', does: 'Light or dark colours' },
   { key: 'Esc', does: 'Close the open flight or airport' },
