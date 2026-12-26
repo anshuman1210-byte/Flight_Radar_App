@@ -163,11 +163,11 @@ form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 form.log { display: grid; grid-template-columns: 1fr 1fr; }
 form.log input { width: 100%; min-width: 0; }
 .summary form.log button { grid-column: 1 / -1; }
-#m-form { align-items: end; }
-#m-form label { display: grid; gap: 2px; min-width: 0; font-size: 12px; color: var(--ink-soft); }
-#m-form [hidden] { display: none; }
-#m-form .wide { grid-column: 1 / -1; }
-#m-form select { width: 100%; margin: 0; }
+#m-ask { align-items: end; }
+#m-ask label { display: grid; gap: 2px; min-width: 0; font-size: 12px; color: var(--ink-soft); }
+#m-ask [hidden] { display: none; }
+#m-ask .wide { grid-column: 1 / -1; }
+#m-ask select { width: 100%; margin: 0; }
 #m-answer p, #m-note { padding-block: 3px; }
 #m-answer #m-where { font-size: 14px; color: var(--ink); }
 #m-answer h3 { padding-top: 6px; font-size: 13px; font-weight: 700; color: var(--ink); }

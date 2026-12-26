@@ -3175,8 +3175,8 @@ async function findMine({ fit = false } = {}) {
     }
     mineSay(notes.filter(Boolean).join(' '));
     $('m-buttons').hidden = false;
-    const list = $('m-form').parentElement;
-    list.scrollTop += $('m-form').getBoundingClientRect().bottom - list.getBoundingClientRect().top; // past the boxes, to the answer
+    const list = $('m-ask').parentElement;
+    list.scrollTop += $('m-ask').getBoundingClientRect().bottom - list.getBoundingClientRect().top; // past the boxes, to the answer
     showMine(fit);
   } catch (error) {
     if (passed()) return;
@@ -3238,7 +3238,7 @@ $('mine').addEventListener('toggle', () => {
   if ($('mine').open && mine && Date.now() - (mineAnswer?.at ?? 0) > MINE_FRESH) findMine();
   else showMine();
 });
-$('m-form').addEventListener('submit', (e) => {
+$('m-ask').addEventListener('submit', (e) => {
   e.preventDefault();
   const wish = {
     text: $('m-flight').value.trim(), registration: $('m-plane').value.replace(/\s/g, '').toUpperCase(), day: $('m-day').value, time: $('m-time').value,

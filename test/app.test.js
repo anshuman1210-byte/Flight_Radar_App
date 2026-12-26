@@ -1715,3 +1715,9 @@ test('a plane on air is found by its registration, and only by a whole one', asy
   assert.deepEqual([(await ask('')).status, (await ask('G/../x')).status, (await ask('G-TTNV,G-TTNB')).status], [400, 400, 400]);
   assert.deepEqual(asked, ['/reg/G-TTNV']);
 });
+
+test('no two parts of the page share a name, or one would answer for the other', async () => {
+  const names = [...(await readFile(new URL('../public/index.html', import.meta.url), 'utf8')).matchAll(/\sid="([^"]*)"/g)].map((found) => found[1]);
+  assert.ok(names.length > 100);
+  assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), []);
+});
