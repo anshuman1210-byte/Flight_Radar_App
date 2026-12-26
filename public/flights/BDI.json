@@ -1,0 +1,9 @@
+{
+"EGPA-EGPD": "20C,20S",
+"EGPA-EGPE": "18B",
+"EGPD-EGPB": "20A,20N",
+"EGPD-EGPE": "18P",
+"EGPD-EGPH": "29B",
+"EGPE-EGPD": "29A",
+"EGPH-EGPD": "29C"
+}

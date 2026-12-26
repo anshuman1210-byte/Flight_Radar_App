@@ -31,6 +31,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Areas where ice and turbulence are forecast over the United States
 - Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
+- Where is my plane? Enter a flight you will take to see which plane is likely to fly it, where that is now, and what it has to fly before
 - A logbook of the flights you have taken, with a map and totals. It stays in your browser, and a file moves it to another device
 - Parts of the map kept as places, with a link to each
 - Full-screen boards for a screen on the wall: an airport's flights, touring the airports you saved, or one flight
@@ -139,6 +140,30 @@ The list has the usual flights for a pair of airports, and the app then asks ads
 takes one request for every 400 flights. adsb.lol only knows planes that a volunteer's receiver can hear, so flights over
 oceans and thinly covered countries can be missing.
 
+## Find the plane for a flight you will take
+
+Open "Where is my plane?" and enter the flight, like EK544 or UAE544. With the time you leave, the app can also tell
+whether the plane can be there in time. It looks for the plane in this order:
+
+1. A plane that already sends your flight's number. That is certain.
+2. The plane whose registration you entered. Some airlines show it in their app a few hours before.
+3. A plane on its way to your airport that is likely to fly your flight next, going by where the airline flies and which
+   flight numbers belong together.
+
+Airlines do not publish which plane they planned for a flight, so the third way is an estimate, and the app says how sure
+it is. It works at places that an airline serves from one to three others, since planes mostly fly back from there to
+where they came from. In a replay of one day, it named the right plane for 23 of 24 such flights and none for the other.
+At an airline's home airport, any of its planes could be the one. There the app says so, and shows the plane once it
+sends your flight's number, from about when it leaves the gate. In a sample of 53 stops at such airports, only 3 planes flew back
+to where they had come from.
+
+The panel lists the flights the plane did in the past day, the one it is on and those still to come. The map draws them and
+rings the plane. Where an earlier flight began or ended out of sight of the receivers, the airport comes from the list of the
+airline's flights.
+
+Look again now and then while the plane is on its way. The app then remembers it, also once it has parked and switched
+off its signal. The flight you entered stays in your browser. Each look takes two or three requests to adsb.lol.
+
 ## Planes that fly in circles
 
 The page adds up how far a plane turned in the last 40 minutes. More than once round, and still turning the same way, counts
@@ -167,7 +192,7 @@ them in. The photo of the plane is left out because it belongs to its photograph
 | Live aircraft, paths, worldwide lists | [adsb.lol](https://www.adsb.lol/docs/open-data/api/) | 500 requests a day, 1,000 with an ad hoc key | ODbL 1.0, credit required |
 | Wide views, backup | [OpenSky](https://openskynetwork.github.io/opensky-api/rest.html) | 400 credits a day, 4,000 with a free account | Research and non-commercial use |
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
-| Flights between airports | [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) | Kept in `public/routes/`. Refresh them with `node scripts/update-routes.js` | CC0 |
+| Flights between airports and of each airline | [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) | Kept in `public/routes/` and `public/flights/`. Refresh them with `node scripts/update-routes.js` | CC0 |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
 | Airports, runways and radio frequencies | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json`, `public/runways.json` and `public/radio.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
 | Time zones of airports | [tz-lookup](https://github.com/photostructure/tz-lookup) and the [IANA time zone database](https://www.iana.org/time-zones) | Kept in `public/airports.json` | Public domain |
@@ -199,6 +224,7 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/api.js`: the app's API, shared by both ways of running it
 - `server/app.js`: the local web server
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
+- `public/myplane.js`: finds the plane for a flight and what it still has to fly
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be

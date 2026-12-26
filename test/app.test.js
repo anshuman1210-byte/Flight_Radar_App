@@ -25,12 +25,16 @@ import { stormShapes, stormText } from '../public/storms.js';
 import { createFaa, toDelays, toTracks } from '../server/faa.js';
 import { delayLabel, delayText, reasonText } from '../public/delays.js';
 import { SourceError } from '../server/shared.js';
-import { landingText, lengthText, localTimeText, minutesAhead } from '../public/clock.js';
+import { landingText, lengthText, localTimeText, minutesAhead, momentAt, whenThere } from '../public/clock.js';
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totals, totalsText, whichText } from '../public/logbook.js';
 import { KEYS, shortcutOf } from '../public/keys.js';
+import {
+  callsignsFor, countText, findPlane, flightMinutes, flightName, flightsIn, flightsTo, flownOf, habitAt, keepMine, legOf, noneText, planFor, readFlight, readMine, readyText, returnStep,
+  sureText, usualBringer, whereIsText,
+} from '../public/myplane.js';
 import { metresToLine, signLayers, spotText } from '../public/apron.js';
 import { bumpsText, findBumps, heightAt, indexOf, placesAhead, stretches } from '../public/bumps.js';
 import { LANGUAGES, nameTexts } from '../public/names.js';
@@ -694,7 +698,7 @@ test('an earlier flight says where and when it went', async () => {
 test('the whole path comes from adsb.lol, and never at the cost of the live map', async () => {
   const asked = [];
   const answers = {
-    full: { timestamp: 0, desc: 'ATR-72-600', year: '2017', trace: [[0, 10, 20, 1000, 100, 90, 0, 0, null], [20, 10, 21, 1000, 100, 90, 0, 0, null]] },
+    full: { timestamp: 0, r: 'VT-IYA', t: 'AT76', desc: 'ATR-72-600', year: '2017', ownOp: 'Someone', trace: [[0, 10, 20, 1000, 100, 90, 0, 0, null], [20, 10, 21, 1000, 100, 90, 0, 0, null]] },
     recent: { timestamp: 0, trace: [[900, 10, 22, 1000, 100, 90, 0, 0, null]] },
   };
   let left = '500';
@@ -712,6 +716,7 @@ test('the whole path comes from adsb.lol, and never at the cost of the live map'
   });
   const track = await near.getTrack('801465');
   assert.deepEqual([track.path.map((p) => p.lon), track.earlier, track.model, track.built], [[20, 21, 22], [], 'ATR-72-600', 2017]);
+  assert.deepEqual([track.registration, track.type, JSON.stringify(track).includes('Someone')], ['VT-IYA', 'AT76', false]); // not whose it is
   await near.getTrack('801465');
   assert.deepEqual(asked, ['full', 'recent']); // the recent one only because the whole one ran late
   answers.recent = null; // fails for a moment, so the path is asked for again soon
@@ -1513,6 +1518,232 @@ test('shortcuts leave typing and the browser alone, and press things that exist'
   assert.equal(new Set(KEYS.map(({ key }) => key)).size, KEYS.length);
   const page = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   for (const id of KEYS.flatMap(({ press = [] }) => press)) assert.ok(page.includes(`id="${id}"`), id);
+});
+
+test('a time on the clocks of another place is the right moment, also where clocks change', () => {
+  assert.equal(new Date(momentAt('Asia/Kolkata', '2026-03-12', '14:05')).toISOString(), '2026-03-12T08:35:00.000Z');
+  assert.equal(new Date(momentAt('America/New_York', '2026-03-08', '01:30')).toISOString(), '2026-03-08T06:30:00.000Z'); // an hour before the change
+  assert.equal(new Date(momentAt('America/New_York', '2026-03-08', '03:30')).toISOString(), '2026-03-08T07:30:00.000Z');
+  const now = Date.parse('2026-03-12T20:00:00Z'); // half past one at night in India
+  assert.match(whenThere('Asia/Kolkata', now + 3_600_000, now), /^0?2:30(\sAM)?$/);
+  assert.match(whenThere('Asia/Kolkata', now - 2 * 3_600_000, now), / yesterday$/);
+  assert.match(whenThere('Asia/Kolkata', now + 24 * 3_600_000, now), / tomorrow$/);
+  assert.match(whenThere('Asia/Kolkata', now + 72 * 3_600_000, now), / on /);
+});
+
+// Chennai is served from Dubai only, Dubai from everywhere, and Bengaluru from two places.
+const NET = flightsIn({
+  'OMDB-VOMM': '542,544,546', 'VOMM-OMDB': '543,545,547', 'OMDB-EGLL': '1,3', 'EGLL-OMDB': '2,4,4KM', 'OMDB-KJFK': '201,2LK', 'KJFK-OMDB': '202',
+  'OMDB-WSSS-YMML': '404', 'YMML-WSSS-OMDB': '405', 'OMDB-LFPG': '71', 'LFPG-OMDB': '72', 'OMDB-VOBL': '564', 'VOBL-OMDB': '565', 'OMDB-FAOR': '761', 'FAOR-OMDB': '762',
+  'OMDB-EDDF': '43', 'EDDF-OMDB': '44', 'OMDB-LEMD': '141', 'LEMD-OMDB': '142',
+});
+const CODES = { EK: 'UAE', BA: 'BAW SHT', '6E': 'IGO' };
+const PORTS = [
+  ['MAA', 'VOMM', 'Chennai', 12.99, 80.1693, 'Asia/Kolkata'], ['DXB', 'OMDB', 'Dubai', 25.2528, 55.3644, 'Asia/Dubai'], ['LHR', 'EGLL', 'London', 51.4706, -0.4619, 'Europe/London'],
+  ['JFK', 'KJFK', 'New York', 40.6398, -73.7789, 'America/New_York'], ['SIN', 'WSSS', 'Singapore', 1.3502, 103.994, 'Asia/Singapore'],
+  ['MEL', 'YMML', 'Melbourne', -37.6733, 144.843, 'Australia/Melbourne'],
+].map(([iata, icao, city, lat, lon, zone]) => ({ iata, icao, city, name: city, country: 'XX', lat, lon, elevation: 50, large: true, zone }));
+const BY = new Map(PORTS.map((port) => [port.icao, port]));
+const [MAA, DXB, LHR] = PORTS;
+const NOW = Date.parse('2026-12-25T06:00:00Z');
+const HOUR = 3_600_000;
+const homeward = { name: 'EK543', airline: 'UAE', number: '543', from: MAA, to: DXB, leaves: NOW + 3 * HOUR };
+/** A flight that was flown, its times in hours from now. */
+const at = ({ lat, lon }, hours, onGround = true) => ({ lat, lon, time: NOW / 1000 + hours * 3600, onGround, altitude: onGround ? null : 9000 });
+const trip = (callsign, from, to, start, end) => ({ callsign, path: [at(from, start), at(from, start + 0.1, false), at(to, end - 0.1, false), at(to, end)] });
+/** A plane some way along from one airport to another. */
+const between = (callsign, from, to, share, extra = {}) => ({
+  id: 'abc123', callsign, registration: 'A6-EPA', lat: from.lat + (to.lat - from.lat) * share, lon: from.lon + (to.lon - from.lon) * share, altitude: 11_000, speed: 240, onGround: false, ...extra,
+});
+
+test('flights are read as tickets and callsigns write them', () => {
+  assert.deepEqual(readFlight('ek 0544', CODES), { airlines: ['UAE'], number: '544' });
+  assert.deepEqual(readFlight('UAE544', CODES), { airlines: ['UAE'], number: '544' });
+  assert.deepEqual(readFlight('BAW4MJ', CODES), { airlines: ['BAW'], number: '4MJ' });
+  assert.deepEqual(readFlight('6E 6417', CODES), { airlines: ['IGO'], number: '6417' });
+  assert.deepEqual(readFlight('BA1432', CODES), { airlines: ['BAW', 'SHT'], number: '1432' });
+  for (const text of ['', 'EK', '544', 'ZZ12', 'Emirates']) assert.equal(readFlight(text, CODES), null);
+  assert.equal(flightName('UAE544', CODES), 'EK544');
+  assert.equal(flightName('SHT8A', CODES), 'SHT8A');
+  assert.equal(flightName('QTR1', CODES), 'QTR1');
+});
+
+test('an airline flies back from its far ends, which tells the plane, but not from its home', () => {
+  assert.equal(habitAt(NET, 'VOMM'), 'always');
+  assert.equal(habitAt(NET, 'OMDB'), null);
+  assert.equal(habitAt(NET, 'ZZZZ'), null);
+  const asked = callsignsFor(NET, homeward);
+  assert.equal(asked[0], 'UAE543');
+  assert.deepEqual(new Set(asked), new Set(['UAE543', 'UAE542', 'UAE544', 'UAE546']));
+  assert.ok(callsignsFor(NET, { airline: 'UAE', number: '201', from: DXB, to: { icao: 'KJFK' } }).includes('UAE2LK')); // the same way with letters
+});
+
+test('the plane on its way to the airport is found, with how sure that is', () => {
+  const coming = between('UAE542', DXB, MAA, 0.5);
+  const found = findPlane([coming, between('UAE1', DXB, LHR, 0.5, { id: 'fff' })], NET, homeward, BY, NOW);
+  assert.equal(found.plane, coming);
+  assert.deepEqual([found.how, found.sure, found.leg.from, found.leg.to], ['inbound', 'very', DXB, MAA]);
+  // Of two that come the same way, the number next to the flight's own decides, and after that the time.
+  const later = between('UAE546', DXB, MAA, 0.1, { id: 'def456' });
+  assert.equal(findPlane([later, coming], NET, homeward, BY, NOW).plane, coming);
+  assert.equal(findPlane([later, coming], NET, { ...homeward, number: '547', leaves: NOW + 5 * HOUR }, BY, NOW).plane, later);
+  // Without a time it is less sure, and one that lands long before may do other flights.
+  assert.equal(findPlane([coming], NET, { ...homeward, leaves: null }, BY, NOW).sure, 'likely');
+  assert.equal(findPlane([coming], NET, { ...homeward, leaves: NOW + 12 * HOUR }, BY, NOW).sure, 'likely');
+  assert.equal(findPlane([coming], NET, { ...homeward, leaves: NOW + 40 * HOUR }, BY, NOW).plane, null);
+  // At home, any plane could be the one.
+  const home = findPlane([between('UAE202', PORTS[3], DXB, 0.9)], NET, { ...homeward, number: '1', from: DXB, to: LHR }, BY, NOW);
+  assert.equal(home.plane, null);
+  assert.equal(home.others.length, 1);
+});
+
+test('numbers that belong together keep the plane of the next flight from being taken for this one', () => {
+  assert.equal(returnStep(NET, 'OMDB', 'VOMM'), 1);
+  assert.equal(returnStep(flightsIn({ 'EGLL-VABB': '139,199', 'VABB-EGLL': '138,198' }), 'EGLL', 'VABB'), -1);
+  assert.equal(returnStep(flightsIn({ 'EGLL-VABB': '1,3', 'VABB-EGLL': '2' }), 'EGLL', 'VABB'), null); // could be either
+  // The plane for EK545 is parked and silent. The next one lands after it leaves, and goes back as EK547.
+  const next = between('UAE546', DXB, MAA, 0.6);
+  const flight = { ...homeward, number: '545', leaves: NOW + HOUR };
+  assert.equal(findPlane([next], NET, flight, BY, NOW).plane, null);
+  assert.equal(usualBringer(NET, flight).number, '544');
+  // An earlier one is for an earlier flight, although it is there long before.
+  assert.equal(findPlane([between('UAE544', DXB, MAA, 0.8)], NET, { ...homeward, number: '547', leaves: NOW + 5 * HOUR }, BY, NOW).plane, null);
+  // The right one still counts when it is late, as the flight has to wait for it.
+  assert.equal(findPlane([between('UAE544', DXB, MAA, 0.6)], NET, flight, BY, NOW).sure, 'very');
+  // A callsign with letters may hide the right number, so it is less sure, and only if it comes in time.
+  const lettered = flightsIn({ 'OMDB-VOMM': '542,544,7QK', 'VOMM-OMDB': '543,545', 'OMDB-EGLL': '1', 'OMDB-KJFK': '201', 'OMDB-LFPG': '71', 'OMDB-VOBL': '564', 'OMDB-FAOR': '761' });
+  assert.equal(findPlane([between('UAE7QK', DXB, MAA, 0.8)], lettered, { ...homeward, number: '545' }, BY, NOW).sure, 'likely');
+  assert.equal(findPlane([between('UAE7QK', DXB, MAA, 0.2)], lettered, flight, BY, NOW).plane, null);
+});
+
+test('a plane that sends the flight\'s own number is the one, unless it is the flight of another day', () => {
+  const own = between('UAE543', MAA, DXB, 0.02, { onGround: true, speed: 0 });
+  const soon = { ...homeward, leaves: NOW + 0.5 * HOUR };
+  assert.deepEqual([findPlane([own, between('UAE544', DXB, MAA, 0.9, { id: 'x' })], NET, soon, BY, NOW)].map(({ plane, how, sure }) => [plane, how, sure]), [[own, 'own', 'certain']]);
+  const air = between('UAE543', MAA, DXB, 0.6);
+  assert.equal(findPlane([air], NET, { ...homeward, leaves: null }, BY, NOW).how, 'own');
+  const tomorrow = findPlane([air], NET, { ...homeward, leaves: NOW + 22 * HOUR }, BY, NOW);
+  assert.deepEqual([tomorrow.plane, tomorrow.another], [null, true]);
+  // The flight may use a callsign with letters.
+  const fromHome = { airline: 'UAE', number: '201', from: DXB, to: PORTS[3], leaves: NOW - 2 * HOUR };
+  assert.equal(findPlane([between('UAE2LK', DXB, PORTS[3], 0.15)], NET, fromHome, BY, NOW).how, 'renamed');
+});
+
+test('a plane seen on its way before is still the one once it is parked and silent', () => {
+  const kept = { id: 'abc123', registration: 'A6-EPA', callsign: 'UAE542', from: 'OMDB', lands: NOW - 0.5 * HOUR };
+  const found = findPlane([], NET, { ...homeward, leaves: NOW + HOUR }, BY, NOW, kept);
+  assert.deepEqual([found.plane.id, found.how, found.sure], ['abc123', 'inbound', 'very']);
+  const gone = between('UAE1', DXB, LHR, 0.5); // the same plane, now somewhere else
+  assert.equal(findPlane([gone], NET, { ...homeward, leaves: NOW + HOUR }, BY, NOW, kept).plane, null);
+});
+
+test('the flights still to do lead to the airport the reader leaves from', () => {
+  assert.deepEqual(flightsTo(NET, 'VOMM', 'VOMM'), []);
+  assert.deepEqual(flightsTo(NET, 'OMDB', 'VOMM', { before: '543', home: 'OMDB' }).map(({ number }) => number), ['542']);
+  assert.deepEqual(flightsTo(NET, 'KJFK', 'VOMM', { after: '201', before: '543', home: 'OMDB' }), [{ from: 'KJFK', to: 'OMDB', number: '202' }, { from: 'OMDB', to: 'VOMM', number: '542' }]);
+  assert.deepEqual(flightsTo(NET, 'EGLL', 'VOMM').map(({ number }) => number), [null, null]); // several could be it
+  assert.equal(flightsTo(NET, 'ZZZZ', 'VOMM'), null);
+  assert.deepEqual(usualBringer(NET, homeward), { from: 'OMDB', number: '542' });
+  assert.equal(usualBringer(NET, { number: '1', from: DXB, to: LHR }), null);
+  const plane = between('UAE404', PORTS[4], PORTS[5], 0.5);
+  assert.equal(legOf(plane, NET.get('404'), BY, NOW).to.icao, 'YMML'); // the second part of a flight with a stop
+});
+
+test('a plane\'s day is told from its paths: done, now, still to do, and ready when', () => {
+  const track = { earlier: [trip('UAE2', LHR, DXB, -12, -5)], callsign: 'UAE542', path: trip('', DXB, MAA, -2, 0).path.slice(0, 2) };
+  const live = between('UAE542', DXB, MAA, 0.5);
+  const found = findPlane([live], NET, homeward, BY, NOW);
+  const plan = planFor({ flight: homeward, flights: NET, live, leg: found.leg, how: 'inbound', track, airports: PORTS, now: NOW });
+  assert.deepEqual(plan.done.map(({ callsign, from, to }) => [callsign, from.iata, to.iata]), [['UAE2', 'LHR', 'DXB']]);
+  assert.deepEqual([plan.flying, plan.next, plan.current.to], [true, [], MAA]);
+  assert.equal(plan.ready, plan.current.lands + 45 * 60_000);
+  assert.match(whereIsText('A6-EPA', plan, 'EK542', NOW), /^A6-EPA is flying from Dubai to Chennai as EK542\. It lands about .+ there\.$/);
+  assert.match(readyText(plan, homeward, NOW), /^At the earliest it is ready for your flight about .+ min before you leave\.$/);
+  assert.match(readyText(plan, { ...homeward, leaves: NOW + HOUR }, NOW), / after you should leave\. Your flight may be late\.$/);
+  assert.match(sureText(found, homeward, 'Emirates', 'always'), /^Very likely your plane\. Planes of Emirates nearly always fly back from Chennai/);
+
+  // Parked at the airport, and silent.
+  const parked = { earlier: track.earlier, ...trip('UAE542', DXB, MAA, -5, -1) };
+  const there = planFor({ flight: homeward, flights: NET, live: null, leg: null, how: 'typed', track: parked, airports: PORTS, now: NOW });
+  assert.equal(there.here, MAA);
+  assert.match(whereIsText('A6-EPA', there, '', NOW), /^A6-EPA is on the ground at Chennai\. It landed there at /);
+  assert.equal(readyText(there, homeward, NOW), 'It is there in time for your flight.');
+  assert.equal(countText(there, homeward), 'No flights left before yours');
+  assert.equal(countText(there, { ...homeward, leaves: NOW + 20 * HOUR }), 'At Chennai already, with time for other flights before yours');
+
+  // Far away, with two flights to go.
+  const away = between('UAE201', DXB, PORTS[3], 0.9);
+  const far = planFor({ flight: homeward, flights: NET, live: away, leg: legOf(away, NET.get('201'), BY, NOW), how: 'typed', track: null, airports: PORTS, now: NOW });
+  assert.deepEqual(far.next.map(({ number }) => number), ['202', '542']);
+  assert.equal(countText(far, homeward), '3 flights to finish before yours');
+  assert.equal(countText(far, { ...homeward, leaves: NOW + 72 * HOUR }), 'At least 3 flights to finish before yours');
+  assert.equal(countText({ ...far, current: null }, homeward), 'Which flights come before yours is not known');
+  assert.ok(far.ready > far.current.lands + (flightMinutes(PORTS[3], DXB) + flightMinutes(DXB, MAA)) * 60_000);
+  assert.equal(whereIsText('A6-EPA', planFor({ flight: homeward, flights: NET, live: null, leg: null, how: 'typed', track: null, airports: PORTS, now: NOW }), '', NOW), 'A6-EPA was not seen in the past day.');
+  assert.equal(flownOf(null, PORTS, false).length, 0);
+});
+
+test('an airport out of sight on an earlier flight comes from the list of flights, where the two agree', () => {
+  const sea = { lat: 5, lon: 60 };
+  const flown = (from, to, callsign, airline = 'UAE') => {
+    const track = { callsign: 'UAE999', path: [], earlier: [trip(callsign, from, to, -9, -5)] };
+    const [done] = planFor({ flight: { ...homeward, airline }, flights: NET, live: null, leg: null, how: 'typed', track, airports: PORTS, now: NOW }).done;
+    return [done.from?.icao ?? null, done.to?.icao ?? null, done.unseen];
+  };
+  assert.deepEqual(flown(DXB, MAA, 'UAE542'), ['OMDB', 'VOMM', false]);
+  assert.deepEqual(flown(sea, MAA, 'UAE542'), ['OMDB', 'VOMM', false]);
+  assert.deepEqual(flown(DXB, sea, 'UAE542'), ['OMDB', 'VOMM', true]);
+  assert.deepEqual(flown(sea, sea, 'UAE542'), ['OMDB', 'VOMM', true]);
+  assert.deepEqual(flown(sea, LHR, 'UAE542'), [null, 'EGLL', false]); // it landed elsewhere than listed
+  assert.deepEqual(flown(sea, MAA, 'UAE77777'), [null, 'VOMM', false]);
+  assert.deepEqual(flown(sea, MAA, 'SIA542'), [null, 'VOMM', false]); // the same number at another airline
+  assert.deepEqual(flown(sea, MAA, ''), [null, 'VOMM', false]);
+});
+
+test('when no plane can be told, the reader hears why and what to do', () => {
+  const bringer = usualBringer(NET, homeward);
+  const say = (flight, by) => noneText(flight, 'Emirates', by, BY, CODES, NOW);
+  assert.match(say({ ...homeward, leaves: NOW + 9 * HOUR }, bringer), /most likely comes as EK542 from Dubai.+has to leave Dubai by about/);
+  assert.match(say({ ...homeward, leaves: NOW + HOUR }, bringer), /out of reach of the receivers, or have landed at Chennai already/);
+  assert.match(say({ ...homeward, leaves: null }, bringer), /Enter when you leave/);
+  assert.match(say({ ...homeward, name: 'EK1', from: DXB, to: LHR }, null), /not known yet which plane EK1 gets.+enter it above/);
+});
+
+test('the flight asked about is kept on this device until its day is over', () => {
+  const store = new Map();
+  const storage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) };
+  const wish = { text: 'EK543', day: '2026-12-25', time: '14:30' };
+  keepMine(storage, wish);
+  assert.deepEqual(readMine(storage, NOW), wish);
+  assert.equal(readMine(storage, NOW + 72 * HOUR), null);
+  keepMine(storage, null);
+  assert.equal(readMine(storage, NOW), null);
+  assert.equal(readMine(null, NOW), null);
+});
+
+test('the lists of flights by airline agree with the codes on tickets', async () => {
+  const read = async (name) => JSON.parse(await readFile(new URL(`../public/flights/${name}.json`, import.meta.url), 'utf8'));
+  const codes = await read('codes');
+  assert.deepEqual(['EK', 'AI', '6E', 'LH', 'QF'].map((code) => codes[code].split(' ')[0]), ['UAE', 'AIC', 'IGO', 'DLH', 'QFA']);
+  const emirates = flightsIn(await read('UAE'));
+  assert.deepEqual(emirates.get('1'), ['OMDB', 'EGLL']);
+  assert.equal(habitAt(emirates, 'OMDB'), null);
+  assert.equal(habitAt(emirates, 'VOMM'), 'always');
+});
+
+test('a plane on air is found by its registration, and only by a whole one', async () => {
+  const asked = [];
+  const near = createAdsbLol({ now: () => 1_000_000, fetch: async (url) => (asked.push(url.split('/v2')[1]), reply({ now: 1_000_000, ac: [{ ...plane, r: 'G-TTNV' }] })) });
+  const ask = (registration) => handleApi(createSource({ near }), new URL(`http://x/api/planes?registration=${registration}`));
+  assert.equal((await ask('G-TTNV')).body.aircraft[0].registration, 'G-TTNV');
+  assert.deepEqual([(await ask('')).status, (await ask('G/../x')).status, (await ask('G-TTNV,G-TTNB')).status], [400, 400, 400]);
+  assert.deepEqual(asked, ['/reg/G-TTNV']);
+});
+
+test('no two parts of the page share a name, or one would answer for the other', async () => {
+  const names = [...(await readFile(new URL('../public/index.html', import.meta.url), 'utf8')).matchAll(/\sid="([^"]*)"/g)].map((found) => found[1]);
+  assert.ok(names.length > 100);
+  assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), []);
 });
 
 const FORECAST = { // like "TAF KXYZ 2506/2612 29011KT 4SM RA BKN007 FM250900 28016G23KT P6SM SCT050 TEMPO 2512/2514 1SM FG VV002 PROB30 TEMPO 2515/2516 P6SM BKN040"

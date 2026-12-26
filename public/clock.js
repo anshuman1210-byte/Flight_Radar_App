@@ -18,6 +18,21 @@ export function minutesAhead(zone, ms) {
 
 export const homeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/** The moment when clocks in a time zone show a day and time like '2026-03-12' and '14:05', in milliseconds. */
+export function momentAt(zone, day, time) {
+  const shown = Date.parse(`${day}T${time}Z`);
+  const guess = shown - minutesAhead(zone, shown) * 60_000;
+  return shown - minutesAhead(zone, guess) * 60_000; // the clocks there may have changed in between
+}
+
+/** The time at a place, with the day where it is another one than now: "14:05", "14:05 tomorrow" or "14:05 on Monday". */
+export function whenThere(zone, ms, now) {
+  const day = (at) => Math.floor((at + minutesAhead(zone, at) * 60_000) / 86_400_000);
+  const days = day(ms) - day(now);
+  const named = { '-1': ' yesterday', 0: '', 1: ' tomorrow' }[days] ?? ` on ${written(zone, ms, { weekday: 'long' })}`;
+  return written(zone, ms, { hour: 'numeric', minute: '2-digit' }) + named;
+}
+
 const written = (zone, ms, parts) => new Intl.DateTimeFormat([], { timeZone: zone, ...parts }).format(ms);
 
 /** The time on the clocks in a time zone, or on this one where the zone is unknown. */

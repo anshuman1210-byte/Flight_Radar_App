@@ -23,6 +23,10 @@ async function route(source, { pathname, searchParams }) {
     const id = searchParams.get('id') ?? '';
     return /^[0-9a-f]{6}$/.test(id) ? { status: 200, body: await source.getTrack(id) } : bad('Invalid aircraft id');
   }
+  if (pathname === '/api/planes' && searchParams.has('registration')) {
+    const registration = searchParams.get('registration');
+    return /^[A-Z0-9][A-Z0-9-]{1,9}$/.test(registration) ? { status: 200, body: await source.getRegistered(registration) } : bad('Invalid registration');
+  }
   if (pathname === '/api/planes') {
     const ids = searchParams.get('ids') ?? '';
     return /^[0-9a-f]{6}(,[0-9a-f]{6}){0,4}$/.test(ids) ? { status: 200, body: await source.getPlanes(ids.split(',')) } : bad('Invalid aircraft ids');

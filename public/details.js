@@ -37,6 +37,13 @@ export async function findAircraft(id) {
   return found ? { model: `${found.manufacturer} ${found.type}`, registration: found.registration } : null;
 }
 
+/** The aircraft with this registration, from adsbdb. */
+export async function findRegistered(registration) {
+  if (!/^[A-Z0-9-]{2,10}$/.test(registration)) return null;
+  const found = (await lookUp(`https://api.adsbdb.com/v0/aircraft/${registration}`))?.response?.aircraft;
+  return found?.mode_s ? { id: found.mode_s.toLowerCase(), registration: found.registration, model: `${found.manufacturer} ${found.type}` } : null;
+}
+
 const secure = (url) => (typeof url === 'string' && url.startsWith('https://') ? url : null);
 
 /** A photo from Planespotters, always with its photographer and a link to the original. */

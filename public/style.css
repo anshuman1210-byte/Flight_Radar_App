@@ -14,6 +14,7 @@
   --magenta: #b3126b;
   --on-magenta: #fff;
   --earlier: #6a4c93;
+  --mine: #1d63c4; /* the way of the reader's own plane */
   --edge: 16px;
   --credits: 0px; /* height of the credits when they reach across to the scale */
 }
@@ -30,6 +31,7 @@
   --sea: #111a2e;
   --space: #070b16;
   --magenta: #f06bb0;
+  --mine: #7fb4ff;
   --on-magenta: #16203a;
 }
 
@@ -161,6 +163,26 @@ form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 form.log { display: grid; grid-template-columns: 1fr 1fr; }
 form.log input { width: 100%; min-width: 0; }
 .summary form.log button { grid-column: 1 / -1; }
+#m-ask { align-items: end; }
+#m-ask label { display: grid; gap: 2px; min-width: 0; font-size: 12px; color: var(--ink-soft); }
+#m-ask [hidden] { display: none; }
+#m-ask .wide { grid-column: 1 / -1; }
+#m-ask select { width: 100%; margin: 0; }
+#m-answer p, #m-note { padding-block: 3px; }
+#m-answer #m-where { font-size: 14px; color: var(--ink); }
+#m-answer h3 { padding-top: 6px; font-size: 13px; font-weight: 700; color: var(--ink); }
+/* The plane's flights on one line, from the ones it did to the reader's own. */
+#m-legs { padding: 4px 8px; list-style: none; }
+#m-legs li { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; padding: 3px 0 3px 20px; font-size: 13px; }
+#m-legs li::before { content: ''; position: absolute; left: 1px; top: 7px; box-sizing: border-box; width: 11px; height: 11px; background: var(--paper); border: 2px solid var(--mine); border-radius: 50%; }
+#m-legs li:not(:last-child)::after { content: ''; position: absolute; left: 6px; top: 18px; bottom: -7px; border-left: 1px solid var(--mine); }
+#m-legs .done { color: var(--ink-soft); }
+#m-legs .done::before { border-color: var(--ink-soft); }
+#m-legs .now::before { background: var(--mine); }
+#m-legs .yours { font-weight: 700; }
+#m-legs .yours::before { background: var(--ink); border-color: var(--ink); border-radius: 2px; }
+#m-legs .yours span { font-weight: 400; }
+#m-buttons #m-forget { grid-column: 1 / -1; }
 .removable li { display: flex; }
 #x-messages { display: flex; align-items: start; gap: 8px; padding: 6px 8px; cursor: pointer; }
 #x-messages[hidden] { display: none; }
