@@ -1542,6 +1542,9 @@ const [MAA, DXB, LHR] = PORTS;
 const NOW = Date.parse('2026-12-25T06:00:00Z');
 const HOUR = 3_600_000;
 const homeward = { name: 'EK543', airline: 'UAE', number: '543', from: MAA, to: DXB, leaves: NOW + 3 * HOUR };
+/** A flight that was flown, its times in hours from now. */
+const at = ({ lat, lon }, hours, onGround = true) => ({ lat, lon, time: NOW / 1000 + hours * 3600, onGround, altitude: onGround ? null : 9000 });
+const trip = (callsign, from, to, start, end) => ({ callsign, path: [at(from, start), at(from, start + 0.1, false), at(to, end - 0.1, false), at(to, end)] });
 /** A plane some way along from one airport to another. */
 const between = (callsign, from, to, share, extra = {}) => ({
   id: 'abc123', callsign, registration: 'A6-EPA', lat: from.lat + (to.lat - from.lat) * share, lon: from.lon + (to.lon - from.lon) * share, altitude: 11_000, speed: 240, onGround: false, ...extra,
@@ -1641,8 +1644,6 @@ test('the flights still to do lead to the airport the reader leaves from', () =>
 });
 
 test('a plane\'s day is told from its paths: done, now, still to do, and ready when', () => {
-  const at = ({ lat, lon }, hours, onGround = true) => ({ lat, lon, time: NOW / 1000 + hours * 3600, onGround, altitude: onGround ? null : 9000 });
-  const trip = (callsign, from, to, start, end) => ({ callsign, path: [at(from, start), at(from, start + 0.1, false), at(to, end - 0.1, false), at(to, end)] });
   const track = { earlier: [trip('UAE2', LHR, DXB, -12, -5)], callsign: 'UAE542', path: trip('', DXB, MAA, -2, 0).path.slice(0, 2) };
   const live = between('UAE542', DXB, MAA, 0.5);
   const found = findPlane([live], NET, homeward, BY, NOW);
@@ -1674,6 +1675,23 @@ test('a plane\'s day is told from its paths: done, now, still to do, and ready w
   assert.ok(far.ready > far.current.lands + (flightMinutes(PORTS[3], DXB) + flightMinutes(DXB, MAA)) * 60_000);
   assert.equal(whereIsText('A6-EPA', planFor({ flight: homeward, flights: NET, live: null, leg: null, how: 'typed', track: null, airports: PORTS, now: NOW }), '', NOW), 'A6-EPA was not seen in the past day.');
   assert.equal(flownOf(null, PORTS, false).length, 0);
+});
+
+test('an airport out of sight on an earlier flight comes from the list of flights, where the two agree', () => {
+  const sea = { lat: 5, lon: 60 };
+  const flown = (from, to, callsign, airline = 'UAE') => {
+    const track = { callsign: 'UAE999', path: [], earlier: [trip(callsign, from, to, -9, -5)] };
+    const [done] = planFor({ flight: { ...homeward, airline }, flights: NET, live: null, leg: null, how: 'typed', track, airports: PORTS, now: NOW }).done;
+    return [done.from?.icao ?? null, done.to?.icao ?? null, done.unseen];
+  };
+  assert.deepEqual(flown(DXB, MAA, 'UAE542'), ['OMDB', 'VOMM', false]);
+  assert.deepEqual(flown(sea, MAA, 'UAE542'), ['OMDB', 'VOMM', false]);
+  assert.deepEqual(flown(DXB, sea, 'UAE542'), ['OMDB', 'VOMM', true]);
+  assert.deepEqual(flown(sea, sea, 'UAE542'), ['OMDB', 'VOMM', true]);
+  assert.deepEqual(flown(sea, LHR, 'UAE542'), [null, 'EGLL', false]); // it landed elsewhere than listed
+  assert.deepEqual(flown(sea, MAA, 'UAE77777'), [null, 'VOMM', false]);
+  assert.deepEqual(flown(sea, MAA, 'SIA542'), [null, 'VOMM', false]); // the same number at another airline
+  assert.deepEqual(flown(sea, MAA, ''), [null, 'VOMM', false]);
 });
 
 test('when no plane can be told, the reader hears why and what to do', () => {

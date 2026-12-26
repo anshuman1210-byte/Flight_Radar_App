@@ -246,14 +246,26 @@ export function legOf(plane, stops, byCode, now) {
   return legs.sort((a, b) => detour(a) - detour(b))[0] ?? null;
 }
 
-/** The flights a plane finished in the past day, oldest first, each as { callsign, from, to, landed }. Airports out of sight are null. */
-export function flownOf(track, airports, flying) {
+/** Both ends of a flight: an airport out of sight is taken from the flight's listed stops, where the other end agrees with them. */
+function endsOf(from, to, stops, airports) {
+  const at = from ? stops.indexOf(from.icao) : to ? stops.lastIndexOf(to.icao) - 1 : stops.length === 2 ? 0 : -1;
+  if ((from && to) || at < 0 || at + 1 >= stops.length) return { from, to };
+  const place = (code) => airports.find(({ icao }) => icao === code) ?? null;
+  return { from: from ?? place(stops[at]), to: to ?? place(stops[at + 1]) };
+}
+
+/**
+ * The flights a plane finished in the past day, oldest first, each as { callsign, from, to, landed, unseen }.
+ * `stopsOf` gives the listed airports of a callsign, for the ends out of sight. An airport nobody knows is null.
+ * `unseen` is true where the landing was out of sight: `landed` is then the time the plane was last seen on that flight.
+ */
+export function flownOf(track, airports, flying, stopsOf = () => []) {
   const { path = [], callsign = '', earlier = [] } = track ?? {};
   return [...earlier, ...(path.length ? [{ callsign, path, last: true }] : [])].flatMap(({ callsign: call, path: points, last }) => {
     const to = airportAt(airports, points.at(-1));
     const air = points.filter((p) => !p.onGround);
     const over = !last || (to && (points.at(-1).onGround || !flying));
-    return air.length && over ? [{ callsign: call, from: airportAt(airports, points[0]), to, landed: air.at(-1).time * 1000 }] : [];
+    return air.length && over ? [{ callsign: call, ...endsOf(airportAt(airports, points[0]), to, stopsOf(call) || [], airports), landed: air.at(-1).time * 1000, unseen: !to }] : [];
   });
 }
 
@@ -263,7 +275,7 @@ export function flownOf(track, airports, flying) {
  */
 export function planFor({ flight, flights, live, leg, how, track, airports, now }) {
   const flying = Boolean(live && !live.onGround);
-  const done = flownOf(track, airports, flying);
+  const done = flownOf(track, airports, flying, (callsign) => callsign?.startsWith(flight.airline) && flights.get(callsign.slice(3)));
   const last = track?.path?.at(-1) ?? null;
   const spot = live ?? last;
   const here = flying || !spot ? null : airportAt(airports, spot);

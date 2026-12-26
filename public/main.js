@@ -3207,7 +3207,7 @@ function showMineLegs(now) {
   // An own flight that has landed is the last of the ones done.
   const earlierOnes = (own && !current ? done.slice(0, -1) : done).slice(-3);
   $('m-legs').replaceChildren(
-    ...earlierOnes.map(({ callsign, from, to, landed }) => row('done', flightName(callsign, codes), [from, to], to ? `landed ${whenThere(to.zone, landed, now)}` : 'landed out of sight')),
+    ...earlierOnes.map(({ callsign, from, to, landed, unseen }) => row('done', flightName(callsign, codes), [from, to], unseen ? 'landed out of sight' : `landed ${whenThere(to.zone, landed, now)}`)),
     ...before, ...coming, row('yours', flight.name, [flight.from, flight.to], leaves),
   );
   $('m-count').textContent = countText(plan, flight);
