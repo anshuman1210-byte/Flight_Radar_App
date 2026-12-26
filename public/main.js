@@ -460,6 +460,7 @@ function draw() {
   const here = selected && displayed(selected, t, ms);
   if (here || pathDrawn) drawPath(selected, here);
   drawCompared(t, ms);
+  drawMine(t, ms);
   if (following && here && !map.isMoving()) map.easeTo({ center: here, offset: clearOfPanel(), duration: 0 });
 }
 
@@ -658,6 +659,11 @@ map.on('load', () => {
     id: 'compared-ring', type: 'circle', source: 'compared-now', filter: ['==', ['geometry-type'], 'Point'],
     paint: { 'circle-radius': 17, 'circle-color': '#fff', 'circle-opacity': 0.35, 'circle-stroke-color': ownColor, 'circle-stroke-width': 3 },
   });
+  map.addSource('mine-now', { type: 'geojson', data: collection([]) });
+  map.addLayer({
+    id: 'mine-ring', type: 'circle', source: 'mine-now',
+    paint: { 'circle-radius': 17, 'circle-color': '#fff', 'circle-opacity': 0.35, 'circle-stroke-color': '#1d63c4', 'circle-stroke-width': 3 },
+  });
   map.addSource('earlier', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'earlier-edge', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': '#fff', 'line-width': 6 } });
   map.addLayer({ id: 'earlier', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': EARLIER, 'line-width': 3 } });
@@ -718,6 +724,14 @@ map.on('load', () => {
   map.addLayer({
     id: 'mine-name', type: 'symbol', source: 'mine', filter: ['has', 'code'],
     layout: { 'text-field': ['get', 'code'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.5] },
+    paint: { 'text-color': '#143f7d', 'text-halo-color': '#fff', 'text-halo-width': 2 },
+  });
+  map.addLayer({
+    id: 'mine-here', type: 'symbol', source: 'mine-now',
+    layout: {
+      'icon-image': ['get', 'icon'], 'icon-size': looks['icon-size'], 'icon-rotate': ['get', 'track'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
+      'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-anchor': 'bottom', 'text-offset': [0, -1.6], 'text-allow-overlap': true,
+    },
     paint: { 'text-color': '#143f7d', 'text-halo-color': '#fff', 'text-halo-width': 2 },
   });
   map.addLayer({ id: 'measured-edge', type: 'line', source: 'measured', filter: drawn, paint: { 'line-color': '#fff', 'line-width': 5 } });
@@ -3048,6 +3062,7 @@ function openBetween(ends) {
 
 const MINE_FRESH = 5 * 60_000; // an answer younger than this is not looked up again by itself
 let mine = embedded ? null : readMine(storage, Date.now()); // the flight asked about, as the boxes had it, and the plane found for it
+const SURE = ['own', 'typed']; // the ways of finding it that need no guess
 let mineAnswer = null; // what is shown for it, with the time it was found
 let mineTurn = 0;
 
@@ -3231,6 +3246,23 @@ function showMine(fit = false) {
     ...[...ends.values()].map(({ lon, lat, iata }) => ({ type: 'Feature', properties: { code: iata }, geometry: { type: 'Point', coordinates: [lon, lat] } })),
   ]));
   if (fit && ways.length) fitTo(ways.filter(([part]) => part === 'next').flatMap(([, from, to]) => greatCircle(from, to)));
+}
+
+let ringed = false;
+
+/** A ring and a name around the plane on the map, or at the airport where it is parked. */
+function drawMine(t, ms) {
+  const { found, live, plan } = ($('mine').open && mineAnswer) || {};
+  const plane = live && (shown().get(live.id) ?? (replayAt === null ? live : null));
+  const place = plane ? displayed(plane, t, ms) : plan?.here && replayAt === null ? [plan.here.lon, plan.here.lat] : null;
+  if (!place && !ringed) return;
+  ringed = Boolean(place);
+  const properties = {
+    name: SURE.includes(found?.how) ? 'Your plane' : 'Likely your plane',
+    icon: plane ? `${shape(plane)}-${plane.id === selectedId ? 'selected' : band(plane)}` : '', // the other planes may not be there yet, or be hidden
+    track: plane?.track ?? 0,
+  };
+  map.getSource('mine-now').setData(collection(place ? [{ type: 'Feature', properties, geometry: { type: 'Point', coordinates: place } }] : []));
 }
 
 $('mine').addEventListener('toggle', () => {

@@ -23,6 +23,8 @@ const OWN = {
   'mine-done': { 'line-color': '#7fb4ff' },
   'mine-next': { 'line-color': '#7fb4ff' },
   'mine-dots': { 'circle-color': '#7fb4ff', 'circle-stroke-color': SEA },
+  'mine-ring': { 'circle-color': SEA, 'circle-stroke-color': '#7fb4ff' },
+  'mine-here': { 'text-color': '#b5d3ff', 'text-halo-color': SEA },
   'mine-name': { 'text-color': '#b5d3ff', 'text-halo-color': SEA },
   'measured-edge': { 'line-color': SEA },
   measured: { 'line-color': NAMES },
