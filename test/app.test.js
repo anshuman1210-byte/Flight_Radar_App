@@ -693,7 +693,7 @@ test('an earlier flight says where and when it went', async () => {
 test('the whole path comes from adsb.lol, and never at the cost of the live map', async () => {
   const asked = [];
   const answers = {
-    full: { timestamp: 0, desc: 'ATR-72-600', year: '2017', trace: [[0, 10, 20, 1000, 100, 90, 0, 0, null], [20, 10, 21, 1000, 100, 90, 0, 0, null]] },
+    full: { timestamp: 0, r: 'VT-IYA', t: 'AT76', desc: 'ATR-72-600', year: '2017', ownOp: 'Someone', trace: [[0, 10, 20, 1000, 100, 90, 0, 0, null], [20, 10, 21, 1000, 100, 90, 0, 0, null]] },
     recent: { timestamp: 0, trace: [[900, 10, 22, 1000, 100, 90, 0, 0, null]] },
   };
   let left = '500';
@@ -711,6 +711,7 @@ test('the whole path comes from adsb.lol, and never at the cost of the live map'
   });
   const track = await near.getTrack('801465');
   assert.deepEqual([track.path.map((p) => p.lon), track.earlier, track.model, track.built], [[20, 21, 22], [], 'ATR-72-600', 2017]);
+  assert.deepEqual([track.registration, track.type, JSON.stringify(track).includes('Someone')], ['VT-IYA', 'AT76', false]); // not whose it is
   await near.getTrack('801465');
   assert.deepEqual(asked, ['full', 'recent']); // the recent one only because the whole one ran late
   answers.recent = null; // fails for a moment, so the path is asked for again soon

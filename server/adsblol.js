@@ -175,7 +175,7 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
         const recent = late ? await download(`/1/trace/recent/${id}`, true).catch(() => void (partial = true)) : null;
         const flights = flightsFrom([full, recent].filter(Boolean));
         const last = flights.pop();
-        return { path: last?.path ?? [], callsign: last?.callsign ?? '', earlier: flights.slice(-6), model: full.desc ?? null, built: Number(full.year) || null, partial };
+        return { path: last?.path ?? [], callsign: last?.callsign ?? '', earlier: flights.slice(-6), registration: full.r ?? null, type: full.t ?? null, model: full.desc ?? null, built: Number(full.year) || null, partial };
       });
     },
   };

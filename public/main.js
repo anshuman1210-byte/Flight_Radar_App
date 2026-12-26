@@ -3169,11 +3169,12 @@ async function findMine({ fit = false } = {}) {
       const live = pool.get(id) ?? null;
       const [track, about] = await Promise.all([patiently('/api/track', { id }).catch(() => null), typed?.id === id ? typed : findAircraft(id)]);
       if (passed()) return;
+      const registration = about?.registration ?? found.plane.registration ?? track?.registration ?? null; // not every source of live planes gives it
       const plan = planFor({ flight, flights, live, leg: found.leg, how: found.how, track, airports, now });
-      if (found.how === 'inbound') mine = keepMine(storage, { ...wish, seen: { id, registration: about?.registration ?? found.plane.registration ?? null, callsign: found.plane.callsign, from: found.leg.from.icao, lands: Math.round(found.leg.lands) } });
+      if (found.how === 'inbound') mine = keepMine(storage, { ...wish, seen: { id, registration, callsign: found.plane.callsign, from: found.leg.from.icao, lands: Math.round(found.leg.lands) } });
       mineAnswer = { flight, found, plan, live, codes, at: Date.now() };
-      const name = about?.registration ?? found.plane.registration ?? id.toUpperCase();
-      const model = about?.model ?? TYPES[live?.type] ?? track?.model;
+      const name = registration ?? id.toUpperCase();
+      const model = about?.model ?? TYPES[live?.type ?? track?.type] ?? track?.model;
       $('m-where').textContent = whereIsText(model ? `${name}, ${/^[AEFHILMNORSX]\d|^[AEIOU]/i.test(model) ? 'an' : 'a'} ${model},` : name, plan, flightName(live?.callsign, codes), now);
       $('m-sure').textContent = sureText(found, flight, airline, habitAt(flights, flight.from.icao));
       $('m-ready').textContent = readyText(plan, flight, now);
