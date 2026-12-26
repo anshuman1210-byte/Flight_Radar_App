@@ -11,7 +11,7 @@ import {
   LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
   temperatureText, visibilityText, windText,
 } from './airports.js';
-import { clockThere, landingText, lengthText, localTimeText } from './clock.js';
+import { clockIn, clockThere, landingText, lengthText, localTimeText } from './clock.js';
 import {
   areaAt, beaconIcon, beaconText, loadAreas, loadBeacons, loadOceanPoints, trackLine, trackText, trackWay,
 } from './airspace.js';
@@ -25,7 +25,7 @@ import { createHistory } from './history.js';
 import { GRAPH, graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from './graph.js';
 import { groundAt, groundBelow } from './ground.js';
 import {
-  CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, warningHeights, warningShapes, warningTitle,
+  CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
@@ -39,7 +39,11 @@ import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
+import { circlesOf, roundsText } from './circles.js';
+import { sunAhead, sunAheadText, sunTimesText } from './daylight.js';
+import { comingWeather, forecastRow } from './forecast.js';
 import { KEYS, shortcutOf } from './keys.js';
+import { ringShapes, ringStep } from './rings.js';
 import { signLayers, spotText } from './apron.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
 import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
@@ -136,11 +140,12 @@ function dressed(_, style) {
   return { ...style, projection: { type: shapeOfEarth() }, layers: isDark() ? darkened(named) : named };
 }
 
+const start = savedView();
 const map = new MapView({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/positron',
   transformStyle: dressed,
-  ...savedView(),
+  ...start,
   minZoom: 1,
   renderWorldCopies: false,
   fadeDuration: 0, // planes move constantly, which would restart the fade-in each time
@@ -156,6 +161,8 @@ const map = new MapView({
   },
 });
 map.touchZoomRotate.disableRotation();
+// The map starts flat, which keeps the middle away from the date line. A globe has no such edge.
+map.once('style.load', () => shapeOfEarth() === 'globe' && map.jumpTo(start));
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 if (!embedded) map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 8 } }), 'top-right');
 const scale = new ScaleControl({ unit: unitsNow().scale });
@@ -493,6 +500,15 @@ map.on('load', () => {
     layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 7 },
     paint: { 'text-color': AIR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+  map.addSource('us-areas', { type: 'geojson', data: collection([]), attribution: 'Weather: <a href="https://aviationweather.gov/">Aviation Weather Center</a>' });
+  const usColor = ['match', ['get', 'kind'], 'ice', '#2374b5', '#d98200'];
+  map.addLayer({ id: 'us-areas', type: 'fill', source: 'us-areas', paint: { 'fill-color': usColor, 'fill-opacity': 0.12 } });
+  map.addLayer({ id: 'us-areas-edge', type: 'line', source: 'us-areas', paint: { 'line-color': usColor, 'line-width': 1.5, 'line-dasharray': [4, 2] } });
+  map.addLayer({
+    id: 'us-areas-name', type: 'symbol', source: 'us-areas',
+    layout: { 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 8 },
+    paint: { 'text-color': ['match', ['get', 'kind'], 'ice', '#134f80', '#7a4800'], 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
   map.addSource('warnings', { type: 'geojson', data: collection([]), attribution: 'Weather: <a href="https://aviationweather.gov/">Aviation Weather Center</a>' });
   map.addLayer({ id: 'warnings', type: 'fill', source: 'warnings', paint: { 'fill-color': WARNING, 'fill-opacity': 0.13 } });
   map.addLayer({ id: 'warnings-edge', type: 'line', source: 'warnings', paint: { 'line-color': WARNING, 'line-width': 1.5 } });
@@ -591,6 +607,8 @@ map.on('load', () => {
   showNight();
   showClouds();
   showRain();
+  showRings();
+  showUsAreas();
   showWarnings();
   showStorms();
   showWinds();
@@ -612,6 +630,17 @@ map.on('load', () => {
   });
   map.addSource('trail', { type: 'geojson', data: collection([]) });
   map.addSource('tip', { type: 'geojson', data: collection([]) }); // from the last report to the plane
+  map.addSource('rings', { type: 'geojson', data: collection([]) });
+  map.addLayer({ id: 'rings', type: 'line', source: 'rings', filter: ['has', 'title'], paint: { 'line-color': '#5a6b8c', 'line-width': 1.2, 'line-opacity': 0.8 } });
+  map.addLayer({
+    id: 'rings-middle', type: 'circle', source: 'rings', filter: ['!', ['has', 'title']],
+    paint: { 'circle-radius': 3, 'circle-color': '#5a6b8c', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'rings-text', type: 'symbol', source: 'rings', filter: ['has', 'title'],
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 260, 'text-field': ['get', 'title'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 },
+    paint: { 'text-color': '#33415f', 'text-halo-color': '#fff', 'text-halo-width': 2 },
+  });
   map.addSource('measured', { type: 'geojson', data: collection([]) });
   map.addSource('ahead', { type: 'geojson', data: collection([]) });
   map.addSource('planes', { type: 'geojson', data: collection([]) });
@@ -1102,6 +1131,15 @@ function drawBumps() {
   map.getSource('bumps')?.setData(collection(ahead.flatMap(({ level, points }) => lines(points, { level }).features)));
 }
 
+/** When the sun comes up or goes down for the people on board, on a flight whose route is known. */
+function showSun(plane) {
+  const known = route && !plane.onGround && plane.speed != null && !$('s-line').hidden;
+  const [lon, lat] = displayed(plane);
+  const text = known ? sunAheadText(sunAhead({ ...plane, lon, lat }, route.destination, moment()), moment(), durationText) : '';
+  $('s-sun').hidden = !text;
+  if ($('s-sun').textContent !== text) $('s-sun').textContent = text;
+}
+
 function showBumps(plane) {
   const can = canAskBumps(plane);
   $('s-bumps-ask').hidden = !can || Boolean(bumps);
@@ -1148,6 +1186,9 @@ function groundSpot(plane) {
   return spotText(plane, signs.features);
 }
 
+/** How often a plane went round lately, as of the moment that the map shows. */
+const circling = (path) => circlesOf(until(path), moment());
+
 function showStrip() {
   const plane = shown().get(selectedId);
   $('strip').hidden = !plane;
@@ -1175,8 +1216,12 @@ function showStrip() {
   $('look').hidden = Boolean(plane.onGround); // the photos are a blur from this close
   const area = !plane.onGround && areaAt(areas, plane);
   set('s-area', plane.onGround ? groundSpot(plane) : area ? `In the ${area.name} control area` : '');
+  const circles = plane.onGround ? null : circling(trail);
+  $('s-circles').hidden = !circles;
+  set('s-circles', !circles ? '' : circles.misled ? 'Its GPS seems to be misled, as no plane can fly these circles' : `Flying in circles, ${roundsText(circles)}`);
   showRoute(plane);
   showAir(plane);
+  showSun(plane);
   showBumps(plane);
   showGraphs();
 }
@@ -1538,12 +1583,40 @@ async function openAirport(chosen) {
   showTraffic();
   loadWeather(chosen);
   loadDelays(chosen);
+  loadForecast(chosen);
   $('a-radio').hidden = true;
   const [found, radio] = await Promise.all([loadRunways(chosen.icao), loadRadio(chosen.icao)]);
   if (airport !== chosen) return;
   runways = found;
   showWeather();
   showRadio(radio);
+}
+
+/** What the weather will be like at the airport. Many small ones have no forecast. */
+async function loadForecast(chosen) {
+  $('a-forecast').hidden = true;
+  let forecast = null;
+  try {
+    ({ forecast } = await api('/api/forecast', { airport: chosen.icao }));
+  } catch (error) { // the panel does without for now
+    setTimeout(() => airport === chosen && loadForecast(chosen), (error.retryAfter ?? 30) * 1000);
+  }
+  if (airport !== chosen || !forecast) return;
+  const rows = comingWeather(forecast, time()).slice(0, 12).map((part) => forecastRow(part, time(), chosen.zone));
+  $('a-forecast').hidden = !rows.length;
+  $('a-forecast-list').replaceChildren(...rows.map(({ when, what, more, level }) => {
+    const item = document.createElement('li');
+    const dot = document.createElement('i');
+    dot.style.background = LANDING[level].color;
+    dot.title = `${LANDING[level].name} for landing`;
+    const head = document.createElement('b');
+    head.append(dot, when);
+    const wind = document.createElement('span');
+    wind.textContent = more;
+    item.append(head, what, wind);
+    return item;
+  }));
+  $('a-forecast-list').scrollLeft = 0;
 }
 
 /** Where to hear the airport on an aviation radio. */
@@ -1605,9 +1678,15 @@ function showRunwayUse() {
   if ($('a-runway-use').textContent !== text) $('a-runway-use').textContent = text;
 }
 
+let sunShown = '';
+
 function showLocalTime() {
   const text = airport.zone ? localTimeText(airport.zone, onThisClock(moment())) : '';
   if ($('a-time').textContent !== text) $('a-time').textContent = text;
+  const sun = `${airport.icao} ${Math.floor(moment() / 60)}`; // looking for it takes a moment, so only once a minute
+  if (sun === sunShown) return;
+  sunShown = sun;
+  $('a-sun').textContent = airport.zone ? sunTimesText(airport, moment(), (seconds) => clockIn(airport.zone, onThisClock(seconds))) : '';
 }
 
 function closeAirport() {
@@ -2434,6 +2513,46 @@ async function showWarnings() {
 }
 $('show-warnings').addEventListener('change', showWarnings);
 
+let ringsShown = '';
+
+/** Rings around the open airport or flight. With nothing open, they are around the middle of the map and move with it. */
+function showRings() {
+  if (!map.getSource('rings')) return;
+  const on = $('show-rings').checked;
+  const plane = !airport && shown().get(selectedId);
+  const { lng, lat: middle } = map.getCenter().wrap();
+  const [lon, lat] = airport ? [airport.lon, airport.lat] : plane ? displayed(plane, moment()) : [lng, middle];
+  const pixel = (21_639 * Math.cos((middle * Math.PI) / 180)) / (512 * 2 ** map.getZoom()); // in nautical miles
+  const step = ringStep((Math.min(innerWidth, innerHeight) / 2) * pixel);
+  const now = on ? [lon.toFixed(3), lat.toFixed(3), step, unitsNow().distance].join() : '';
+  const name = on ? `Distance rings around ${airport ? airport.iata || airport.icao : plane ? nameOf(plane) : 'the middle'}` : 'Distance rings';
+  if ($('rings-name').textContent !== name) $('rings-name').textContent = name;
+  if (now === ringsShown) return;
+  ringsShown = now;
+  const dot = { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [lon, lat] } };
+  map.getSource('rings').setData(collection(on ? [...ringShapes({ lon, lat }, step), dot] : []));
+}
+$('show-rings').addEventListener('change', showRings);
+map.on('move', showRings);
+
+let usAreas = [];
+
+async function showUsAreas() {
+  const on = $('show-us-areas').checked;
+  let name = 'Ice and turbulence, US';
+  if (on) {
+    try {
+      ({ areas: usAreas } = await api('/api/us-areas', {}));
+    } catch {
+      name += ' (not available now)';
+    }
+  }
+  if ($('show-us-areas').checked !== on) return; // switched while loading
+  $('us-areas-name').textContent = name;
+  map.getSource('us-areas')?.setData(collection(on ? usAreaShapes(usAreas) : []));
+}
+$('show-us-areas').addEventListener('change', showUsAreas);
+
 let reports = []; // from pilots
 
 async function showReports() {
@@ -2682,6 +2801,7 @@ function openNotes({ point, lngLat }) {
     ...at('reports', 8).slice(0, 4).map((i) => reports[i]).map((report) => [reportTitle(report), reportText(report, clockAt)]),
     ...at('beacons', 4).slice(0, 3).map((i) => beacons[i]).map((beacon) => [`${beacon.name} (${beacon.code})`, beaconText(beacon)]),
     ...at('warnings').map((i) => warnings[i]).map((w) => [warningTitle(w), `${warningHeights(w)}, until ${clockAt(w.until)}`]),
+    ...at('us-areas').map((i) => usAreas[i]).map((a) => [`Moderate ${a.kind === 'ice' ? 'icing' : 'turbulence'} expected`, `${usAreaHeights(a)}, around ${clockAt(a.time)}`]),
     ...at('gps').map((i) => gpsCells[i]).map((cell) => [`GPS: ${GPS_LEVELS[cell.level].name.toLowerCase()}`, gpsText(cell)]),
     ...[$('show-areas').checked && areaAt(areas, { lon: lngLat.wrap().lng, lat: lngLat.lat })].filter(Boolean)
       .map(({ id, name }) => [`${name} control area`, `${id} on charts. Its controllers guide the planes here.`]),
@@ -2703,6 +2823,7 @@ setInterval(() => {
   if ($('show-clouds').checked) showClouds();
   if ($('show-rain').checked) showRain();
   if ($('show-warnings').checked) showWarnings();
+  if ($('show-us-areas').checked) showUsAreas();
   if ($('show-reports').checked) showReports();
   if ($('show-storms').checked) showStorms();
   if ($('show-winds').checked) showWinds();
@@ -3207,7 +3328,11 @@ let summaryShown = '';
 /** What is flying in view. Picking an airline or type filters the map to it, and picking it again undoes that. */
 function showSummary() {
   if (!$('summary').open) return;
-  const { airlines, types, highest, fastest } = summaryOf(inView().filter(visible));
+  const seen = inView().filter(visible);
+  const { airlines, types, highest, fastest } = summaryOf(seen);
+  const rounds = seen.filter(({ onGround }) => !onGround)
+    .map((plane) => ({ plane, circles: circling(memory.path(plane.id)) }))
+    .filter(({ circles }) => circles && !circles.misled).sort((a, b) => b.circles.rounds - a.circles.rounds || a.plane.id.localeCompare(b.plane.id)).slice(0, 6);
   const picked = $('filter-form').elements.text.value;
   const filterTo = (code) => () => {
     $('filter-form').elements.text.value = $('filter-form').elements.text.value === code ? '' : code;
@@ -3222,9 +3347,10 @@ function showSummary() {
       highest && ['highest', `Highest: ${nameOf(highest)}`, altitudeText(highest), flyTo(highest)],
       fastest && ['fastest', `Fastest: ${nameOf(fastest)}`, speedText(fastest), flyTo(fastest)],
     ].filter(Boolean),
+    circles: rounds.map(({ plane, circles }) => [plane.id, nameOf(plane), roundsText(circles), flyTo(plane)]),
   };
   // Rebuilding the lists would take the focus away from a button, so only do it when something changed.
-  const now = JSON.stringify([lists, highest?.id, fastest?.id]);
+  const now = JSON.stringify([lists, highest?.id, fastest?.id, !seen.length]);
   if (now === summaryShown) return;
   summaryShown = now;
   $('v-none').hidden = Object.values(lists).some((rows) => rows.length);
@@ -3237,8 +3363,9 @@ function showSummary() {
       if (pressed !== undefined) item.firstChild.setAttribute('aria-pressed', pressed);
       return item;
     }));
-    $(`v-${list}`).previousElementSibling.hidden = !rows.length;
+    $(`v-${list}`).previousElementSibling.hidden = !rows.length && (list !== 'circles' || !seen.length);
   }
+  $('v-circles-none').hidden = rounds.length > 0 || !seen.length;
   if (focused) $('summary').querySelector(`[data-row="${CSS.escape(focused)}"]`)?.focus();
 }
 $('summary').addEventListener('toggle', showSummary);
@@ -3336,6 +3463,7 @@ function showAll() {
   showTraffic();
   showWall();
   if ($('measure').open) showMeasured();
+  showRings();
   showReplay();
   showAlerts();
   if (!map.isMoving()) keepClear();

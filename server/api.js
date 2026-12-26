@@ -33,13 +33,14 @@ async function route(source, { pathname, searchParams }) {
       ? { status: 200, body: await source.getFlights(callsigns) }
       : bad('Invalid callsigns');
   }
-  if (pathname === '/api/weather') {
+  if (pathname === '/api/weather' || pathname === '/api/forecast') {
     const airport = searchParams.get('airport') ?? '';
     return /^[A-Z][A-Z0-9]{3}$/.test(airport)
-      ? { status: 200, body: await source.getWeather(airport) }
+      ? { status: 200, body: await (pathname === '/api/weather' ? source.getWeather(airport) : source.getForecast(airport)) }
       : bad('Invalid airport code');
   }
   if (pathname === '/api/sky') return { status: 200, body: await source.getSky() };
+  if (pathname === '/api/us-areas') return { status: 200, body: await source.getUsAreas() };
   if (pathname === '/api/reports') return { status: 200, body: await source.getReports() };
   if (pathname === '/api/storms') return { status: 200, body: await source.getStorms() };
   if (pathname === '/api/delays') return { status: 200, body: await source.getDelays() };

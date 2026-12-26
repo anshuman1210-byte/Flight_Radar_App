@@ -6,10 +6,15 @@ const SEA = '#111a2e';
 const NAMES = '#dbe4f1';
 const AIR = '#b9a6f2';
 
+const US_AREA = ['match', ['get', 'kind'], 'ice', '#6db4ee', '#f2a33a'];
+
 const OWN = {
   ...SIGNS,
   'sign-gates': { 'text-color': NAMES, 'text-halo-color': SEA },
   night: { 'fill-color': '#000', 'fill-opacity': 0.42 },
+  'us-areas': { 'fill-color': US_AREA },
+  'us-areas-edge': { 'line-color': US_AREA },
+  'us-areas-name': { 'text-color': '#e8d3a8', 'text-halo-color': SEA },
   'warnings-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   'storms-name': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
   'storms-later': { 'text-color': '#ffb27a', 'text-halo-color': SEA },
@@ -20,6 +25,9 @@ const OWN = {
   flown: { 'line-color': '#5fd3b0' },
   'flown-dots': { 'circle-color': '#5fd3b0', 'circle-stroke-color': SEA },
   'flown-name': { 'text-color': '#8be3c8', 'text-halo-color': SEA },
+  rings: { 'line-color': '#9fb4d6' },
+  'rings-middle': { 'circle-color': '#9fb4d6', 'circle-stroke-color': SEA },
+  'rings-text': { 'text-color': '#c9d6ec', 'text-halo-color': SEA },
   'measured-edge': { 'line-color': SEA },
   measured: { 'line-color': NAMES },
   'measured-dots': { 'circle-color': NAMES, 'circle-stroke-color': SEA },

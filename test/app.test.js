@@ -9,7 +9,12 @@ import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
+import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { createWeather, toSky } from '../server/weather.js';
+import { circlesOf, roundsText } from '../public/circles.js';
+import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../public/daylight.js';
+import { ringShapes, ringStep } from '../public/rings.js';
+import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
@@ -33,12 +38,12 @@ import { groundAt, metresOf, spotsAlong, tileOf, zoomFor } from '../public/groun
 import { createGpsMap, gpsLevel, gpsText, hexagonAt, outlineOf } from '../public/gps.js';
 import { createHistory } from '../public/history.js';
 import {
-  chartHint, CHARTS, chartSource, cloudTiles, nightRing, sunAt, toClouds, warningHeights, warningShapes, warningTitle,
+  chartHint, CHARTS, chartSource, cloudTiles, nightRing, sunAt, toClouds, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from '../public/layers.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
-import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
+import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
@@ -1508,4 +1513,150 @@ test('shortcuts leave typing and the browser alone, and press things that exist'
   assert.equal(new Set(KEYS.map(({ key }) => key)).size, KEYS.length);
   const page = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   for (const id of KEYS.flatMap(({ press = [] }) => press)) assert.ok(page.includes(`id="${id}"`), id);
+});
+
+const FORECAST = { // like "TAF KXYZ 2506/2612 29011KT 4SM RA BKN007 FM250900 28016G23KT P6SM SCT050 TEMPO 2512/2514 1SM FG VV002 PROB30 TEMPO 2515/2516 P6SM BKN040"
+  issueTime: '2026-12-25T05:31:00.000Z',
+  fcsts: [
+    { timeFrom: 0, timeTo: 10_800, wdir: 290, wspd: 11, visib: 4, wxString: 'RA', clouds: [{ cover: 'BKN', base: 700 }] },
+    { timeFrom: 10_800, timeTo: 90_000, fcstChange: 'FM', wdir: 280, wspd: 16, wgst: 23, visib: '6+', clouds: [{ cover: 'SCT', base: 5000 }] },
+    { timeFrom: 21_600, timeTo: 28_800, fcstChange: 'TEMPO', visib: 1, wxString: 'FG', vertVis: 200, clouds: [{ cover: 'OVX', base: null }] },
+    { timeFrom: 32_400, timeTo: 36_000, fcstChange: 'TEMPO', probability: 30, visib: '6+', clouds: [{ cover: 'BKN', base: 4000 }] },
+  ],
+};
+
+test('the forecast of an airport is told in stretches, with passing weather that matters', () => {
+  const forecast = toForecast(FORECAST);
+  assert.equal(forecast.issued, Date.parse(FORECAST.issueTime) / 1000);
+  const parts = comingWeather(forecast, 3600);
+  assert.deepEqual(parts.map(({ from, level }) => [from, level]), [[0, 'IFR'], [10_800, 'VFR'], [21_600, 'LIFR']]); // a few higher clouds do not matter
+  const rows = parts.map((part) => forecastRow(part, 3600, 'UTC'));
+  assert.deepEqual([rows[0].when, rows[0].what, rows[0].more], ['Now', 'Rain', '11 kt from W']);
+  assert.match(rows[1].when, /^From 0?3:00/);
+  assert.equal(rows[1].what, 'Scattered clouds'); // the rain has ended
+  assert.match(rows[2].when, /^0?6:00.* to 0?8:00/);
+  assert.deepEqual([rows[2].what, rows[2].more], ['Fog', 'At times']);
+  assert.deepEqual(comingWeather(forecast, 95_000), []);
+  const alone = (change) => comingWeather(toForecast({ ...FORECAST, fcsts: [FORECAST.fcsts[1], { timeFrom: 14_400, timeTo: 18_000, fcstChange: 'TEMPO', clouds: [], ...change }] }), 11_000)
+    .slice(1).map((part) => forecastRow(part, 11_000, 'UTC').what);
+  assert.deepEqual([{ visib: 1.24 }, { clouds: [{ cover: 'OVC', base: 400 }] }, { wxString: 'NSW' }].map(alone), [['Visibility 2 km'], ['Clouds at 400 ft'], []]);
+  assert.deepEqual([[6, null], [5, null], [10, 3000], [2.9, null], [10, 900], [0.5, null], [10, 400]].map(([visibility, ceiling]) => landingLevel({ visibility: String(visibility), ceiling })),
+    ['VFR', 'MVFR', 'MVFR', 'IFR', 'IFR', 'LIFR', 'LIFR']);
+});
+
+test('forecasts come from the weather service', async () => {
+  const asked = [];
+  const { getForecast } = createForecasts({
+    now: () => 3_600_000,
+    fetch: async (url) => {
+      asked.push(url);
+      return reply(url.includes('ZZZZ') ? [] : [{ ...FORECAST, issueTime: '1970-01-01T00:30:00Z' }]);
+    },
+  });
+  assert.equal((await getForecast('KXYZ')).forecast.parts.length, 4);
+  await getForecast('KXYZ');
+  assert.equal(asked.length, 1);
+  assert.deepEqual(await getForecast('ZZZZ'), { forecast: null });
+  assert.equal((await handleApi({ getForecast }, new URL('http://x/api/forecast?airport=../a'))).status, 400);
+});
+
+test('areas of ice and turbulence over the US come from the weather service', async () => {
+  const area = { hazard: 'ICE', geom: 'AREA', base: 'FZL', top: '260', validTime: '2026-12-25T06:00:00.000Z', issueTime: 1000, coords: [{ lat: '40.5', lon: '-100' }, { lat: '41', lon: '-99' }, { lat: '40', lon: '-98' }] };
+  assert.deepEqual(toUsArea(area), { kind: 'ice', time: Date.parse(area.validTime) / 1000, low: 'ice', high: 26_000, ring: [[-100, 40.5], [-99, 41], [-98, 40]] });
+  const { getUsAreas } = createForecasts({
+    now: () => 3_600_000,
+    fetch: async () => reply([area, { ...area, hazard: 'TURB-HI', base: '180', top: '420' }, { ...area, hazard: 'IFR' }]),
+  });
+  const { areas } = await getUsAreas();
+  assert.deepEqual(areas.map(({ kind, low }) => [kind, low]), [['ice', 'ice'], ['turbulence', 18_000]]);
+  assert.deepEqual(areas.map(usAreaHeights), ['From the freezing level up to 26,000 ft', '18,000 ft to 42,000 ft']);
+  assert.equal(usAreaShapes(areas)[1].properties.title, 'Turbulence');
+});
+
+/** Flies legs of [seconds, degrees turned a second] from Heathrow and reports every so often. */
+function fly(legs, every, { track = 90, speed = 120, tracked = true } = {}) {
+  let [lat, lon, time] = [51.5, -0.5, 0];
+  const points = [];
+  for (const [seconds, rate] of legs) {
+    for (let i = 0; i < seconds; i++, time++) {
+      if (time % every === 0) points.push({ time, lat, lon, track: tracked ? track : null, onGround: false });
+      track = (track + rate + 360) % 360;
+      lat += (speed * Math.cos((track * Math.PI) / 180)) / 111_320;
+      lon += (speed * Math.sin((track * Math.PI) / 180)) / 69_300;
+    }
+  }
+  return points;
+}
+
+test('planes that fly round and round are told from those that only turn', () => {
+  const hold = Array.from({ length: 3 }, () => [[60, 0], [60, 3], [60, 0], [60, 3]]).flat();
+  for (const every of [5, 20, 45, 80]) {
+    for (const tracked of [true, false].slice(0, every > 45 ? 1 : 2)) {
+      const path = fly([[120, 0], ...hold], every, { tracked });
+      const found = circlesOf(path, path.at(-1).time);
+      assert.ok(found?.rounds >= 2 && found.rounds <= 3, `${every} ${tracked} ${found?.rounds}`);
+    }
+  }
+  const left = fly(hold.map(([seconds, rate]) => [seconds, -rate]), 20);
+  const end = left.at(-1).time;
+  assert.equal(circlesOf(left, end).rounds, 2);
+  assert.equal(circlesOf(left, end + 300), null); // not heard for a while
+  assert.equal(circlesOf([...left, { ...left.at(-1), time: end + 5, onGround: true }], end + 5), null);
+  const straight = (path) => circlesOf(path, path.at(-1).time);
+  assert.equal(straight(fly([[600, 0], [30, 3], [600, 0]], 20)), null);
+  assert.equal(straight(fly([[200, 0], [60, 3], [200, 0], [60, 3], [100, 0]], 20)), null); // once round, like on the way to a runway
+  assert.equal(straight(fly(Array.from({ length: 6 }, (_, i) => [[150, 0], [60, i % 2 ? 3 : -3]]).flat(), 20)), null); // to and fro, like for a survey
+  assert.equal(straight(fly([...hold, [170, 0], [170, 0]], 20)), null); // done with it
+  // GPS that is misled: a jump, and then circles too slow for a plane at that height.
+  const high = (path) => path.map((p) => ({ ...p, altitude: 12_000 }));
+  const slow = high(fly(Array.from({ length: 6 }, () => [60, 6]), 3, { speed: 22, tracked: false }));
+  assert.equal(straight(slow).misled, true);
+  assert.equal(straight(high(fly(hold, 20))).misled, false);
+  assert.equal(straight(slow.map((p) => ({ ...p, altitude: 300 }))).misled, false); // a helicopter
+  assert.equal(straight([...high(fly(hold, 20)).map((p) => ({ ...p, lon: p.lon + 3 })), { time: 740, lat: 51.5, lon: -0.5, altitude: 12_000, track: 90, onGround: false }]), null);
+  assert.deepEqual([{ rounds: 1, seconds: 250 }, { rounds: 3, seconds: 840 }].map(roundsText), ['1 round in 4 min', '3 rounds in 14 min']);
+  assert.equal(circlesOf([], 0), null);
+});
+
+test('sunrise and sunset are told for airports, and for people on board', () => {
+  const day = Date.UTC(2026, 11, 25) / 1000;
+  const near = (time, hours, minutes) => Math.abs(time - (day + hours * 3600 + minutes * 60)) < 90;
+  const heathrow = { lat: 51.47, lon: -0.45 };
+  const [rise, set] = sunTimes(heathrow, day);
+  assert.ok(rise.up && near(rise.time, 8, 6) && !set.up && near(set.time, 15, 57)); // as Open-Meteo has them
+  const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 16);
+  assert.match(sunTimesText(heathrow, day + 12 * 3600, clock), /^Sunset 15:5\d, sunrise 08:0\d$/);
+  assert.equal(sunTimesText({ lat: 69.68, lon: 18.92 }, day, clock), 'The sun stays down all day'); // Tromso
+  assert.equal(sunTimesText({ lat: -77.85, lon: 166.67 }, day, clock), 'The sun stays up all day');
+  assert.ok(Math.abs(sunFrom(heathrow, day + 12 * 3600).towards - 180) < 3);
+
+  const kennedy = { lat: 40.64, lon: -73.78 };
+  const plane = { ...heathrow, speed: 240, altitude: 11_000 };
+  const [evening, ...rest] = sunAhead(plane, kennedy, day + 16 * 3600);
+  assert.ok(!evening.up && evening.side === 'left' && evening.time > set.time + 3600 && !rest.length); // it follows the sun
+  const [morning] = sunAhead({ ...plane, ...kennedy }, heathrow, day + 2 * 3600);
+  assert.ok(morning.up && near(morning.time, 8, 4));
+  assert.deepEqual(sunAhead(plane, kennedy, day + 9 * 3600), []); // daylight all the way
+  assert.deepEqual(sunAhead({ ...plane, speed: 0 }, kennedy, day), []);
+  const events = [{ time: day + 4800, up: false, side: 'left' }, { time: day + 21_600, up: true, side: 'ahead' }];
+  assert.equal(sunAheadText(events, day, (minutes) => `${minutes} min`), 'Sunset on board in 80 min, on the left. Sunrise in 360 min, straight ahead');
+  assert.equal(sunAheadText([], day, String), '');
+});
+
+test('distance rings are as far away as they say, and fit the map', () => {
+  assert.deepEqual([2, 30, 130, 700, 5000].map(ringStep), [1, 10, 50, 200, 2000]);
+  for (const place of [{ lat: 51, lon: 0 }, { lat: 10, lon: 179 }, { lat: -80, lon: -20 }]) {
+    const rings = ringShapes(place, 200);
+    assert.deepEqual(rings.map(({ properties }) => properties.title), ['200 nm', '400 nm', '600 nm', '800 nm', '1,000 nm', '1,200 nm']);
+    rings.forEach(({ geometry: { coordinates } }, i) => {
+      for (const [lon, lat] of coordinates) assert.ok(Math.abs(distanceNm(place, { lon, lat }) - (i + 1) * 200) < 0.01);
+      for (const [k, [lon]] of coordinates.slice(1).entries()) assert.ok(Math.abs(lon - coordinates[k][0]) <= 180); // no line across the whole map
+    });
+  }
+  assert.ok(ringShapes({ lat: 0, lon: 0 }, 2000).length === 4); // not on the far side of the Earth
+  useUnits('metric');
+  assert.equal(ringShapes({ lat: 0, lon: 0 }, ringStep(130))[0].properties.title, '50 km');
+  useUnits('aviation');
+  const there = placeFrom({ lat: 0, lon: 179.5 }, 90, 60);
+  assert.ok(Math.abs(there.lat) < 1e-9 && Math.abs(there.lon + 179.5) < 0.01);
 });

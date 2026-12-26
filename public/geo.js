@@ -17,6 +17,14 @@ export function bearing(from, to) {
   return (Math.atan2(y, x) / RAD + 360) % 360;
 }
 
+/** The place some nautical miles away in a direction, as { lat, lon }. */
+export function placeFrom({ lat, lon }, towards, miles) {
+  const [a, b, d] = [lat * RAD, towards * RAD, miles / EARTH_NM];
+  const there = Math.asin(Math.min(1, Math.max(-1, Math.sin(a) * Math.cos(d) + Math.cos(a) * Math.sin(d) * Math.cos(b))));
+  const turn = Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(a), Math.cos(d) - Math.sin(a) * Math.sin(there));
+  return { lat: there / RAD, lon: ((((lon + turn / RAD + 180) % 360) + 360) % 360) - 180 };
+}
+
 /** The box around a path of [longitude, latitude] places. Past the date line, longitudes count on beyond 180 or -180. */
 export function boundsOf(path) {
   const lons = [];

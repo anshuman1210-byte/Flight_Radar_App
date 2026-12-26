@@ -116,6 +116,16 @@ export const warningShapes = (warnings) => warnings.map((w, index) => ({
   geometry: { type: 'MultiPolygon', coordinates: w.areas.map((ring) => [ring]) },
 }));
 
+/** Like "18,000 ft to 42,000 ft", or "From the freezing level up to 26,000 ft". */
+export const usAreaHeights = ({ low, high }) => (low === 'ice' ? `From the freezing level up to ${feetText(high)}` : warningHeights({ low, high }));
+
+/** Areas of ice and turbulence over the US as map shapes. `index` leads back to the area. */
+export const usAreaShapes = (areas) => areas.map(({ kind, ring }, index) => ({
+  type: 'Feature',
+  properties: { index, kind, title: kind === 'ice' ? 'Ice' : 'Turbulence' },
+  geometry: { type: 'Polygon', coordinates: [ring] },
+}));
+
 /** Charts that pilots use, from the FAA. They only cover the US, and each only comes at some zooms. */
 export const CHARTS = {
   high: { name: 'High-altitude routes', service: 'IFR_High', from: 5, to: 9 },
