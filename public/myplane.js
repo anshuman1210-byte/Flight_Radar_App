@@ -12,6 +12,7 @@ export const TURN = 45; // minutes a plane stands between two flights, at the le
 const CRUISE = 470; // knots, for a guess at how long a flight takes: this fitted 58 recorded flights about best
 const EXTRA = 20; // minutes for take-off, climb and landing
 const SOON = 14 * 60; // minutes before departure from which a plane that lands may be the one
+const SHORT = 150; // minutes that planes stand at most where they go straight back
 const LATE = 3 * 60; // minutes after departure until which it may still be: then the flight is late
 const MINUTE = 60_000;
 
@@ -94,21 +95,21 @@ export const flightsInto = (flights, icao) => [...flights].flatMap(([number, sto
 const numbersOn = (flights, from, to) => flightsInto(flights, to).filter((flight) => flight.from === from).map(({ number }) => number);
 
 /**
- * What to add to the number of a flight to a place to get the flight that the plane goes back as. Some airlines go out as
- * EK542 and back as EK543, others out as BA139 and back as BA138. All flights on a way tell which. Null where they do not.
+ * The number under which a plane goes back after a flight, or came in before it: one more or one less. Where an airline
+ * has flights with both numbers, the ones next to them in a row tell which: of 890 to 899, all pair up as 890 and 891 and
+ * so on, and none is left over. Else all flights on that way do. Null where it could be either.
  */
-export function returnStep(flights, home, away) {
-  const out = numbersOn(flights, home, away);
-  const back = new Set(numbersOn(flights, away, home));
-  const [up, down] = [1, -1].map((step) => out.filter((number) => back.has(String(Number(number) + step))).length);
-  return up === down ? null : up > down ? 1 : -1;
-}
-
-/** The number of the flight that comes in with the plane for a flight going back to where that came from, or null. */
-function bringerOf(flights, number, from, to) {
-  const step = returnStep(flights, to, from);
-  const bringer = step && String(Number(number) - step);
-  return bringer && numbersOn(flights, to, from).includes(bringer) ? bringer : null;
+export function returnOf(flights, number, from, to) {
+  const [out, back] = [[from, to], [to, from]].map(([a, b]) => new Set(numbersOn(flights, a, b).filter((other) => /^\d+$/.test(other)).map(Number)));
+  const own = Number(number);
+  const near = [1, -1].filter((step) => back.has(own + step));
+  if (near.length < 2) return near.length ? String(own + near[0]) : null;
+  let [first, last] = [own, own];
+  while (out.has(first - 1) || back.has(first - 1)) first--;
+  while (out.has(last + 1) || back.has(last + 1)) last++;
+  const lead = (numbers) => Math.sign(numbers.reduce((sum, other) => sum + back.has(other + 1) - back.has(other - 1), 0));
+  const step = lead([...out].filter((other) => other >= first && other <= last)) || lead([...out]);
+  return step ? String(own + step) : null;
 }
 
 /**
@@ -189,18 +190,21 @@ export function findPlane(planes, flights, flight, byCode, now, kept = null) {
   }
   const habit = habitAt(flights, from.icao);
   const places = new Set(into.map((way) => way.from)).size;
-  const bringer = bringerOf(flights, number, from.icao, to.icao);
+  const bringer = returnOf(flights, number, from.icao, to.icao);
   const rated = inbound.flatMap((found) => {
     const back = found.leg.from.icao === to.icao;
     const pair = back && found.number === bringer;
+    const near = back && Math.abs(found.number - number) === 1;
     const gap = leaves === null ? null : (leaves - found.leg.lands) / MINUTE;
     if (gap !== null && (gap < -LATE || gap > SOON)) return [];
     const wait = gap === null ? (found.leg.lands - now) / MINUTE / 4 : gap < TURN ? (TURN - gap) * 2 : Math.max(0, gap - 240) / 2;
-    return [{ ...found, back, pair, gap, score: (back ? 0 : 300) + (pair ? 0 : 120) + wait }];
+    return [{ ...found, back, pair, near, gap, soon: gap !== null && gap < TURN - 15, score: (back ? 0 : 300) + (pair ? 0 : near ? 60 : 120) + wait }];
   }).sort((a, b) => a.score - b.score);
   // A plane that goes back under another number is for another flight. The one for this flight may be parked and silent, or
   // not on its way yet. The same goes for planes that come too late, unless the number says that the flight waits for them.
-  const fits = ({ back, pair, number: call, gap }) => pair || ((back || places === 1) && !(bringer && /^\d+$/.test(call)) && (gap === null || gap >= TURN - 15));
+  // The number on the other side of the flight's own is the next best, where the times fit well.
+  const fits = ({ back, pair, near, number: call, gap, soon }) => pair || (near && gap !== null && !soon && gap <= SHORT)
+    || ((back || places === 1) && !(bringer && /^\d+$/.test(call)) && !soon);
   const [best, second] = rated.filter(fits);
   if (!habit || !best) return { plane: null, others: rated, another };
   const clear = habit === 'always' && best.gap !== null && best.gap <= 5 * 60 && (best.pair || (!bringer && !second));
@@ -214,7 +218,7 @@ export function usualBringer(flights, { number, from, to }) {
   const back = into.filter((flight) => flight.from === to.icao);
   const ways = back.length ? back : into;
   if (new Set(ways.map((flight) => flight.from)).size !== 1) return null;
-  return { from: ways[0].from, number: bringerOf(flights, number, from.icao, to.icao) ?? (ways.length === 1 ? ways[0].number : null) };
+  return { from: ways[0].from, number: returnOf(flights, number, from.icao, to.icao) ?? (ways.length === 1 ? ways[0].number : null) };
 }
 
 /**
@@ -226,8 +230,7 @@ export function flightsTo(flights, at, goal, { after = null, before = null, home
   if (at === goal) return [];
   const direct = (from, to) => numbersOn(flights, from, to);
   const named = (from, to, numbers) => {
-    const step = from === at && after ? returnStep(flights, to, from) : null; // back to where it came from
-    const wanted = [step && String(Number(after) + step), to === goal && from === home && bringerOf(flights, before, goal, home)];
+    const wanted = [from === at && after && returnOf(flights, after, to, from), to === goal && from === home && returnOf(flights, before, goal, home)]; // back to where it came from
     return { from, to, number: wanted.find((number) => numbers.includes(number)) ?? (numbers.length === 1 ? numbers[0] : null) };
   };
   const straight = direct(at, goal);

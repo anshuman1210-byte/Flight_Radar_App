@@ -32,7 +32,7 @@ import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '.
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totals, totalsText, whichText } from '../public/logbook.js';
 import { KEYS, shortcutOf } from '../public/keys.js';
 import {
-  callsignsFor, countText, findPlane, flightMinutes, flightName, flightsIn, flightsTo, flownOf, habitAt, keepMine, legOf, noneText, planFor, readFlight, readMine, readyText, returnStep,
+  callsignsFor, countText, findPlane, flightMinutes, flightName, flightsIn, flightsTo, flownOf, habitAt, keepMine, legOf, noneText, planFor, readFlight, readMine, readyText, returnOf,
   sureText, usualBringer, whereIsText,
 } from '../public/myplane.js';
 import { metresToLine, signLayers, spotText } from '../public/apron.js';
@@ -1600,9 +1600,16 @@ test('the plane on its way to the airport is found, with how sure that is', () =
 });
 
 test('numbers that belong together keep the plane of the next flight from being taken for this one', () => {
-  assert.equal(returnStep(NET, 'OMDB', 'VOMM'), 1);
-  assert.equal(returnStep(flightsIn({ 'EGLL-VABB': '139,199', 'VABB-EGLL': '138,198' }), 'EGLL', 'VABB'), -1);
-  assert.equal(returnStep(flightsIn({ 'EGLL-VABB': '1,3', 'VABB-EGLL': '2' }), 'EGLL', 'VABB'), null); // could be either
+  assert.equal(returnOf(NET, '544', 'OMDB', 'VOMM'), '545');
+  assert.equal(returnOf(NET, '545', 'VOMM', 'OMDB'), '544');
+  assert.equal(returnOf(flightsIn({ 'EGLL-VABB': '139,199', 'VABB-EGLL': '138,198' }), '139', 'EGLL', 'VABB'), '138');
+  assert.equal(returnOf(flightsIn({ 'EGLL-VABB': '1,3', 'VABB-EGLL': '2' }), '2', 'VABB', 'EGLL'), null); // could be either
+  assert.equal(returnOf(flightsIn({ 'EGLL-VABB': '1', 'VABB-EGLL': '20' }), '1', 'EGLL', 'VABB'), null);
+  assert.equal(returnOf(NET, '4KM', 'EGLL', 'OMDB'), null);
+  // One airline, two habits: each row of numbers has its own.
+  const both = flightsIn({ 'WSSS-VHHH': '866,870,874,890,892,894,896,898', 'VHHH-WSSS': '865,871,873,891,893,895,897,899' });
+  assert.deepEqual(['894', '866'].map((number) => returnOf(both, number, 'WSSS', 'VHHH')), ['895', '865']);
+  assert.equal(returnOf(both, '895', 'VHHH', 'WSSS'), '894');
   // The plane for EK545 is parked and silent. The next one lands after it leaves, and goes back as EK547.
   const next = between('UAE546', DXB, MAA, 0.6);
   const flight = { ...homeward, number: '545', leaves: NOW + HOUR };
@@ -1700,6 +1707,18 @@ test('an airport out of sight on an earlier flight comes from the list of flight
   assert.deepEqual(flown(sea, MAA, 'UAE77777'), [null, 'VOMM', false]);
   assert.deepEqual(flown(sea, MAA, 'SIA542'), [null, 'VOMM', false]); // the same number at another airline
   assert.deepEqual(flown(sea, MAA, ''), [null, 'VOMM', false]);
+});
+
+test('the plane of a flight may come under the number on the other side, where the times fit', () => {
+  const net = flightsIn({ 'OMDB-VOMM': '542,544', 'VOMM-OMDB': '541,543', 'OMDB-EGLL': '1', 'OMDB-KJFK': '201', 'OMDB-WSSS': '404' }); // these seem to pair up as 542 and 541
+  const flight = { ...homeward, leaves: NOW + 3 * HOUR };
+  const plane = between('UAE542', DXB, MAA, 0.75);
+  const found = findPlane([plane], net, flight, BY, NOW);
+  assert.deepEqual([found.plane?.id, found.sure], ['abc123', 'likely']);
+  assert.equal(findPlane([plane], net, { ...flight, leaves: NOW + 7 * HOUR }, BY, NOW).plane, null); // too long a wait for that
+  assert.equal(findPlane([plane], net, { ...flight, leaves: null }, BY, NOW).plane, null);
+  const usual = { ...between('UAE544', DXB, MAA, 0.7), id: 'def456' };
+  assert.equal(findPlane([plane, usual], net, flight, BY, NOW).plane.id, 'def456');
 });
 
 test('when no plane can be told, the reader hears why and what to do', () => {
