@@ -805,8 +805,10 @@ test('alerts wait for airlines, types and registrations', () => {
 test('a plane that is just taking off gets sensible numbers', () => {
   assert.equal(altitudeText({ altitude: -60 }), '0 ft');
   assert.equal(minutesLeft(3000, 58), null); // 113 knots on the runway, a long way to go
-  assert.equal(minutesLeft(20, 77), 8); // 150 knots, about to land
-  assert.equal(minutesLeft(3000, 257.2), 360);
+  assert.equal(minutesLeft(3, 77), 2); // 150 knots, about to land
+  assert.equal(minutesLeft(20, 77), 10);
+  assert.equal(minutesLeft(200, 231.5), 40); // 27 at this speed, and the time for slowing down and turning in
+  assert.equal(minutesLeft(3000, 257.2), 387);
   assert.equal(minutesLeft(20, null), null);
 });
 

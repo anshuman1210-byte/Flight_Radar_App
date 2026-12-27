@@ -9,8 +9,8 @@ import { AT_ONCE, placeName } from './routes.js';
 import { lengthText, whenThere } from './clock.js';
 
 export const TURN = 45; // minutes a plane stands between two flights, at the least: only 1 of 20 did less in a sample of 131
-const CRUISE = 450; // knots, for a guess at how long a flight takes
-const EXTRA = 30; // minutes for take-off, climb and landing
+const CRUISE = 470; // knots, for a guess at how long a flight takes: this fitted 58 recorded flights about best
+const EXTRA = 20; // minutes for take-off, climb and landing
 const SOON = 14 * 60; // minutes before departure from which a plane that lands may be the one
 const LATE = 3 * 60; // minutes after departure until which it may still be: then the flight is late
 const MINUTE = 60_000;
