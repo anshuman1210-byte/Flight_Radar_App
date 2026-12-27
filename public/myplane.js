@@ -75,6 +75,13 @@ export async function loadFlights(airline) {
   return networks.get(airline);
 }
 
+/** The ways a registration may be written, the likeliest first: "VTJRB" is VT-JRB, "GTTNV" G-TTNV, and N123AB has no hyphen. */
+export function spellings(typed) {
+  if (typed.includes('-') || /^(N\d|HL\d|JA\d|UK\d)/.test(typed) || typed.length < 4) return [typed];
+  const country = /^([BDFGIM][A-Z]{3,4}|B\d{4,5}|C[FGI][A-Z]{3})$/.test(typed) ? 1 : 2;
+  return [`${typed.slice(0, country)}-${typed.slice(country)}`, typed];
+}
+
 /** Reads "EK 544", "ek0544" or "UAE544" as { airlines: ['UAE'], number: '544' }. Null for anything else. */
 export function readFlight(text, codes) {
   const code = flightCode(text);

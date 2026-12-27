@@ -33,7 +33,7 @@ import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, remov
 import { KEYS, shortcutOf } from '../public/keys.js';
 import {
   callsignsFor, countText, findPlane, flightMinutes, flightName, flightsIn, flightsTo, flownOf, habitAt, keepMine, legOf, noneText, planFor, readFlight, readMine, readyText, returnOf,
-  sureText, turnOf, usualBringer, whereIsText,
+  spellings, sureText, turnOf, usualBringer, whereIsText,
 } from '../public/myplane.js';
 import { metresToLine, signLayers, spotText } from '../public/apron.js';
 import { bumpsText, findBumps, heightAt, indexOf, placesAhead, stretches } from '../public/bumps.js';
@@ -1713,6 +1713,13 @@ test('an airport out of sight on an earlier flight comes from the list of flight
   assert.deepEqual(flown(sea, MAA, 'UAE77777'), [null, 'VOMM', false]);
   assert.deepEqual(flown(sea, MAA, 'SIA542'), [null, 'VOMM', false]); // the same number at another airline
   assert.deepEqual(flown(sea, MAA, ''), [null, 'VOMM', false]);
+});
+
+test('a registration may be typed without its hyphen', () => {
+  const first = (typed) => spellings(typed)[0];
+  assert.deepEqual(['VTJRB', 'GTTNV', 'A6EPA', '9VMBR', 'BLRK', 'B18901', 'CFGDT', 'CSTUB', 'DAIMA', 'EIDEE', 'FGZNA'].map(first),
+    ['VT-JRB', 'G-TTNV', 'A6-EPA', '9V-MBR', 'B-LRK', 'B-18901', 'C-FGDT', 'CS-TUB', 'D-AIMA', 'EI-DEE', 'F-GZNA']);
+  assert.deepEqual([spellings('N123AB'), spellings('HL8348'), spellings('JA801A'), spellings('VT-JRB')], [['N123AB'], ['HL8348'], ['JA801A'], ['VT-JRB']]);
 });
 
 test('big planes need longer between two flights than small ones', () => {

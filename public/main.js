@@ -38,8 +38,8 @@ import { reportShapes, reportText, reportTitle } from './reports.js';
 import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import {
-  callsignsFor, countText, findPlane, flightName, habitAt, keepMine, legOf, legsIn, loadCodes, loadFlights, noneText, planFor, readFlight, readMine, readyText, sureText,
-  usualBringer, whereIsText,
+  callsignsFor, countText, findPlane, flightName, habitAt, keepMine, legOf, legsIn, loadCodes, loadFlights, noneText, planFor, readFlight, readMine, readyText, spellings,
+  sureText, usualBringer, whereIsText,
 } from './myplane.js';
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
@@ -3251,7 +3251,12 @@ async function patiently(path, params) {
 /** The plane with a registration: from adsbdb, or from the planes on air where that does not know it yet. */
 async function planeCalled(registration) {
   const same = (plane) => plane.registration?.replace('-', '') === registration.replace('-', '');
-  return (await findRegistered(registration)) ?? [...planes.values()].find(same) ?? (await patiently('/api/planes', { registration })).aircraft.find(same) ?? null;
+  const ways = spellings(registration);
+  for (const way of ways) {
+    const found = await findRegistered(way);
+    if (found) return found;
+  }
+  return [...planes.values()].find(same) ?? (await patiently('/api/planes', { registration: ways[0] })).aircraft.find(same) ?? null;
 }
 
 async function findMine({ fit = false } = {}) {
