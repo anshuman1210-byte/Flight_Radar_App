@@ -152,10 +152,14 @@ whether the plane can be there in time. It looks for the plane in this order:
 
 Airlines do not publish which plane they planned for a flight, so the third way is an estimate, and the app says how sure
 it is. It works at places that an airline serves from one to three others, since planes mostly fly back from there to
-where they came from. In a replay of one day, it named the right plane for 23 of 24 such flights and none for the other.
+where they came from. In recordings of 175 planes, it named the right plane for 56 of 59 such flights, and none for the other
+three.
 At an airline's home airport, any of its planes could be the one. There the app says so, and shows the plane once it
 sends your flight's number, from about when it leaves the gate. In a sample of 53 stops at such airports, only 3 planes flew back
 to where they had come from.
+
+When the plane can be ready goes by its size, since big ones stand longer between two flights. Landing times are estimates too:
+in the same recordings, most were within 10 minutes of the real one.
 
 For a flight on another day, enter the time as well. For one that should have left already, the app says whether it is known to
 have flown.

@@ -33,7 +33,7 @@ import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, remov
 import { KEYS, shortcutOf } from '../public/keys.js';
 import {
   callsignsFor, countText, findPlane, flightMinutes, flightName, flightsIn, flightsTo, flownOf, habitAt, keepMine, legOf, noneText, planFor, readFlight, readMine, readyText, returnOf,
-  sureText, usualBringer, whereIsText,
+  sureText, turnOf, usualBringer, whereIsText,
 } from '../public/myplane.js';
 import { metresToLine, signLayers, spotText } from '../public/apron.js';
 import { bumpsText, findBumps, heightAt, indexOf, placesAhead, stretches } from '../public/bumps.js';
@@ -1666,7 +1666,7 @@ test('a plane\'s day is told from its paths: done, now, still to do, and ready w
   const plan = planFor({ flight: homeward, flights: NET, live, leg: found.leg, how: 'inbound', track, airports: PORTS, now: NOW });
   assert.deepEqual(plan.done.map(({ callsign, from, to }) => [callsign, from.iata, to.iata]), [['UAE2', 'LHR', 'DXB']]);
   assert.deepEqual([plan.flying, plan.next, plan.current.to], [true, [], MAA]);
-  assert.equal(plan.ready, plan.current.lands + 45 * 60_000);
+  assert.equal(plan.ready, plan.current.lands + 40 * 60_000);
   assert.match(whereIsText('A6-EPA', plan, 'EK542', NOW), /^A6-EPA is flying from Dubai to Chennai as EK542\. It lands about .+ there\.$/);
   assert.match(readyText(plan, homeward, NOW), /^At the earliest it is ready for your flight about .+ min before you leave\.$/);
   assert.match(readyText(plan, { ...homeward, leaves: NOW + HOUR }, NOW), / after you should leave\. Your flight may be late\.$/);
@@ -1708,6 +1708,13 @@ test('an airport out of sight on an earlier flight comes from the list of flight
   assert.deepEqual(flown(sea, MAA, 'UAE77777'), [null, 'VOMM', false]);
   assert.deepEqual(flown(sea, MAA, 'SIA542'), [null, 'VOMM', false]); // the same number at another airline
   assert.deepEqual(flown(sea, MAA, ''), [null, 'VOMM', false]);
+});
+
+test('big planes need longer between two flights than small ones', () => {
+  assert.deepEqual(['B77W', 'A359', 'A310', 'A319', 'A21N', 'B738', 'AT76', 'DH8D', null, undefined].map(turnOf), [75, 75, 75, 40, 40, 40, 20, 20, 40, 40]);
+  const coming = (type) => ({ ...between('UAE542', DXB, MAA, 0.8), type });
+  const ready = (type) => planFor({ flight: homeward, flights: NET, live: coming(type), leg: legOf(coming(type), NET.get('542'), BY, NOW), how: 'typed', track: null, airports: PORTS, now: NOW }).ready;
+  assert.equal(ready('B77W') - ready('AT76'), 55 * 60_000);
 });
 
 test('a flight that is over is not taken for one to come', () => {

@@ -8,7 +8,13 @@ import { flightCode } from './logbook.js';
 import { AT_ONCE, placeName } from './routes.js';
 import { lengthText, whenThere } from './clock.js';
 
-export const TURN = 45; // minutes a plane stands between two flights, at the least: only 1 of 20 did less in a sample of 131
+const WIDE = /^(A30|A310|A33|A34|A35|A38|B74|B76|B77|B78|IL96|MD11)/;
+const PROPS = /^(AT[47]|DH8|SF34|SB20|D328|E120|JS[34]|L410|B190|SW4)/;
+/**
+ * Minutes a plane stands between landing and its next flight, at the least. Big ones take longer to empty, clean and fill.
+ * Of 177 recorded stops, counted from landing to take-off, only 1 was shorter than this.
+ */
+export const turnOf = (type) => (WIDE.test(type) ? 75 : PROPS.test(type) ? 20 : 40);
 const CRUISE = 470; // knots, for a guess at how long a flight takes: this fitted 58 recorded flights about best
 const EXTRA = 20; // minutes for take-off, climb and landing
 const SOON = 14 * 60; // minutes before departure from which a plane that lands may be the one
@@ -200,8 +206,9 @@ export function findPlane(planes, flights, flight, byCode, now, kept = null) {
     const near = back && Math.abs(found.number - number) === 1;
     const gap = leaves === null ? null : (leaves - found.leg.lands) / MINUTE;
     if (gap !== null && (gap < -LATE || gap > SOON)) return [];
-    const wait = gap === null ? (found.leg.lands - now) / MINUTE / 4 : gap < TURN ? (TURN - gap) * 2 : Math.max(0, gap - 240) / 2;
-    return [{ ...found, back, pair, near, gap, soon: gap !== null && gap < TURN - 15, score: (back ? 0 : 300) + (pair ? 0 : near ? 60 : 120) + wait }];
+    const turn = turnOf(found.plane.type);
+    const wait = gap === null ? (found.leg.lands - now) / MINUTE / 4 : gap < turn ? (turn - gap) * 2 : Math.max(0, gap - 240) / 2;
+    return [{ ...found, back, pair, near, gap, soon: gap !== null && gap < turn * 0.75, score: (back ? 0 : 300) + (pair ? 0 : near ? 60 : 120) + wait }];
   }).sort((a, b) => a.score - b.score);
   // A plane that goes back under another number is for another flight. The one for this flight may be parked and silent, or
   // not on its way yet. The same goes for planes that come too late, unless the number says that the flight waits for them.
@@ -299,10 +306,11 @@ export function planFor({ flight, flights, live, leg, how, track, airports, now 
   const at = current?.to ?? parked;
   const names = { after: live?.callsign?.slice(3), before: flight.number, home: flight.to.icao };
   const next = own || missed ? [] : at ? flightsTo(flights, at.icao, flight.from.icao, names) : null;
-  let ready = current ? current.lands + TURN * MINUTE : parked ? Math.max(now, (done.at(-1)?.landed ?? now) + TURN * MINUTE) : null;
+  const turn = turnOf(live?.type ?? track?.type);
+  let ready = current ? current.lands + turn * MINUTE : parked ? Math.max(now, (done.at(-1)?.landed ?? now) + turn * MINUTE) : null;
   const byCode = new Map(airports.map((airport) => [airport.icao, airport]));
   if (!next || own || missed) ready = null;
-  else for (const { from, to } of next) ready += (flightMinutes(byCode.get(from), byCode.get(to)) + TURN) * MINUTE;
+  else for (const { from, to } of next) ready += (flightMinutes(byCode.get(from), byCode.get(to)) + turn) * MINUTE;
   return { done, current, flying, here: parked, onGround: Boolean(live?.onGround), seen: live ? now : last && last.time * 1000, next, ready, own, over, missed, moved: moved || Boolean(!live && leg?.state === 'landed' && here && here !== leg.to) };
 }
 
@@ -369,7 +377,7 @@ export function noneText({ name, airline: letters, from, leaves }, airline, brin
   const flight = bringer.number ? `as ${flightName(letters + bringer.number, codes)} from ${cityOf(start)}` : `from ${cityOf(start)}`;
   const coming = `The plane most likely comes ${flight}, but none is seen on its way now.`;
   if (leaves === null) return `${coming} Enter when you leave to see when it should start.`;
-  const by = leaves - (TURN + flightMinutes(start, from)) * MINUTE;
+  const by = leaves - (turnOf(null) + flightMinutes(start, from)) * MINUTE; // no plane yet, so no type
   return now < by
     ? `${coming} To be on time it has to leave ${cityOf(start)} by about ${whenThere(start.zone, Math.round(by / 5 / MINUTE) * 5 * MINUTE, now)} there. Look again after that.`
     : `${coming} It may be out of reach of the receivers, or have landed at ${cityOf(from)} already: parked planes switch off their signal.`;
