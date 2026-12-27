@@ -1260,8 +1260,8 @@ function showStrip() {
 // ---- Height and speed graphs ----
 
 const GRAPHS = {
-  height: { words: (metres) => heightText(metres, unitsNow().height === 'ft' ? 100 : 50) },
-  speed: { words: (speed) => speedText({ speed }) },
+  height: { measure: heightOf, words: (metres) => heightText(metres, unitsNow().height === 'ft' ? 100 : 50) },
+  speed: { measure: speedOf, words: (speed) => speedText({ speed }) },
 };
 let pointedAt = null; // how far along the graphs the reader is pointing, from 0 to 1
 
