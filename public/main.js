@@ -2392,7 +2392,7 @@ try {
   const saved = JSON.parse(storage.getItem('layers')) ?? {};
   for (const box of LAYERS) if (typeof saved[box.id] === 'boolean') box.checked = saved[box.id];
 } catch {}
-$('air-layers').open = Boolean($('air-layers').querySelector(':checked'));
+$('air-layers').open = Boolean($('air-layers').querySelector('input:checked')); // the chart in the list is ":checked" too
 $('layers').addEventListener('change', () => {
   try {
     storage.setItem('layers', JSON.stringify(Object.fromEntries(LAYERS.map((box) => [box.id, box.checked]))));
