@@ -1530,7 +1530,8 @@ test('a time on the clocks of another place is the right moment, also where cloc
   assert.match(whenThere('Asia/Kolkata', now + 3_600_000, now), /^0?2:30(\sAM)?$/);
   assert.match(whenThere('Asia/Kolkata', now - 2 * 3_600_000, now), / yesterday$/);
   assert.match(whenThere('Asia/Kolkata', now + 24 * 3_600_000, now), / tomorrow$/);
-  assert.match(whenThere('Asia/Kolkata', now + 72 * 3_600_000, now), / on /);
+  assert.match(whenThere('Asia/Kolkata', now + 72 * 3_600_000, now), / on \w+day$/);
+  assert.match(whenThere('Asia/Kolkata', now + 10 * 24 * 3_600_000, now), / on .*\d/); // the day of the week could be either
 });
 
 // Chennai is served from Dubai only, Dubai from everywhere, and Bengaluru from two places.
@@ -1707,6 +1708,37 @@ test('an airport out of sight on an earlier flight comes from the list of flight
   assert.deepEqual(flown(sea, MAA, 'UAE77777'), [null, 'VOMM', false]);
   assert.deepEqual(flown(sea, MAA, 'SIA542'), [null, 'VOMM', false]); // the same number at another airline
   assert.deepEqual(flown(sea, MAA, ''), [null, 'VOMM', false]);
+});
+
+test('a flight that is over is not taken for one to come', () => {
+  const past = { ...homeward, leaves: NOW - 14 * HOUR };
+  const track = { earlier: [trip('UAE542', DXB, MAA, -20, -16), trip('UAE543', MAA, DXB, -14, -10)], callsign: 'UAE3', path: [at(DXB, -3), at(DXB, -2.9, false)] };
+  const live = between('UAE3', DXB, LHR, 0.4);
+  const plan = planFor({ flight: past, flights: NET, live, leg: legOf(live, NET.get('3'), BY, NOW), how: 'typed', track, airports: PORTS, now: NOW });
+  assert.deepEqual([plan.over, plan.missed, plan.done.length, plan.done.at(-1).to, plan.next, plan.ready], [true, false, 2, DXB, [], null]);
+  assert.equal(countText(plan, past), 'Your flight has landed');
+  assert.equal(readyText(plan, past, NOW), '');
+  assert.equal(sureText({ how: 'typed', sure: 'certain', over: plan.over }, past, 'Emirates', 'always'), 'This plane flew EK543.');
+  assert.match(whereIsText('A6-EPA', plan, 'EK3', NOW), /^A6-EPA is flying from Dubai to London as EK3\./); // where it is by now
+
+  // Remembered as parked before that flight, and silent since: later signals count for more.
+  const kept = { from: DXB, to: MAA, state: 'landed', start: null, lands: NOW - 16 * HOUR };
+  const later = (path, flight = past) => planFor({ flight, flights: NET, live: null, leg: kept, how: 'inbound', track: { ...track, path }, airports: PORTS, now: NOW });
+  const stands = later([at(DXB, -3), at(DXB, -2.9)]);
+  assert.deepEqual([stands.here, stands.over, stands.moved], [DXB, true, true]);
+  const air = [at(DXB, -3), { ...at(DXB, -2, false), lon: 50 }];
+  assert.deepEqual([later(air).here, later(air).moved, later(air).over], [null, true, true]);
+  const waiting = planFor({ flight: homeward, flights: NET, live: null, leg: { ...kept, lands: NOW - HOUR }, how: 'inbound', track: { callsign: 'UAE542', path: [at(DXB, -5), { ...at(MAA, -1.2, false), lat: 14 }] }, airports: PORTS, now: NOW });
+  assert.deepEqual([waiting.here, waiting.moved], [MAA, false]); // the last minutes before landing were out of sight
+
+  // Yesterday's flight of the same number is not the one of today.
+  const today = planFor({ flight: homeward, flights: NET, live, leg: legOf(live, NET.get('3'), BY, NOW), how: 'typed', track, airports: PORTS, now: NOW });
+  assert.deepEqual([today.over, today.missed, today.done.length], [false, false, 2]);
+
+  // Another plane flew it, or nobody saw who.
+  const other = planFor({ flight: past, flights: NET, live, leg: legOf(live, NET.get('3'), BY, NOW), how: 'typed', track: null, airports: PORTS, now: NOW });
+  assert.deepEqual([other.over, other.missed, other.next, countText(other, past), readyText(other, past, NOW)], [false, true, [], 'EK543 should have left already', '']);
+  assert.match(noneText(past, 'Emirates', usualBringer(NET, past), BY, CODES, NOW), /^EK543 should have left at .+ No plane is seen flying it now\./);
 });
 
 test('the plane of a flight may come under the number on the other side, where the times fit', () => {

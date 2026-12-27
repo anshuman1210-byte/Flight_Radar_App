@@ -157,6 +157,9 @@ At an airline's home airport, any of its planes could be the one. There the app 
 sends your flight's number, from about when it leaves the gate. In a sample of 53 stops at such airports, only 3 planes flew back
 to where they had come from.
 
+For a flight on another day, enter the time as well. For one that should have left already, the app says whether it is known to
+have flown.
+
 The panel lists the flights the plane did in the past day, the one it is on and those still to come. The map draws them and
 rings the plane. Where an earlier flight began or ended out of sight of the receivers, the airport comes from the list of the
 airline's flights.
