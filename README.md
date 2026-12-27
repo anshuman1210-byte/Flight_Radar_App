@@ -54,6 +54,15 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Keyboard shortcuts: press ? for the list
 - Can be installed as an app on phones and computers
 
+## Where things are
+
+- The box at the top left has the search and the tools. A tool opens in place of the list, and its name leads back. On
+  phones, the tools are one row to swipe through.
+- "Map layers" at the bottom right switches airports, weather, airspace and more on or off. "Settings" has the labels,
+  place names, units and colours.
+- The panel of a flight or an airport shows the main facts. "More details" adds the wind, graphs and earlier flights, or
+  the runways, forecast and radio frequencies. The app remembers which you prefer.
+
 ## Run it on your computer
 
 Needs Node 22.19 or newer.
@@ -67,7 +76,7 @@ Then open http://localhost:5178. Run `npm test` for the tests.
 
 ## Install it as an app
 
-In Chrome and Edge, use "Install as an app" in the map key. On an iPhone or iPad, open the online version in
+In Chrome and Edge, use "Install as an app" in the settings. On an iPhone or iPad, open the online version in
 Safari, then use Share and "Add to Home Screen". The app opens without a connection too, but planes need one.
 
 Installing needs `localhost` or an `https` address, so for a phone, put the map online first.
