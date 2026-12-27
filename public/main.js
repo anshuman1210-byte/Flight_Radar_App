@@ -65,7 +65,7 @@ const $ = (id) => document.getElementById(id);
 const MOST = 40; // planes to list at once
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const smallMap = () => Math.min(innerWidth, innerHeight) <= 560; // the map key would hide much of it
+const smallMap = () => Math.min(innerWidth, innerHeight) <= 560; // the map layers would hide much of it
 
 const embedded = 'embed' in document.documentElement.dataset; // the small map on another website, which keeps nothing
 let storage = null; // stays empty in browsers set to block it
@@ -920,9 +920,10 @@ function select(id) {
 function foldLists() {
   const panel = document.querySelector('.strip:not([hidden])');
   if (!panel) return;
-  const top = panel.getBoundingClientRect().top - 120; // it grows once the wind and graphs arrive
-  if (document.querySelector('.finder').getBoundingClientRect().bottom < top) return;
-  for (const id of ['mine', 'filters', 'summary', 'world', 'versus', 'near', 'watch', 'places', 'between', 'measure']) $(id).open = false;
+  const { left, top } = panel.getBoundingClientRect();
+  const { right, bottom } = document.querySelector('.finder').getBoundingClientRect();
+  if (left > right || bottom < top - 120) return; // beside it, or above it with room to grow
+  for (const id of ['mine', 'filters', 'summary', 'world', 'versus', 'near', 'watch', 'places', 'between', 'measure', 'log']) $(id).open = false;
 }
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
@@ -1727,6 +1728,29 @@ function closeAirport() {
   showOpened(null);
 }
 $('a-close').addEventListener('click', closeAirport);
+
+/** Shows or hides what not everyone needs of a flight and an airport. The choice stays for the next ones. */
+function showMore(more) {
+  for (const [panel, button] of [['strip', 's-more'], ['airport', 'a-more']]) {
+    $(panel).classList.toggle('more', more);
+    $(button).setAttribute('aria-expanded', more);
+    $(button).textContent = more ? 'Fewer details' : 'More details';
+  }
+}
+let more = false;
+try {
+  more = storage.getItem('more') === 'yes';
+} catch {}
+showMore(more);
+for (const id of ['s-more', 'a-more']) {
+  $(id).addEventListener('click', () => {
+    more = !more;
+    showMore(more);
+    try {
+      storage.setItem('more', more ? 'yes' : 'no');
+    } catch {}
+  });
+}
 
 // ---- Full-screen boards of airports and flights ----
 
@@ -3327,8 +3351,8 @@ async function findMine({ fit = false } = {}) {
     }
     mineSay(notes.filter(Boolean).join(' '));
     $('m-buttons').hidden = false;
-    const list = $('m-ask').parentElement;
-    list.scrollTop += $('m-ask').getBoundingClientRect().bottom - list.getBoundingClientRect().top; // past the boxes, to the answer
+    const name = $('mine').querySelector('summary').getBoundingClientRect(); // it stays at the top
+    document.querySelector('.tools').scrollTop += $('m-ask').getBoundingClientRect().bottom - name.bottom; // past the boxes, to the answer
     showMine(fit);
   } catch (error) {
     if (passed()) return;
@@ -3605,7 +3629,16 @@ function showNear() {
   if (focused) $('near').querySelector(`[data-near="${CSS.escape(focused)}"]`)?.focus();
 }
 $('near').addEventListener('toggle', showNear);
-for (const list of document.querySelectorAll('.finder details')) list.addEventListener('toggle', () => list.open && foldCredits());
+const TOOLS = [...document.querySelectorAll('.tools > details')];
+const SIDE = [$('key'), $('settings')];
+for (const box of [...TOOLS, ...SIDE]) {
+  box.addEventListener('toggle', () => {
+    if (!box.open) return;
+    box.parentElement.scrollTop = box.scrollTop = 0;
+    foldCredits();
+    if (smallMap()) for (const other of TOOLS.includes(box) ? SIDE : TOOLS) other.open = false; // there is no room for both
+  });
+}
 
 // ---- Status and key ----
 
@@ -3679,8 +3712,13 @@ function showStatus() {
 function showUnits() {
   $('bands').replaceChildren(...BANDS.map(({ label, color }) => {
     const item = document.createElement('li');
-    const swatch = document.createElement('i');
-    swatch.style.background = color;
+    const swatch = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    swatch.setAttribute('viewBox', '-15 -16 30 32');
+    swatch.setAttribute('aria-hidden', true);
+    shape.setAttribute('d', SHAPES.jet);
+    shape.setAttribute('fill', color);
+    swatch.append(shape);
     item.append(swatch, label());
     return item;
   }));
@@ -3741,8 +3779,6 @@ $('labels').addEventListener('change', () => {
   } catch {}
   draw();
 });
-if (smallMap()) $('key').open = false;
-$('key').addEventListener('toggle', () => $('key').open && foldCredits());
 $('ground').addEventListener('change', () => {
   draw();
   showStatus();
@@ -3762,6 +3798,7 @@ function showAll() {
   if (!map.isMoving()) keepClear();
   if (endCockpit) showCockpit();
   loadFar();
+  $('layers-on').textContent = `${LAYERS.filter((box) => box.checked).length} on`;
 }
 setInterval(showAll, 1000);
 

@@ -10,7 +10,7 @@ export const KEYS = [
   { key: 'V', does: 'See its 3D view', press: ['look'] },
   { key: 'G', does: 'Show the gates of the open airport', press: ['a-plan'] },
   { key: 'S', does: 'Save the open flight or airport', press: ['save', 'a-save'] },
-  { key: 'M', does: 'Open or close the map key' },
+  { key: 'M', does: 'Open or close the map layers' },
   { key: 'E', does: 'Round or flat Earth', press: ['show-globe'], hidden: true },
   { key: 'R', does: 'Distance rings', press: ['show-rings'], hidden: true },
   { key: 'P', does: 'Satellite photos', press: ['show-photos'], hidden: true },

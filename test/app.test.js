@@ -1963,3 +1963,15 @@ test('distance rings are as far away as they say, and fit the map', () => {
   const there = placeFrom({ lat: 0, lon: 179.5 }, 90, 60);
   assert.ok(Math.abs(there.lat) < 1e-9 && Math.abs(there.lon + 179.5) < 0.01);
 });
+
+test('every icon of a button is drawn, and at the place where the style looks for it', async () => {
+  const [page, style, drawn] = await Promise.all(['index.html', 'style.css', 'ui.svg'].map((name) => readFile(new URL(`../public/${name}`, import.meta.url), 'utf8')));
+  const tiles = [...drawn.matchAll(/<path id="([^"]+)" transform="translate\((\d+)\)"/g)].map(([, name, x]) => [name, Number(x) / 24]);
+  const places = new Map([...style.matchAll(/\[data-icon='([^']+)'\] \{ --tile: (\d+); \}/g)].map(([, name, tile]) => [name, Number(tile)]));
+  assert.deepEqual(tiles.map(([, tile]) => tile), [...tiles.keys()]);
+  assert.match(drawn, new RegExp(`viewBox="0 0 ${tiles.length * 24} 24"`));
+  for (const name of new Set([...page.matchAll(/data-icon="([^"]+)"/g)].map((found) => found[1]))) {
+    assert.equal(places.get(name), new Map(tiles).get(name), name);
+    assert.ok(places.has(name), name);
+  }
+});

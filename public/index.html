@@ -28,229 +28,229 @@
         <input id="query" type="search" placeholder="Find a flight or airport" autocomplete="off" spellcheck="false" />
       </form>
       <div id="results" hidden></div>
-      <details id="mine" name="tools">
-        <summary>Where is my plane?</summary>
-        <div class="summary">
-          <p>Enter a flight you will take. This finds the plane for it, where that is now, and what it has to fly before.</p>
-          <form id="m-ask" class="add log">
-            <label>Flight or callsign
-              <input id="m-flight" placeholder="Like EK544" maxlength="10" autocomplete="off" spellcheck="false" required />
-            </label>
-            <label>Registration, if known
-              <input id="m-plane" placeholder="Like A6-EPA" maxlength="10" autocomplete="off" spellcheck="false" />
-            </label>
-            <label>Day you leave
-              <input id="m-day" type="date" />
-            </label>
-            <label>Time there, if known
-              <input id="m-time" type="time" />
-            </label>
-            <label id="m-parts" class="wide" hidden>Your part of this flight
-              <select id="m-part"></select>
-            </label>
-            <label class="m-end" hidden>From
-              <input id="m-from" placeholder="Like MAA" autocomplete="off" />
-            </label>
-            <label class="m-end" hidden>To
-              <input id="m-to" placeholder="Like DXB" autocomplete="off" />
-            </label>
-            <button>Find my plane</button>
-          </form>
-          <p id="m-note" aria-live="polite" hidden></p>
-          <div id="m-answer" hidden>
-            <p id="m-where"></p>
-            <p id="m-sure"></p>
-            <h3 id="m-count"></h3>
-            <ol id="m-legs"></ol>
-            <p id="m-ready"></p>
-          </div>
-          <div id="m-more" hidden>
-            <h3>Could be one of these, among others</h3>
-            <ul id="m-others"></ul>
-          </div>
-          <div id="m-buttons" class="pair" hidden>
-            <button id="m-show" type="button">Show the plane</button>
-            <button id="m-again" type="button">Check again</button>
-            <button id="m-forget" type="button">Forget this flight</button>
-          </div>
-        </div>
-      </details>
-      <details id="filters" name="tools">
-        <summary>Filters</summary>
-        <form id="filter-form">
-          <label class="wide">Airline, aircraft type or registration
-            <input name="text" list="airlines" placeholder="Like IndiGo, A320 or VT-" autocomplete="off" spellcheck="false" />
-          </label>
-          <datalist id="airlines"></datalist>
-          <label class="wide">Kind of aircraft
-            <select name="kind">
-              <option value="">All</option>
-              <option value="jet">Airliners and jets</option>
-              <option value="light">Light aircraft</option>
-              <option value="rotor">Helicopters</option>
-            </select>
-          </label>
-          <label>Lowest, <span data-unit="height"></span> <input name="lowest" type="number" min="0" step="any" inputmode="numeric" /></label>
-          <label>Highest, <span data-unit="height"></span> <input name="highest" type="number" min="0" step="any" inputmode="numeric" /></label>
-          <label>Slowest, <span data-unit="speed"></span> <input name="slowest" type="number" min="0" step="any" inputmode="numeric" /></label>
-          <label>Fastest, <span data-unit="speed"></span> <input name="fastest" type="number" min="0" step="any" inputmode="numeric" /></label>
-          <button class="wide" type="reset">Clear filters</button>
-        </form>
-      </details>
-      <details id="replay" name="tools">
-        <summary>Replay</summary>
-        <div class="replay">
-          <input id="r-time" type="range" aria-label="Moment to show" />
-          <p id="r-clock"></p>
-          <button id="r-play" type="button">Play</button>
-          <button id="r-live" type="button">Back to live</button>
-        </div>
-      </details>
-      <details id="summary" name="tools">
-        <summary>What's in view</summary>
-        <div class="summary">
-          <p id="v-none">No aircraft here right now.</p>
-          <h3>Busiest airlines</h3>
-          <ul id="v-airlines"></ul>
-          <h3>Commonest aircraft</h3>
-          <ul id="v-types"></ul>
-          <h3>Records</h3>
-          <ul id="v-records"></ul>
-          <h3>Flying in circles</h3>
-          <ul id="v-circles"></ul>
-          <p id="v-circles-none">None spotted yet. It takes a few minutes of watching.</p>
-        </div>
-      </details>
-      <details id="world" name="tools">
-        <summary>Around the world</summary>
-        <div class="summary">
-          <button id="w-surprise" type="button">Surprise me with a flight</button>
-          <select id="w-list" aria-label="Planes to list"></select>
-          <p id="w-note" aria-live="polite"></p>
-          <ul id="w-planes"></ul>
-        </div>
-      </details>
-      <details id="versus" name="tools">
-        <summary>Compare flights</summary>
-        <div class="summary">
-          <p id="k-note"></p>
-          <table id="k-table" hidden>
-            <thead><tr><th scope="col">Flight</th><th scope="col">Height</th><th scope="col">Speed</th><td></td></tr></thead>
-            <tbody id="k-rows"></tbody>
-          </table>
-          <div id="k-graphs" hidden>
-            <div class="graph">
-              <p id="k-height-text"></p>
-              <svg id="k-height" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><g></g><line y1="0" y2="40" /></svg>
+      <div class="tools">
+        <details id="mine" name="tools">
+          <summary data-icon="ticket">Where is my plane?</summary>
+          <div class="summary">
+            <p>Enter a flight you will take. This finds the plane for it, where that is now, and what it has to fly before.</p>
+            <form id="m-ask" class="add log">
+              <label>Flight or callsign
+                <input id="m-flight" placeholder="Like EK544" maxlength="10" autocomplete="off" spellcheck="false" required />
+              </label>
+              <label>Registration, if known
+                <input id="m-plane" placeholder="Like A6-EPA" maxlength="10" autocomplete="off" spellcheck="false" />
+              </label>
+              <label>Day you leave
+                <input id="m-day" type="date" />
+              </label>
+              <label>Time there, if known
+                <input id="m-time" type="time" />
+              </label>
+              <label id="m-parts" class="wide" hidden>Your part of this flight
+                <select id="m-part"></select>
+              </label>
+              <label class="m-end" hidden>From
+                <input id="m-from" placeholder="Like MAA" autocomplete="off" />
+              </label>
+              <label class="m-end" hidden>To
+                <input id="m-to" placeholder="Like DXB" autocomplete="off" />
+              </label>
+              <button>Find my plane</button>
+            </form>
+            <p id="m-note" aria-live="polite" hidden></p>
+            <div id="m-answer" hidden>
+              <p id="m-where"></p>
+              <p id="m-sure"></p>
+              <h3 id="m-count"></h3>
+              <ol id="m-legs"></ol>
+              <p id="m-ready"></p>
             </div>
-            <div class="graph">
-              <p id="k-speed-text"></p>
-              <svg id="k-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><g></g><line y1="0" y2="40" /></svg>
+            <div id="m-more" hidden>
+              <h3>Could be one of these, among others</h3>
+              <ul id="m-others"></ul>
+            </div>
+            <div id="m-buttons" class="pair" hidden>
+              <button id="m-show" type="button">Show the plane</button>
+              <button id="m-again" type="button">Check again</button>
+              <button id="m-forget" type="button">Forget this flight</button>
             </div>
           </div>
-        </div>
-      </details>
-      <details id="near" name="tools">
-        <summary>Planes near you</summary>
-        <div class="summary">
-          <p id="n-note">Shows the planes in the sky around you, and where to look.</p>
-          <div class="pair">
-            <button id="n-here" type="button">Use my location</button>
-            <button id="n-middle" type="button">Use map centre</button>
+        </details>
+        <details id="log" name="tools">
+          <summary data-icon="book">Your flights</summary>
+          <div class="summary">
+            <p id="l-totals">Keep a list of flights you have taken, on this device only.</p>
+            <form id="l-form" class="add log">
+              <input id="l-from" aria-label="From" placeholder="From, like MAA" autocomplete="off" required />
+              <input id="l-to" aria-label="To" placeholder="To, like DXB" autocomplete="off" required />
+              <input id="l-day" type="date" aria-label="Date" min="1920-01-01" required />
+              <input id="l-flight" aria-label="Flight number, if you know it" placeholder="Flight number" maxlength="10" autocomplete="off" spellcheck="false" />
+              <button>Add</button>
+            </form>
+            <p id="l-note" aria-live="polite" hidden></p>
+            <ul id="l-list" class="removable"></ul>
+            <div class="pair">
+              <button id="l-save" type="button">Save as a file</button>
+              <button id="l-open" type="button">Open a file</button>
+            </div>
+            <input id="l-file" type="file" accept=".csv,text/csv" aria-label="File with flights" hidden />
           </div>
-          <svg id="n-sky" viewBox="-112 -112 224 224" role="img" aria-label="The sky above, with north at the top" hidden>
-            <circle r="100" /><circle r="66.7" /><circle r="33.3" /><path d="M-100 0H100M0-100V100" />
-            <text y="-103">N</text><text x="107" y="3">E</text><text y="110">S</text><text x="-107" y="3">W</text>
-            <g id="n-dots"></g>
-          </svg>
-          <p id="n-caption" class="caption" hidden>The middle is straight up, the edge is the horizon.</p>
-          <ul id="n-planes"></ul>
-        </div>
-      </details>
-      <details id="watch" name="tools">
-        <summary>Alerts</summary>
-        <div class="summary">
-          <p>Points out planes in the air around the map from any of these.</p>
-          <form id="x-form" class="add">
-            <input id="x-text" list="airlines" aria-label="Airline, aircraft type or registration" placeholder="Like Emirates or A380" maxlength="80" autocomplete="off" spellcheck="false" />
-            <button>Add</button>
+        </details>
+        <details id="filters" name="tools">
+          <summary data-icon="funnel">Filters</summary>
+          <form id="filter-form">
+            <label class="wide">Airline, aircraft type or registration
+              <input name="text" list="airlines" placeholder="Like IndiGo, A320 or VT-" autocomplete="off" spellcheck="false" />
+            </label>
+            <datalist id="airlines"></datalist>
+            <label class="wide">Kind of aircraft
+              <select name="kind">
+                <option value="">All</option>
+                <option value="jet">Airliners and jets</option>
+                <option value="light">Light aircraft</option>
+                <option value="rotor">Helicopters</option>
+              </select>
+            </label>
+            <label>Lowest, <span data-unit="height"></span> <input name="lowest" type="number" min="0" step="any" inputmode="numeric" /></label>
+            <label>Highest, <span data-unit="height"></span> <input name="highest" type="number" min="0" step="any" inputmode="numeric" /></label>
+            <label>Slowest, <span data-unit="speed"></span> <input name="slowest" type="number" min="0" step="any" inputmode="numeric" /></label>
+            <label>Fastest, <span data-unit="speed"></span> <input name="fastest" type="number" min="0" step="any" inputmode="numeric" /></label>
+            <button class="wide" type="reset">Clear filters</button>
           </form>
-          <ul id="x-list" class="removable"></ul>
-          <label id="x-messages" hidden><input id="x-notify" type="checkbox" /> Send me notifications while this page is out of sight</label>
-          <p id="x-note" aria-live="polite" hidden></p>
-        </div>
-      </details>
-      <details id="places" name="tools">
-        <summary>Saved places</summary>
-        <div class="summary">
-          <p>Keeps this part of the map under a name, on this device only.</p>
-          <form id="m-form" class="add">
-            <input id="m-name" aria-label="Name for this part of the map" maxlength="40" autocomplete="off" />
-            <button>Save</button>
-          </form>
-          <ul id="m-list" class="removable"></ul>
-          <div class="pair">
-            <button id="m-link" type="button">Copy link</button>
-            <button id="m-embed" type="button">Copy website code</button>
+        </details>
+        <details id="watch" name="tools">
+          <summary data-icon="bell">Alerts</summary>
+          <div class="summary">
+            <p>Points out planes in the air around the map from any of these.</p>
+            <form id="x-form" class="add">
+              <input id="x-text" list="airlines" aria-label="Airline, aircraft type or registration" placeholder="Like Emirates or A380" maxlength="80" autocomplete="off" spellcheck="false" />
+              <button>Add</button>
+            </form>
+            <ul id="x-list" class="removable"></ul>
+            <label id="x-messages" hidden><input id="x-notify" type="checkbox" /> Send me notifications while this page is out of sight</label>
+            <p id="x-note" aria-live="polite" hidden></p>
           </div>
-          <p>The code puts this view on another website as a small live map.</p>
-        </div>
-      </details>
-      <details id="between" name="tools">
-        <summary>Between airports</summary>
-        <div class="summary">
-          <p>Planes in the air now between two airports. Enter a city or a code for each.</p>
-          <form id="r-form" class="add">
-            <input id="r-from" aria-label="One airport" placeholder="Dubai" autocomplete="off" />
-            <input id="r-to" aria-label="The other airport" placeholder="LHR" autocomplete="off" />
-            <button>Find</button>
-          </form>
-          <p id="r-note" aria-live="polite" hidden></p>
-          <div id="r-flights"></div>
-        </div>
-      </details>
-      <details id="measure" name="tools">
-        <summary>Measure distance</summary>
-        <div class="summary">
-          <p id="d-note" aria-live="polite"></p>
-          <ul id="d-legs"></ul>
-          <div class="pair">
-            <button id="d-undo" type="button">Undo</button>
-            <button id="d-clear" type="button">Clear</button>
+        </details>
+        <details id="summary" name="tools">
+          <summary data-icon="eye">What's in view</summary>
+          <div class="summary">
+            <p id="v-none">No aircraft here right now.</p>
+            <h3>Busiest airlines</h3>
+            <ul id="v-airlines"></ul>
+            <h3>Commonest aircraft</h3>
+            <ul id="v-types"></ul>
+            <h3>Records</h3>
+            <ul id="v-records"></ul>
+            <h3>Flying in circles</h3>
+            <ul id="v-circles"></ul>
+            <p id="v-circles-none">None spotted yet. It takes a few minutes of watching.</p>
           </div>
-        </div>
-      </details>
-      <details id="log" name="tools">
-        <summary>Your flights</summary>
-        <div class="summary">
-          <p id="l-totals">Keep a list of flights you have taken, on this device only.</p>
-          <form id="l-form" class="add log">
-            <input id="l-from" aria-label="From" placeholder="From, like MAA" autocomplete="off" required />
-            <input id="l-to" aria-label="To" placeholder="To, like DXB" autocomplete="off" required />
-            <input id="l-day" type="date" aria-label="Date" min="1920-01-01" required />
-            <input id="l-flight" aria-label="Flight number, if you know it" placeholder="Flight number" maxlength="10" autocomplete="off" spellcheck="false" />
-            <button>Add</button>
-          </form>
-          <p id="l-note" aria-live="polite" hidden></p>
-          <ul id="l-list" class="removable"></ul>
-          <div class="pair">
-            <button id="l-save" type="button">Save as a file</button>
-            <button id="l-open" type="button">Open a file</button>
+        </details>
+        <details id="near" name="tools">
+          <summary data-icon="radar">Planes near you</summary>
+          <div class="summary">
+            <p id="n-note">Shows the planes in the sky around you, and where to look.</p>
+            <div class="pair">
+              <button id="n-here" type="button">Use my location</button>
+              <button id="n-middle" type="button">Use map centre</button>
+            </div>
+            <svg id="n-sky" viewBox="-112 -112 224 224" role="img" aria-label="The sky above, with north at the top" hidden>
+              <circle r="100" /><circle r="66.7" /><circle r="33.3" /><path d="M-100 0H100M0-100V100" />
+              <text y="-103">N</text><text x="107" y="3">E</text><text y="110">S</text><text x="-107" y="3">W</text>
+              <g id="n-dots"></g>
+            </svg>
+            <p id="n-caption" class="caption" hidden>The middle is straight up, the edge is the horizon.</p>
+            <ul id="n-planes"></ul>
           </div>
-          <input id="l-file" type="file" accept=".csv,text/csv" aria-label="File with flights" hidden />
-        </div>
-      </details>
+        </details>
+        <details id="world" name="tools">
+          <summary data-icon="globe">Around the world</summary>
+          <div class="summary">
+            <button id="w-surprise" type="button">Surprise me with a flight</button>
+            <select id="w-list" aria-label="Planes to list"></select>
+            <p id="w-note" aria-live="polite"></p>
+            <ul id="w-planes"></ul>
+          </div>
+        </details>
+        <details id="between" name="tools">
+          <summary data-icon="hop">Between airports</summary>
+          <div class="summary">
+            <p>Planes in the air now between two airports. Enter a city or a code for each.</p>
+            <form id="r-form" class="add">
+              <input id="r-from" aria-label="One airport" placeholder="Dubai" autocomplete="off" />
+              <input id="r-to" aria-label="The other airport" placeholder="LHR" autocomplete="off" />
+              <button>Find</button>
+            </form>
+            <p id="r-note" aria-live="polite" hidden></p>
+            <div id="r-flights"></div>
+          </div>
+        </details>
+        <details id="versus" name="tools">
+          <summary data-icon="swap">Compare flights</summary>
+          <div class="summary">
+            <p id="k-note"></p>
+            <table id="k-table" hidden>
+              <thead><tr><th scope="col">Flight</th><th scope="col">Height</th><th scope="col">Speed</th><td></td></tr></thead>
+              <tbody id="k-rows"></tbody>
+            </table>
+            <div id="k-graphs" hidden>
+              <div class="graph">
+                <p id="k-height-text"></p>
+                <svg id="k-height" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><g></g><line y1="0" y2="40" /></svg>
+              </div>
+              <div class="graph">
+                <p id="k-speed-text"></p>
+                <svg id="k-speed" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" tabindex="0"><g></g><line y1="0" y2="40" /></svg>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details id="replay" name="tools">
+          <summary data-icon="history">Replay</summary>
+          <div class="replay">
+            <input id="r-time" type="range" aria-label="Moment to show" />
+            <p id="r-clock"></p>
+            <button id="r-play" type="button">Play</button>
+            <button id="r-live" type="button">Back to live</button>
+          </div>
+        </details>
+        <details id="places" name="tools">
+          <summary data-icon="pin">Saved places</summary>
+          <div class="summary">
+            <p>Keeps this part of the map under a name, on this device only.</p>
+            <form id="m-form" class="add">
+              <input id="m-name" aria-label="Name for this part of the map" maxlength="40" autocomplete="off" />
+              <button>Save</button>
+            </form>
+            <ul id="m-list" class="removable"></ul>
+            <div class="pair">
+              <button id="m-link" type="button">Copy link</button>
+              <button id="m-embed" type="button">Copy website code</button>
+            </div>
+            <p>The code puts this view on another website as a small live map.</p>
+          </div>
+        </details>
+        <details id="measure" name="tools">
+          <summary data-icon="ruler">Measure distance</summary>
+          <div class="summary">
+            <p id="d-note" aria-live="polite"></p>
+            <ul id="d-legs"></ul>
+            <div class="pair">
+              <button id="d-undo" type="button">Undo</button>
+              <button id="d-clear" type="button">Clear</button>
+            </div>
+          </div>
+        </details>
+      </div>
       <div id="alerts" aria-live="polite" hidden></div>
       <p id="status">Loading aircraft</p>
     </section>
 
-    <section class="legend" aria-label="Map key">
-      <details id="key" open>
-        <summary>Map key</summary>
-        <p>Height of planes and paths</p>
-        <ul id="bands"></ul>
+    <section class="legend" aria-label="Map layers and settings">
+      <details id="key" name="side">
+        <summary data-icon="layers">Map layers <span id="layers-on"></span></summary>
         <fieldset id="layers">
-          <legend>Show on the map</legend>
+          <legend class="visually-hidden">Show on the map</legend>
           <label><input id="ground" type="checkbox" checked /> Aircraft on the ground</label>
           <label><input id="show-airports" type="checkbox" checked /> Airports <svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="4" /><path d="M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z" /></svg></label>
           <label><input id="show-photos" type="checkbox" /> Satellite photos</label>
@@ -298,6 +298,9 @@
             <p id="charts-far" class="scale" hidden></p>
           </details>
         </fieldset>
+      </details>
+      <details id="settings" name="side">
+        <summary data-icon="sliders">Settings</summary>
         <label class="units">Labels
           <select id="labels"></select>
         </label>
@@ -321,6 +324,10 @@
         <button id="keys-open" type="button">Keyboard shortcuts</button>
         <button id="install" type="button" hidden>Install as an app</button>
       </details>
+      <div class="heights">
+        <p>Height of planes and paths</p>
+        <ul id="bands"></ul>
+      </div>
     </section>
 
     <section id="strip" class="strip" aria-label="Selected flight" hidden>
@@ -334,6 +341,7 @@
         </div>
         <p id="s-to" class="place"></p>
       </div>
+      <button id="close" class="x" type="button" title="Close" aria-label="Close this flight" data-icon="cross"></button>
       <figure>
         <img id="s-photo" alt="" hidden />
         <figcaption id="s-credit"></figcaption>
@@ -355,14 +363,14 @@
         <div><dt>Last signal</dt><dd id="s-seen"></dd></div>
       </dl>
       <div class="actions">
-        <button id="follow" type="button" aria-pressed="false">Follow</button>
-        <button id="save" type="button" aria-pressed="false">Save</button>
-        <button id="share" type="button">Copy link</button>
-        <button id="compare" type="button" aria-pressed="false">Compare</button>
-        <button id="look" type="button">3D view</button>
-        <button id="s-wall" type="button">Full screen</button>
-        <button id="picture" type="button">Picture</button>
-        <button id="close" type="button">Close</button>
+        <button id="follow" data-icon="target" type="button" aria-pressed="false">Follow</button>
+        <button id="save" data-icon="star" type="button" aria-pressed="false">Save</button>
+        <button id="share" data-icon="link" type="button">Copy link</button>
+        <button id="compare" data-icon="swap" type="button" aria-pressed="false">Compare</button>
+        <button id="look" data-icon="cube" type="button">3D view</button>
+        <button id="s-wall" data-icon="corners" type="button">Full screen</button>
+        <button id="picture" data-icon="camera" type="button">Picture</button>
+        <button id="s-more" type="button" aria-expanded="false" data-icon="more">More details</button>
       </div>
       <p id="s-air" class="air" hidden>
         <span id="s-air-text"></span>
@@ -393,12 +401,15 @@
     </section>
 
     <section id="airport" class="strip airport" aria-label="Selected airport" hidden>
+      <button id="a-close" class="x" type="button" title="Close" aria-label="Close this airport" data-icon="cross"></button>
       <div class="ident">
         <h2 id="a-name"></h2>
         <p id="a-place"></p>
-        <p id="a-time"></p>
-        <p id="a-sun"></p>
-        <p id="a-report"></p>
+        <div>
+          <p id="a-time"></p>
+          <p id="a-sun"></p>
+          <p id="a-report"></p>
+        </div>
       </div>
       <dl>
         <div><dt>Weather</dt><dd id="a-conditions"></dd></div>
@@ -407,11 +418,11 @@
         <div><dt>Visibility</dt><dd id="a-visibility"></dd></div>
       </dl>
       <div class="actions">
-        <button id="a-save" type="button" aria-pressed="false">Save</button>
-        <button id="a-share" type="button">Copy link</button>
-        <button id="a-plan" type="button">Gates</button>
-        <button id="a-wall" type="button">Full screen</button>
-        <button id="a-close" type="button">Close</button>
+        <button id="a-save" data-icon="star" type="button" aria-pressed="false">Save</button>
+        <button id="a-share" data-icon="link" type="button">Copy link</button>
+        <button id="a-plan" data-icon="sign" type="button">Gates</button>
+        <button id="a-wall" data-icon="corners" type="button">Full screen</button>
+        <button id="a-more" type="button" aria-expanded="false" data-icon="more">More details</button>
       </div>
       <p id="a-runways" class="air" hidden><span id="a-runway-list"></span> <span id="a-runway-wind"></span> <b id="a-runway-use" hidden></b></p>
       <div id="a-forecast" class="forecast" hidden>
