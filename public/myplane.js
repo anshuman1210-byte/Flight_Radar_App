@@ -275,10 +275,13 @@ function endsOf(from, to, stops, airports) {
 export function flownOf(track, airports, flying, stopsOf = () => []) {
   const { path = [], callsign = '', earlier = [] } = track ?? {};
   return [...earlier, ...(path.length ? [{ callsign, path, last: true }] : [])].flatMap(({ callsign: call, path: points, last }) => {
-    const to = airportAt(airports, points.at(-1));
+    const [first, end] = [points[0], points.at(-1)];
+    let [start, to] = [first, end].map((point) => airportAt(airports, point));
+    // Seen only close to one airport: the ground tells whether it left there or landed.
+    if (start && start === to && first.onGround !== end.onGround) [start, to] = end.onGround ? [null, to] : [start, null];
     const air = points.filter((p) => !p.onGround);
-    const over = !last || (to && (points.at(-1).onGround || !flying));
-    return air.length && over ? [{ callsign: call, ...endsOf(airportAt(airports, points[0]), to, stopsOf(call) || [], airports), left: points[0].time * 1000, landed: air.at(-1).time * 1000, unseen: !to }] : [];
+    const over = !last || (to && (end.onGround || !flying));
+    return air.length && over ? [{ callsign: call, ...endsOf(start, to, stopsOf(call) || [], airports), left: first.time * 1000, landed: air.at(-1).time * 1000, unseen: !to }] : [];
   });
 }
 

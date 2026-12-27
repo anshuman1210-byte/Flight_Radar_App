@@ -1705,6 +1705,11 @@ test('an airport out of sight on an earlier flight comes from the list of flight
   assert.deepEqual(flown(DXB, sea, 'UAE542'), ['OMDB', 'VOMM', true]);
   assert.deepEqual(flown(sea, sea, 'UAE542'), ['OMDB', 'VOMM', true]);
   assert.deepEqual(flown(sea, LHR, 'UAE542'), [null, 'EGLL', false]); // it landed elsewhere than listed
+  // Heard only for the last minutes before landing, or the first after take-off: that is one airport, not both.
+  const close = (callsign, path) => flownOf({ earlier: [{ callsign, path }] }, PORTS, true, (call) => NET.get(call.slice(3))).map(({ from, to, unseen }) => [from?.icao, to?.icao, unseen])[0];
+  assert.deepEqual(close('UAE542', [at(MAA, -2, false), at(MAA, -1.9)]), ['OMDB', 'VOMM', false]);
+  assert.deepEqual(close('UAE543', [at(MAA, -2), at(MAA, -1.9, false)]), ['VOMM', 'OMDB', true]);
+  assert.deepEqual(close('UAE543', [at(MAA, -2), at(MAA, -1.9, false), at(MAA, -1)]), ['VOMM', 'VOMM', false]); // it came back
   assert.deepEqual(flown(sea, MAA, 'UAE77777'), [null, 'VOMM', false]);
   assert.deepEqual(flown(sea, MAA, 'SIA542'), [null, 'VOMM', false]); // the same number at another airline
   assert.deepEqual(flown(sea, MAA, ''), [null, 'VOMM', false]);
