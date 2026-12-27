@@ -8,10 +8,17 @@ import { flightCode } from './logbook.js';
 import { AT_ONCE, placeName } from './routes.js';
 import { lengthText, whenThere } from './clock.js';
 
-export const TURN = 45; // minutes a plane stands between two flights, at the least: only 1 of 20 did less in a sample of 131
-const CRUISE = 450; // knots, for a guess at how long a flight takes
-const EXTRA = 30; // minutes for take-off, climb and landing
+const WIDE = /^(A30|A310|A33|A34|A35|A38|B74|B76|B77|B78|IL96|MD11)/;
+const PROPS = /^(AT[47]|DH8|SF34|SB20|D328|E120|JS[34]|L410|B190|SW4)/;
+/**
+ * Minutes a plane stands between landing and its next flight, at the least. Big ones take longer to empty, clean and fill.
+ * Of 177 recorded stops, counted from landing to take-off, only 1 was shorter than this.
+ */
+export const turnOf = (type) => (WIDE.test(type) ? 75 : PROPS.test(type) ? 20 : 40);
+const CRUISE = 470; // knots, for a guess at how long a flight takes: this fitted 58 recorded flights about best
+const EXTRA = 20; // minutes for take-off, climb and landing
 const SOON = 14 * 60; // minutes before departure from which a plane that lands may be the one
+const SHORT = 150; // minutes that planes stand at most where they go straight back
 const LATE = 3 * 60; // minutes after departure until which it may still be: then the flight is late
 const MINUTE = 60_000;
 
@@ -68,6 +75,13 @@ export async function loadFlights(airline) {
   return networks.get(airline);
 }
 
+/** The ways a registration may be written, the likeliest first: "VTJRB" is VT-JRB, "GTTNV" G-TTNV, and N123AB has no hyphen. */
+export function spellings(typed) {
+  if (typed.includes('-') || /^(N\d|HL\d|JA\d|UK\d)/.test(typed) || typed.length < 4) return [typed];
+  const country = /^([BDFGIM][A-Z]{3,4}|B\d{4,5}|C[FGI][A-Z]{3})$/.test(typed) ? 1 : 2;
+  return [`${typed.slice(0, country)}-${typed.slice(country)}`, typed];
+}
+
 /** Reads "EK 544", "ek0544" or "UAE544" as { airlines: ['UAE'], number: '544' }. Null for anything else. */
 export function readFlight(text, codes) {
   const code = flightCode(text);
@@ -94,21 +108,21 @@ export const flightsInto = (flights, icao) => [...flights].flatMap(([number, sto
 const numbersOn = (flights, from, to) => flightsInto(flights, to).filter((flight) => flight.from === from).map(({ number }) => number);
 
 /**
- * What to add to the number of a flight to a place to get the flight that the plane goes back as. Some airlines go out as
- * EK542 and back as EK543, others out as BA139 and back as BA138. All flights on a way tell which. Null where they do not.
+ * The number under which a plane goes back after a flight, or came in before it: one more or one less. Where an airline
+ * has flights with both numbers, the ones next to them in a row tell which: of 890 to 899, all pair up as 890 and 891 and
+ * so on, and none is left over. Else all flights on that way do. Null where it could be either.
  */
-export function returnStep(flights, home, away) {
-  const out = numbersOn(flights, home, away);
-  const back = new Set(numbersOn(flights, away, home));
-  const [up, down] = [1, -1].map((step) => out.filter((number) => back.has(String(Number(number) + step))).length);
-  return up === down ? null : up > down ? 1 : -1;
-}
-
-/** The number of the flight that comes in with the plane for a flight going back to where that came from, or null. */
-function bringerOf(flights, number, from, to) {
-  const step = returnStep(flights, to, from);
-  const bringer = step && String(Number(number) - step);
-  return bringer && numbersOn(flights, to, from).includes(bringer) ? bringer : null;
+export function returnOf(flights, number, from, to) {
+  const [out, back] = [[from, to], [to, from]].map(([a, b]) => new Set(numbersOn(flights, a, b).filter((other) => /^\d+$/.test(other)).map(Number)));
+  const own = Number(number);
+  const near = [1, -1].filter((step) => back.has(own + step));
+  if (near.length < 2) return near.length ? String(own + near[0]) : null;
+  let [first, last] = [own, own];
+  while (out.has(first - 1) || back.has(first - 1)) first--;
+  while (out.has(last + 1) || back.has(last + 1)) last++;
+  const lead = (numbers) => Math.sign(numbers.reduce((sum, other) => sum + back.has(other + 1) - back.has(other - 1), 0));
+  const step = lead([...out].filter((other) => other >= first && other <= last)) || lead([...out]);
+  return step ? String(own + step) : null;
 }
 
 /**
@@ -131,6 +145,9 @@ export function callsignsFor(flights, { airline, number, from, to }) {
   const lettered = same.filter((other) => /\D/.test(other)); // numbers are other flights, but any flight may have letters
   return [...new Set([number, ...into.slice(0, AT_ONCE - 100), ...lettered, ...into])].slice(0, AT_ONCE).map((other) => airline + other);
 }
+
+/** Whether a flight should have left so long ago that no plane is on its way to it any more. */
+const isPast = ({ leaves }, now) => leaves !== null && now > leaves + LATE * MINUTE;
 
 export const flightMinutes = (from, to) => (distanceNm(from, to) / CRUISE) * 60 + EXTRA;
 const landsAt = (plane, left, now) => now + (minutesLeft(left, plane.speed) ?? (left / CRUISE) * 60 + EXTRA / 2) * MINUTE;
@@ -189,18 +206,22 @@ export function findPlane(planes, flights, flight, byCode, now, kept = null) {
   }
   const habit = habitAt(flights, from.icao);
   const places = new Set(into.map((way) => way.from)).size;
-  const bringer = bringerOf(flights, number, from.icao, to.icao);
+  const bringer = returnOf(flights, number, from.icao, to.icao);
   const rated = inbound.flatMap((found) => {
     const back = found.leg.from.icao === to.icao;
     const pair = back && found.number === bringer;
+    const near = back && Math.abs(found.number - number) === 1;
     const gap = leaves === null ? null : (leaves - found.leg.lands) / MINUTE;
     if (gap !== null && (gap < -LATE || gap > SOON)) return [];
-    const wait = gap === null ? (found.leg.lands - now) / MINUTE / 4 : gap < TURN ? (TURN - gap) * 2 : Math.max(0, gap - 240) / 2;
-    return [{ ...found, back, pair, gap, score: (back ? 0 : 300) + (pair ? 0 : 120) + wait }];
+    const turn = turnOf(found.plane.type);
+    const wait = gap === null ? (found.leg.lands - now) / MINUTE / 4 : gap < turn ? (turn - gap) * 2 : Math.max(0, gap - 240) / 2;
+    return [{ ...found, back, pair, near, gap, soon: gap !== null && gap < turn * 0.75, score: (back ? 0 : 300) + (pair ? 0 : near ? 60 : 120) + wait }];
   }).sort((a, b) => a.score - b.score);
   // A plane that goes back under another number is for another flight. The one for this flight may be parked and silent, or
   // not on its way yet. The same goes for planes that come too late, unless the number says that the flight waits for them.
-  const fits = ({ back, pair, number: call, gap }) => pair || ((back || places === 1) && !(bringer && /^\d+$/.test(call)) && (gap === null || gap >= TURN - 15));
+  // The number on the other side of the flight's own is the next best, where the times fit well.
+  const fits = ({ back, pair, near, number: call, gap, soon }) => pair || (near && gap !== null && !soon && gap <= SHORT)
+    || ((back || places === 1) && !(bringer && /^\d+$/.test(call)) && !soon);
   const [best, second] = rated.filter(fits);
   if (!habit || !best) return { plane: null, others: rated, another };
   const clear = habit === 'always' && best.gap !== null && best.gap <= 5 * 60 && (best.pair || (!bringer && !second));
@@ -214,7 +235,7 @@ export function usualBringer(flights, { number, from, to }) {
   const back = into.filter((flight) => flight.from === to.icao);
   const ways = back.length ? back : into;
   if (new Set(ways.map((flight) => flight.from)).size !== 1) return null;
-  return { from: ways[0].from, number: bringerOf(flights, number, from.icao, to.icao) ?? (ways.length === 1 ? ways[0].number : null) };
+  return { from: ways[0].from, number: returnOf(flights, number, from.icao, to.icao) ?? (ways.length === 1 ? ways[0].number : null) };
 }
 
 /**
@@ -226,8 +247,7 @@ export function flightsTo(flights, at, goal, { after = null, before = null, home
   if (at === goal) return [];
   const direct = (from, to) => numbersOn(flights, from, to);
   const named = (from, to, numbers) => {
-    const step = from === at && after ? returnStep(flights, to, from) : null; // back to where it came from
-    const wanted = [step && String(Number(after) + step), to === goal && from === home && bringerOf(flights, before, goal, home)];
+    const wanted = [from === at && after && returnOf(flights, after, to, from), to === goal && from === home && returnOf(flights, before, goal, home)]; // back to where it came from
     return { from, to, number: wanted.find((number) => numbers.includes(number)) ?? (numbers.length === 1 ? numbers[0] : null) };
   };
   const straight = direct(at, goal);
@@ -255,41 +275,53 @@ function endsOf(from, to, stops, airports) {
 }
 
 /**
- * The flights a plane finished in the past day, oldest first, each as { callsign, from, to, landed, unseen }.
+ * The flights a plane finished in the past day, oldest first, each as { callsign, from, to, left, landed, unseen }.
  * `stopsOf` gives the listed airports of a callsign, for the ends out of sight. An airport nobody knows is null.
  * `unseen` is true where the landing was out of sight: `landed` is then the time the plane was last seen on that flight.
  */
 export function flownOf(track, airports, flying, stopsOf = () => []) {
   const { path = [], callsign = '', earlier = [] } = track ?? {};
   return [...earlier, ...(path.length ? [{ callsign, path, last: true }] : [])].flatMap(({ callsign: call, path: points, last }) => {
-    const to = airportAt(airports, points.at(-1));
+    const [first, end] = [points[0], points.at(-1)];
+    let [start, to] = [first, end].map((point) => airportAt(airports, point));
+    // Seen only close to one airport: the ground tells whether it left there or landed.
+    if (start && start === to && first.onGround !== end.onGround) [start, to] = end.onGround ? [null, to] : [start, null];
     const air = points.filter((p) => !p.onGround);
-    const over = !last || (to && (points.at(-1).onGround || !flying));
-    return air.length && over ? [{ callsign: call, ...endsOf(airportAt(airports, points[0]), to, stopsOf(call) || [], airports), landed: air.at(-1).time * 1000, unseen: !to }] : [];
+    const over = !last || (to && (end.onGround || !flying));
+    return air.length && over ? [{ callsign: call, ...endsOf(start, to, stopsOf(call) || [], airports), left: first.time * 1000, landed: air.at(-1).time * 1000, unseen: !to }] : [];
   });
 }
 
 /**
  * Everything about the plane at one moment: where it is, and the flights it did and still has to do.
  * `live` is the plane as it is on air now, or null, and `leg` the leg it is on, where known.
+ * `over` says that it flew the reader's flight already, `missed` that the time for that is over and it did not, and
+ * `moved` that it left the airport where it was remembered to be parked.
  */
 export function planFor({ flight, flights, live, leg, how, track, airports, now }) {
   const flying = Boolean(live && !live.onGround);
-  const done = flownOf(track, airports, flying, (callsign) => callsign?.startsWith(flight.airline) && flights.get(callsign.slice(3)));
+  const flown = flownOf(track, airports, flying, (callsign) => callsign?.startsWith(flight.airline) && flights.get(callsign.slice(3)));
+  const asked = ({ callsign, left }) => callsign === flight.airline + flight.number && Math.abs(left - flight.leaves) < 5 * 60 * MINUTE;
+  const over = flight.leaves !== null && flown.some(asked);
+  const done = over ? flown.slice(0, flown.findLastIndex(asked) + 1) : flown;
   const last = track?.path?.at(-1) ?? null;
   const spot = live ?? last;
   const here = flying || !spot ? null : airportAt(airports, spot);
-  const own = how === 'own' || how === 'renamed';
+  const own = over || how === 'own' || how === 'renamed';
+  const missed = !own && isPast(flight, now);
   const current = flying || leg?.state === 'leaving' ? leg : null;
-  const parked = here ?? (leg?.state === 'landed' ? leg.to : null);
+  // A plane remembered from an earlier look may have flown on since.
+  const moved = !live && leg?.state === 'landed' && Boolean(last) && !last.onGround && last.time * 1000 > leg.lands + 30 * MINUTE;
+  const parked = here ?? (leg?.state === 'landed' && !moved ? leg.to : null);
   const at = current?.to ?? parked;
   const names = { after: live?.callsign?.slice(3), before: flight.number, home: flight.to.icao };
-  const next = own ? [] : at ? flightsTo(flights, at.icao, flight.from.icao, names) : null;
-  let ready = current ? current.lands + TURN * MINUTE : parked ? Math.max(now, (done.at(-1)?.landed ?? now) + TURN * MINUTE) : null;
+  const next = own || missed ? [] : at ? flightsTo(flights, at.icao, flight.from.icao, names) : null;
+  const turn = turnOf(live?.type ?? track?.type);
+  let ready = current ? current.lands + turn * MINUTE : parked ? Math.max(now, (done.at(-1)?.landed ?? now) + turn * MINUTE) : null;
   const byCode = new Map(airports.map((airport) => [airport.icao, airport]));
-  if (!next || own) ready = null;
-  else for (const { from, to } of next) ready += (flightMinutes(byCode.get(from), byCode.get(to)) + TURN) * MINUTE;
-  return { done, current, flying, here: parked, onGround: Boolean(live?.onGround), seen: live ? now : last && last.time * 1000, next, ready, own };
+  if (!next || own || missed) ready = null;
+  else for (const { from, to } of next) ready += (flightMinutes(byCode.get(from), byCode.get(to)) + turn) * MINUTE;
+  return { done, current, flying, here: parked, onGround: Boolean(live?.onGround), seen: live ? now : last && last.time * 1000, next, ready, own, over, missed, moved: moved || Boolean(!live && leg?.state === 'landed' && here && here !== leg.to) };
 }
 
 const cityOf = (airport) => placeName([airport]);
@@ -309,7 +341,8 @@ export function whereIsText(name, { current, flying, here, onGround, done, seen 
 }
 
 /** How sure it is that this is the plane, and why. */
-export function sureText({ how, sure }, { name, from }, airline, habit) {
+export function sureText({ how, sure, over }, { name, from }, airline, habit) {
+  if (over) return `This plane flew ${name}.`;
   if (how === 'own') return `This is your flight: the plane sends the number of ${name}.`;
   if (how === 'renamed') return `Probably your flight, under another callsign: it left ${cityOf(from)} at the right time on the right way.`;
   if (how === 'typed') return 'This is the plane you entered. Airlines sometimes change planes at the last moment.';
@@ -320,8 +353,9 @@ export function sureText({ how, sure }, { name, from }, airline, habit) {
 const ROOM = 5 * 60 * MINUTE; // enough time for the plane to do another flight or two
 
 /** How many flights the plane has to finish before the reader's. */
-export function countText({ current, flying, here, next, ready, own }, { leaves }) {
-  if (own) return current ? 'No flights left before yours' : 'Your flight has landed';
+export function countText({ current, flying, here, next, ready, own, over, missed }, { name, leaves }) {
+  if (missed) return `${name} should have left already`;
+  if (own) return current && !over ? 'No flights left before yours' : 'Your flight has landed';
   if (!next || (flying && !current)) return 'Which flights come before yours is not known';
   const left = (current ? 1 : 0) + next.length;
   const more = leaves !== null && leaves - ready > ROOM;
@@ -343,6 +377,9 @@ export function readyText({ ready, own, here, next }, { from, leaves }, now) {
 
 /** Why there is no plane to show, and what to do. */
 export function noneText({ name, airline: letters, from, leaves }, airline, bringer, byCode, codes, now) {
+  if (leaves !== null && now > leaves) {
+    return `${name} should have left at ${whenThere(from.zone, leaves, now)}. No plane is seen flying it now. It may be late, out of reach of the receivers, or have landed already.`;
+  }
   if (!bringer) {
     return `It is not known yet which plane ${name} gets. Planes of ${airline} come to ${cityOf(from)} from different places, and airlines do not publish their plans. If the airline's app shows the registration, enter it above. Otherwise look again shortly before you leave: planes send their flight number from about when they leave the gate.`;
   }
@@ -350,7 +387,7 @@ export function noneText({ name, airline: letters, from, leaves }, airline, brin
   const flight = bringer.number ? `as ${flightName(letters + bringer.number, codes)} from ${cityOf(start)}` : `from ${cityOf(start)}`;
   const coming = `The plane most likely comes ${flight}, but none is seen on its way now.`;
   if (leaves === null) return `${coming} Enter when you leave to see when it should start.`;
-  const by = leaves - (TURN + flightMinutes(start, from)) * MINUTE;
+  const by = leaves - (turnOf(null) + flightMinutes(start, from)) * MINUTE; // no plane yet, so no type
   return now < by
     ? `${coming} To be on time it has to leave ${cityOf(start)} by about ${whenThere(start.zone, Math.round(by / 5 / MINUTE) * 5 * MINUTE, now)} there. Look again after that.`
     : `${coming} It may be out of reach of the receivers, or have landed at ${cityOf(from)} already: parked planes switch off their signal.`;

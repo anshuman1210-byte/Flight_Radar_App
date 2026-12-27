@@ -38,8 +38,8 @@ import { reportShapes, reportText, reportTitle } from './reports.js';
 import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import {
-  callsignsFor, countText, findPlane, flightName, habitAt, keepMine, legOf, legsIn, loadCodes, loadFlights, noneText, planFor, readFlight, readMine, readyText, sureText,
-  usualBringer, whereIsText,
+  callsignsFor, countText, findPlane, flightName, habitAt, keepMine, legOf, legsIn, loadCodes, loadFlights, noneText, planFor, readFlight, readMine, readyText, spellings,
+  sureText, usualBringer, whereIsText,
 } from './myplane.js';
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
@@ -3230,7 +3230,10 @@ async function readWish(wish, codes) {
   if (unknown) return void mineSay(`${name} is not in the list of flights. Enter the codes of the airports it flies between.`);
   const [from, to] = typed ? ends.map(([place]) => place) : legs[part];
   const leaves = wish.time ? momentAt(from.zone, wish.day || dayNow(), wish.time) : null;
-  if (leaves !== null && leaves < Date.now() - 24 * 3_600_000) return void mineSay('That day is over. Enter a flight that is still to come.');
+  const dayAgo = Date.now() - 24 * 3_600_000;
+  if ((leaves ?? (wish.day ? momentAt(from.zone, wish.day, '23:59') : Infinity)) < dayAgo) return void mineSay('That day is over. Enter a flight that is still to come.');
+  // Without a time, the plane on its way now would be taken for the one of another day.
+  if (!wish.time && wish.day && ![dayNow(), dayNow(from.zone)].includes(wish.day)) return void mineSay('Enter the time you leave too, as this is not a flight of today.');
   return { name, airline, number, from, to, leaves, flights };
 }
 
@@ -3248,7 +3251,12 @@ async function patiently(path, params) {
 /** The plane with a registration: from adsbdb, or from the planes on air where that does not know it yet. */
 async function planeCalled(registration) {
   const same = (plane) => plane.registration?.replace('-', '') === registration.replace('-', '');
-  return (await findRegistered(registration)) ?? [...planes.values()].find(same) ?? (await patiently('/api/planes', { registration })).aircraft.find(same) ?? null;
+  const ways = spellings(registration);
+  for (const way of ways) {
+    const found = await findRegistered(way);
+    if (found) return found;
+  }
+  return [...planes.values()].find(same) ?? (await patiently('/api/planes', { registration: ways[0] })).aircraft.find(same) ?? null;
 }
 
 async function findMine({ fit = false } = {}) {
@@ -3285,19 +3293,26 @@ async function findMine({ fit = false } = {}) {
     } else if (typed && found.plane.id !== typed.id) swapped = `Another plane than ${typed.registration} flies ${flight.name} today.`;
     const airline = AIRLINES[flight.airline] ?? 'this airline';
     const notes = [swapped, found.another && `The ${flight.name} on air now is not yours, going by the time you entered.`];
+    const live = found.plane && (pool.get(found.plane.id) ?? null);
+    let plan = null;
+    let track = null;
+    let about = null;
     if (found.plane) {
       const { id } = found.plane;
-      const live = pool.get(id) ?? null;
-      const [track, about] = await Promise.all([patiently('/api/track', { id }).catch(() => null), typed?.id === id ? typed : findAircraft(id)]);
+      [track, about] = await Promise.all([patiently('/api/track', { id }).catch(() => null), typed?.id === id ? typed : findAircraft(id)]);
       if (passed()) return;
+      plan = planFor({ flight, flights, live, leg: found.leg, how: found.how, track, airports, now });
+      if (plan.missed && found.how === 'typed') notes.push(noneText(flight, airline, null, byCode, codes, now));
+    }
+    if (found.plane && !(found.how === 'inbound' && !plan.over && (plan.missed || plan.moved))) {
+      const { id } = found.plane;
       const registration = about?.registration ?? found.plane.registration ?? track?.registration ?? null; // not every source of live planes gives it
-      const plan = planFor({ flight, flights, live, leg: found.leg, how: found.how, track, airports, now });
       if (found.how === 'inbound') mine = keepMine(storage, { ...wish, seen: { id, registration, callsign: found.plane.callsign, from: found.leg.from.icao, lands: Math.round(found.leg.lands) } });
       mineAnswer = { flight, found, plan, live, codes, at: Date.now() };
       const name = registration ?? id.toUpperCase();
       const model = about?.model ?? TYPES[live?.type ?? track?.type] ?? track?.model;
       $('m-where').textContent = whereIsText(model ? `${name}, ${/^[AEFHILMNORSX]\d|^[AEIOU]/i.test(model) ? 'an' : 'a'} ${model},` : name, plan, flightName(live?.callsign, codes), now);
-      $('m-sure').textContent = sureText(found, flight, airline, habitAt(flights, flight.from.icao));
+      $('m-sure').textContent = sureText({ ...found, over: plan.over }, flight, airline, habitAt(flights, flight.from.icao));
       $('m-ready').textContent = readyText(plan, flight, now);
       $('m-ready').hidden = !$('m-ready').textContent;
       showMineLegs(now);
@@ -3336,15 +3351,17 @@ function showMineLegs(now) {
     return item;
   };
   const byCode = new Map(airports.map((place) => [place.icao, place]));
-  const { current, next, own, done } = plan;
+  const { current, next, own, over, done } = plan;
   const landing = current && (current.state === 'leaving' ? 'about to leave' : `lands about ${whenThere(current.to.zone, Math.round(current.lands / 300_000) * 300_000, now)}`);
   const before = own || !current ? [] : [row('now', flightName(mineAnswer.live?.callsign, codes), [current.from, current.to], landing)];
   const coming = (next ?? []).map(({ from, to, number }) => row('next', number && flightName(flight.airline + number, codes), [byCode.get(from), byCode.get(to)], 'still to fly'));
-  const leaves = own ? landing ?? 'landed' : flight.leaves === null ? 'your flight' : `leaves ${whenThere(flight.from.zone, flight.leaves, now)}`;
+  const landed = (one) => (one.unseen ? 'landed out of sight' : `landed ${whenThere(one.to.zone, one.landed, now)}`);
+  const leaves = over ? landed(done.at(-1)) : own ? landing ?? 'landed' : flight.leaves === null ? 'your flight'
+    : `${flight.leaves < now ? 'should have left' : 'leaves'} ${whenThere(flight.from.zone, flight.leaves, now)}`;
   // An own flight that has landed is the last of the ones done.
-  const earlierOnes = (own && !current ? done.slice(0, -1) : done).slice(-3);
+  const earlierOnes = (over || (own && !current) ? done.slice(0, -1) : done).slice(-3);
   $('m-legs').replaceChildren(
-    ...earlierOnes.map(({ callsign, from, to, landed, unseen }) => row('done', flightName(callsign, codes), [from, to], unseen ? 'landed out of sight' : `landed ${whenThere(to.zone, landed, now)}`)),
+    ...earlierOnes.map((one) => row('done', flightName(one.callsign, codes), [one.from, one.to], landed(one))),
     ...before, ...coming, row('yours', flight.name, [flight.from, flight.to], leaves),
   );
   $('m-count').textContent = countText(plan, flight);
@@ -3359,7 +3376,7 @@ function showMine(fit = false) {
     ...plan.done.slice(-3).filter(({ from, to }) => from && to && from !== to).map(({ from, to }) => ['done', from, to]),
     ...(plan.current ? [['next', plan.current.from, plan.current.to]] : []),
     ...(plan.next ?? []).map(({ from, to }) => ['next', byCode.get(from), byCode.get(to)]),
-    ...(plan.own && plan.current ? [] : [['next', flight.from, flight.to]]),
+    ...(plan.over || (plan.own && plan.current) ? [] : [['next', flight.from, flight.to]]),
   ];
   const ends = new Map(ways.flatMap(([, from, to]) => [from, to]).map((place) => [place.icao, place]));
   const drawnOnce = new Map(ways.map((way) => [[way[1].icao, way[2].icao].sort().join(), way])); // there and back is one line, for what is still to come
@@ -3367,7 +3384,8 @@ function showMine(fit = false) {
     ...[...drawnOnce.values()].flatMap(([part, from, to]) => lines(greatCircle(from, to), { part }).features),
     ...[...ends.values()].map(({ lon, lat, iata }) => ({ type: 'Feature', properties: { code: iata }, geometry: { type: 'Point', coordinates: [lon, lat] } })),
   ]));
-  if (fit && ways.length) fitTo(ways.filter(([part]) => part === 'next').flatMap(([, from, to]) => greatCircle(from, to)));
+  const coming = ways.filter(([part]) => part === 'next');
+  if (fit && ways.length) fitTo((coming.length ? coming : ways).flatMap(([, from, to]) => greatCircle(from, to)));
 }
 
 let ringed = false;
@@ -3427,7 +3445,7 @@ fillMine();
 
 const LOG_ROWS = 100;
 const dayWords = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const dayNow = () => new Intl.DateTimeFormat('sv-SE').format(new Date()); // like 2026-03-12, on this clock
+const dayNow = (zone) => new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(new Date()); // like 2026-03-12, in a time zone or else on this clock
 
 function logNote(text) {
   $('l-note').textContent = text;
