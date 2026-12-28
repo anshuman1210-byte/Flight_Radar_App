@@ -83,11 +83,24 @@ button { cursor: pointer; }
 .finder input::placeholder { color: var(--ink-soft); }
 #status { padding: 9px 14px 11px; font-size: 13px; color: var(--ink-soft); }
 #status.problem { color: var(--magenta); }
-#results { max-height: 264px; overflow-y: auto; border-block: 1px solid var(--line); }
+#results { flex: 0 1 auto; max-height: 264px; overflow-y: auto; border-block: 1px solid var(--line); }
+#query:not(:placeholder-shown) { background: var(--paper); border-color: var(--ink-soft); }
 #results button, #alerts button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 8px 14px; background: none; border: 0; text-align: left; }
 #results button:hover, #alerts button:hover { background: var(--field); }
 #results button:focus-visible, #alerts button:focus-visible { outline-offset: -3px; }
 #results span, #alerts span { color: var(--ink-soft); }
+/* Each find has its mark in front, and a second line where there is more to say. */
+#results button:has(> :is(svg, i)) { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 0; padding-block: 6px; }
+#results button > :is(svg, i) { grid-row: span 2; width: 20px; height: 20px; }
+#results button:not(:has(small)) > :is(svg, i) { grid-row: auto; }
+#results small { grid-column: 2 / -1; font-size: 12px; line-height: 1.3; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#results button > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#results button > i { display: grid; place-items: center; color: var(--ink-soft); }
+#results span { font-size: 13px; font-variant-numeric: tabular-nums; }
+#results button:focus { background: var(--field); }
+/* While someone searches, the finds take the room of the tools. */
+.finder:has(#query:not(:placeholder-shown)) #results { max-height: min(62dvh, 470px); }
+.finder:has(#query:not(:placeholder-shown)) #results:not([hidden]) ~ .tools { display: none; }
 #alerts { font-size: 13px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 #alerts .urgent, #alerts .urgent span { color: var(--magenta); font-weight: 700; }
 #results p { padding: 10px 14px 2px; }
@@ -167,7 +180,7 @@ button { cursor: pointer; }
 .heights { flex: none; padding: 8px 12px 9px; font-size: 12px; }
 .heights li { min-height: 21px; }
 .heights svg { width: 17px; height: 17px; }
-[data-theme='dark'] .heights path { stroke: #fff; stroke-width: 2.4; paint-order: stroke; }
+[data-theme='dark'] svg.plane path { stroke: #fff; stroke-width: 2.4; paint-order: stroke; }
 @media (max-height: 860px) { .legend:has(> [open]) .heights { display: none; } } /* room for the list */
 .legend .scale { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 0 0 4px 22px; font-size: 12px; }
 .legend .scale li { gap: 5px; min-height: 18px; }
@@ -200,6 +213,7 @@ button { cursor: pointer; }
 [data-theme='dark'] .maplibregl-ctrl-attrib a { color: var(--ink); }
 [data-theme='dark'] .maplibregl-popup-tip { visibility: hidden; }
 /* Dark blue would sink into the dark panel, so swatches get the same white edge as the planes. */
+[data-theme='dark'] #results svg:not(.plane) { border-radius: 4px; outline: 1px solid #fff; }
 [data-theme='dark'] .legend :is(.badge, i) { outline: 1px solid #fff; }
 
 form.add { display: flex; gap: 8px; padding: 6px 8px; }

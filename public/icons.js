@@ -4,9 +4,9 @@ import { BANDS } from './flight.js';
 export const SELECTED = '#b3126b';
 export const ALERT = '#c62828';
 
-const TOWER = 'M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z';
+export const TOWER = 'M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z';
 
-const INK = '#14264f';
+export const INK = '#14264f';
 
 /** The pin for every airport, and one for each kind of weather. */
 export function addAirportIcons(map) {

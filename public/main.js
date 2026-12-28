@@ -1,5 +1,5 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { SELECTED, addAirportIcons, addBeaconIcons, addReportIcons, addStormIcons, addWindIcon, planeIcon } from './icons.js';
+import { INK, SELECTED, TOWER, addAirportIcons, addBeaconIcons, addReportIcons, addStormIcons, addWindIcon, planeIcon } from './icons.js';
 import { PLAIN, lookOf } from './planes.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
@@ -2336,9 +2336,11 @@ function showSavedList() {
   const rows = readSaved(storage).flatMap((item) => {
     const place = item.kind === 'airport' && airports.find((a) => a.icao === item.code);
     if (item.kind === 'airport' && !place) return [];
-    return [resultButton(place ? `${place.iata} ${place.city || place.name}` : item.code, place ? 'Saved airport' : 'Saved flight', () => openItem(item))];
+    if (place) return [airportFind(place, () => openItem(item), 'Saved')];
+    const plane = [...shown().values()].find(({ callsign }) => callsign === item.code);
+    return [plane ? planeFind(plane, () => openItem(item), 'Saved') : find(iconMark('star'), item.code, 'Saved', '', () => openItem(item))];
   });
-  rows.push(...places.map((place) => resultButton(place.name, 'Saved place', () => openView(place))));
+  rows.push(...places.map((place) => find(iconMark('pin'), place.name, 'Saved place', '', () => openView(place))));
   box.replaceChildren(...rows);
   box.hidden = !rows.length;
 }
@@ -2371,10 +2373,50 @@ function removeButton(label, go) {
   return button;
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** A small drawing: paths with their colours, in a box of the given size. */
+function drawing(box, ...paths) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', box);
+  svg.setAttribute('aria-hidden', true);
+  for (const [d, fill] of paths) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', fill);
+    svg.append(path);
+  }
+  return svg;
+}
+function planeMark({ path }, color) {
+  const mark = drawing('-15 -16 30 32', [path, color]);
+  mark.classList.add('plane');
+  return mark;
+}
+const airportMark = () => drawing('0 0 24 24', ['M4 0h16a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z', INK], [TOWER, '#fff']);
+function iconMark(name) {
+  const icon = document.createElement('i');
+  icon.dataset.icon = name;
+  return icon;
+}
+
+/** One find of a search: what it is called, what it is, and a mark like the one on the map. */
+function find(mark, name, detail, about, go) {
+  const button = resultButton(name, detail, go);
+  button.prepend(mark);
+  if (about) button.append(Object.assign(document.createElement('small'), { textContent: about }));
+  return button;
+}
+const planeFind = (plane, go, detail = altitudeText(plane)) =>
+  find(planeMark(lookOf(plane), BANDS.find(({ id }) => id === band(plane)).color), nameOf(plane), detail, whatText(plane), go);
+const airportFind = (place, go, detail = '') => find(airportMark(), `${place.iata} ${place.city || place.name}`, detail, place.city ? place.name : '', go);
+
 function clearSearch() {
   $('query').value = '';
   $('results').hidden = true;
 }
+
+const FINDS = 20; // planes in the list, at the most
 
 function showResults(list, wide = false, exactOnly = false) {
   const box = $('results');
@@ -2383,14 +2425,15 @@ function showResults(list, wide = false, exactOnly = false) {
   box.hidden = !query;
   if (!query) return showSavedList();
   const places = searchAirports(airports, query).slice(0, 5);
-  const airportButton = (a) => resultButton(`${a.iata} ${a.city || a.name}`, 'Airport', () => goToAirport(a));
+  const airportButton = (a) => airportFind(a, () => goToAirport(a));
   const route = routeIn(airports, query);
-  if (route) box.append(resultButton(route.map(placeName).join(' to '), 'Flights', () => openBetween(route)));
+  if (route) box.append(find(iconMark('hop'), route.map(placeName).join(' to '), 'Flights', '', () => openBetween(route)));
   box.append(
     ...places.filter((a) => isCode(a, query)).map(airportButton),
-    ...list.slice(0, 20).map((plane) => resultButton(nameOf(plane), altitudeText(plane), () => goTo(plane))),
+    ...list.slice(0, FINDS).map((plane) => planeFind(plane, () => goTo(plane))),
     ...places.filter((a) => !isCode(a, query)).map(airportButton),
   );
+  if (list.length > FINDS) box.append(Object.assign(document.createElement('p'), { textContent: `The first ${FINDS} of ${list.length}. Type more to see fewer.` }));
   if (!list.length && !route && (wide || !places.length)) {
     const note = document.createElement('p');
     note.textContent = !wide
@@ -2450,6 +2493,20 @@ function goTo(plane) {
 }
 
 $('query').addEventListener('input', searchHere);
+
+/** The arrow keys walk through the finds and back to the box, and Esc puts them away. */
+for (const id of ['search', 'results']) {
+  $(id).addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if ($('results').hidden || !(step || e.key === 'Escape')) return;
+    e.preventDefault();
+    e.stopPropagation(); // Esc would also close the open flight
+    const stops = [$('query'), ...$('results').querySelectorAll('button')];
+    if (step) return void stops[stops.indexOf(document.activeElement) + step]?.focus();
+    $('query').focus();
+    clearSearch();
+  });
+}
 $('search').addEventListener('submit', (e) => {
   e.preventDefault();
   if (!$('query').value.trim()) return;
@@ -3941,14 +3998,7 @@ function showStatus() {
 function showUnits() {
   $('bands').replaceChildren(...BANDS.map(({ label, color }) => {
     const item = document.createElement('li');
-    const swatch = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    swatch.setAttribute('viewBox', '-15 -16 30 32');
-    swatch.setAttribute('aria-hidden', true);
-    shape.setAttribute('d', PLAIN.jet.path);
-    shape.setAttribute('fill', color);
-    swatch.append(shape);
-    item.append(swatch, label());
+    item.append(planeMark(PLAIN.jet, color), label());
     return item;
   }));
   for (const mark of $('filter-form').querySelectorAll('[data-unit]')) mark.textContent = unitsNow()[mark.dataset.unit];

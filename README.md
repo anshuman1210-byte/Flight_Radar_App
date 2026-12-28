@@ -18,7 +18,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Sunrise and sunset for the people on board, and the side to look out of
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
-- Search by callsign or airport, and a follow mode
+- Search by callsign or airport, with the airline and aircraft of each find and arrow keys to pick one, and a follow mode
 - Flights in the air between two airports or cities
 - Distances between places, airports and planes, with the direction and how long an airliner takes
 - Distance rings around an airport, a flight or the middle of the map
