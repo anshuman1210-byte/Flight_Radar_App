@@ -18,6 +18,7 @@ import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../publ
 import { ringShapes, ringStep } from '../public/rings.js';
 import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from '../public/wall.js';
+import { legOn, routesOf } from '../public/legs.js';
 import { reportShapes, reportText, reportTitle } from '../public/reports.js';
 import { createWinds, windGrid, windShapes } from '../public/winds.js';
 import { createStorms, stormName, toStorm } from '../server/storms.js';
@@ -318,6 +319,48 @@ test('a route listed backwards is turned round', () => {
   assert.deepEqual(['origin', 'destination'].map((end) => turnedRoute(route, kualaLumpur, arabia)[end].code), ['KUL', 'LHR']);
   assert.equal(turnedRoute(route, london, arabia), route);
   assert.equal(turnedRoute(route, kualaLumpur, nearKualaLumpur), route); // seen only as it lands
+});
+
+test('a flight with stops shows the leg the plane is on', async (t) => {
+  const ports = [['JFK', 'KJFK', 'New York', 40.64, -73.78], ['MXP', 'LIMC', 'Milan', 45.63, 8.73], ['DXB', 'OMDB', 'Dubai', 25.25, 55.36], ['LHR', 'EGLL', 'London', 51.47, -0.45]]
+    .map(([iata, icao, city, lat, lon]) => ({ iata, icao, city, name: city, lat, lon }));
+  const [newYork, milan, dubai, london] = ports;
+  const asAnswer = ({ iata, icao, city, lat, lon }) => ({ iata_code: iata, icao_code: icao, municipality: city, latitude: lat, longitude: lon });
+  const known = { TST5: [newYork, milan], TST6: [london, dubai], TST7: [newYork, milan] };
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/flights/TST.json') return Response.json({ 'KJFK-LIMC-OMDB': '5,6,9', 'EGLL-OMDB': '7,8', 'LIMC-EGLL-LIMC': '10', 'LIMC-XXXX-EGLL': '11' });
+    const pair = known[url.split('/').at(-1)];
+    if (!url.startsWith('https://api.adsbdb.com/v0/callsign/')) throw new Error('offline');
+    return pair ? Response.json({ response: { flightroute: { airline: { name: 'Test' }, origin: asAnswer(pair[0]), destination: asAnswer(pair[1]) } } }) : new Response('', { status: 404 });
+  });
+  const leg = async (callsign, plane, start) => {
+    const found = legOn((await routesOf(callsign, ports)).routes, plane, start);
+    return found && `${found.origin.code}-${found.destination.code}`;
+  };
+  const gulf = { lat: 25.79, lon: 54.07, track: 105 };
+  const atlantic = { lat: 50, lon: -30, track: 90 };
+  assert.equal(await leg('TST5', gulf), 'MXP-DXB'); // adsbdb knows only the leg before
+  assert.equal(await leg('TST5', atlantic), 'JFK-MXP');
+  assert.equal(await leg('TST9', gulf), 'MXP-DXB'); // adsbdb knows nothing
+  assert.equal(await leg('TST6', { lat: 38, lon: 32, track: 120 }), 'LHR-DXB'); // the lists contradict each other
+  assert.equal(await leg('TST6', atlantic), 'JFK-MXP');
+  assert.equal(await leg('TST7', gulf), 'LHR-DXB'); // the one from adsbdb does not fit
+  assert.equal(await leg('TST5', { lat: -30, lon: 20, track: 0 }), null);
+
+  // Around the stop, the way it flies and where it began tell the two legs apart.
+  assert.equal(await leg('TST5', { lat: 46, lon: 7.8, track: 120 }), 'JFK-MXP');
+  assert.equal(await leg('TST5', { lat: 45.2, lon: 9.6, track: 125 }), 'MXP-DXB');
+  const turningAfterTakeOff = { lat: 45.8, lon: 8.5, track: 300 };
+  assert.equal(await leg('TST5', turningAfterTakeOff, { ...milan, onGround: true }), 'MXP-DXB');
+  assert.equal(await leg('TST5', turningAfterTakeOff, { ...newYork, onGround: true }), 'JFK-MXP');
+  const between = { lat: 48.6, lon: 4.2 };
+  assert.deepEqual([await leg('TST10', { ...between, track: 315 }), await leg('TST10', { ...between, track: 135 })], ['MXP-LHR', 'LHR-MXP']);
+
+  const suburb = ports.map((port) => (port === milan ? { ...port, city: 'Ferno (VA)' } : port));
+  assert.deepEqual((await routesOf('TST5', suburb)).routes[0].map(({ origin, destination }) => [origin.city, destination.city]), [['New York', 'Milan'], ['Milan', 'Dubai']]);
+  assert.deepEqual(await routesOf('', ports), { airline: '', routes: [[], []] });
+  assert.deepEqual((await routesOf('TST11', ports)).routes, [[], []]); // an airport the app does not have
+  assert.deepEqual((await routesOf('ABC1', ports)).routes, [[], []]); // without the list
 });
 
 test('a picture shows the plane, the map around it and all credits', () => {

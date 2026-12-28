@@ -31,6 +31,7 @@ import {
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRegistered, findRoute } from './details.js';
+import { legOn, routesOf } from './legs.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
 import { FLOWN, creditText, cropFor, drawFlown, drawPicture, shapeFor } from './picture.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
@@ -108,7 +109,8 @@ let earlier = []; // the flights it made before this one
 let earlierShown = null; // the one of those drawn on the map
 let facts = {}; // its model and the year it was built, where known
 let route = null; // where the selected plane is going, if known
-const compared = []; // flights side by side, as { id, color, path, route }
+let usual = null; // the usual routes of its callsign, as { callsign, airline, routes }
+const compared = []; // flights side by side, as { id, color, path, routes }
 let airports = [];
 let airport = null; // the one whose panel is open
 let passes = null; // the filter, when one is set
@@ -238,10 +240,12 @@ const picked = () => [...new Set([selectedId, ...compared.map(({ id }) => id)])]
 function receive(aircraft, area) {
   const ms = performance.now();
   const next = new Map(area ? [] : planes);
+  let tookOff = false;
   memory.add(aircraft, time());
   gpsMap.add(aircraft);
   for (const plane of aircraft) {
     const old = planes.get(plane.id);
+    plane.callsign ||= old?.callsign ?? ''; // not every report has it
     if (old && !calm.matches) {
       const [oldLon, oldLat] = displayed(old, time(), ms);
       const [lon, lat] = project(plane, time());
@@ -259,10 +263,14 @@ function receive(aircraft, area) {
     // The two providers know different things, so keep what we already had.
     latest.registration ??= known.registration;
     latest.type ??= known.type;
-    if (id === selectedId) extend(trail, latest);
+    if (id === selectedId) {
+      extend(trail, latest);
+      tookOff = known.onGround && !latest.onGround;
+    }
     for (const flight of compared) if (flight.id === id) extend(flight.path, latest);
   }
   planes = next;
+  if (tookOff) aim(); // on to the next leg
 }
 
 function extend(path, { positionTime, lat, lon, altitude, speed, onGround }) {
@@ -893,7 +901,7 @@ function select(id) {
   earlier = [];
   facts = {};
   showEarlier();
-  route = null;
+  route = usual = null;
   showEnds();
   air = null;
   airAskedAt = 0;
@@ -910,8 +918,8 @@ function select(id) {
   $('s-credit').textContent = 'Looking for a photo';
   if (plane) {
     trail = [...memory.path(id)];
-    loadPath(id);
     loadRoute(plane);
+    loadPath(id).then(() => selectedId === id && !usual?.callsign && ($('s-route').textContent = 'No route, as it sends no callsign'));
     loadAircraft(plane);
     loadPhoto(id);
     loadAreas().then((list) => (areas = list), () => {}); // for the panel, which does without if need be
@@ -954,8 +962,11 @@ async function loadPath(id, tries = 3) {
   if (!/^[0-9a-f]{6}$/.test(id)) return;
   const again = (seconds) => tries > 1 && setTimeout(() => selectedId === id && loadPath(id, tries - 1), seconds * 1000);
   try {
-    const { path, earlier: before = [], model, built, partial } = await api('/api/track', { id });
+    const { path, callsign, earlier: before = [], model, built, partial } = await api('/api/track', { id });
     if (selectedId !== id) return;
+    if (callsign && usual && !usual.callsign) { // it sent one earlier on this flight
+      for (const plane of [planes.get(id), shown().get(id)]) if (plane) plane.callsign ||= callsign;
+    }
     facts = { model, built };
     if (before.length && !earlier.length) {
       earlier = before.reverse();
@@ -963,7 +974,7 @@ async function loadPath(id, tries = 3) {
     }
     showStrip();
     trail = joined(path, trail);
-    turnRoute();
+    aim();
     if (partial) again(20);
   } catch (error) {
     if (error.retryAfter <= 120) again(error.retryAfter);
@@ -1053,28 +1064,36 @@ const place = (element, airport) => {
   element.replaceChildren(code, airport.city);
 };
 
-async function loadRoute(plane) {
-  const found = await findRoute(plane.callsign);
-  if (selectedId !== plane.id) return;
-  const fits = found && routeProgress(found, shown().get(plane.id) ?? plane);
-  $('s-airline').textContent = found?.airline ?? '';
-  if (!fits) {
-    $('s-route').textContent = 'No known route for this callsign';
-    return;
-  }
-  route = found;
-  placeEnds();
-  turnRoute();
+/** Runs again when a plane sends another callsign, or its first. */
+async function loadRoute({ id, callsign }) {
+  usual = { callsign, airline: '', routes: [] };
+  if (!callsign) return;
+  const found = await routesOf(callsign, airports.length ? airports : await loadAirports().catch(() => []));
+  if (selectedId !== id || usual.callsign !== callsign) return;
+  usual = { callsign, ...found };
+  $('s-airline').textContent = found.airline;
+  route = null;
+  if (aim()) return;
+  $('s-route').textContent = 'No known route for this callsign';
+  $('s-line').hidden = true;
+  showEnds();
 }
 
-/** Once the path is known, it shows whether the route is listed backwards. */
-function turnRoute() {
+/**
+ * Finds the leg of its route that the plane is on. The path it flew helps, once it is known: it also shows whether a
+ * route is listed backwards. Tells whether the panel shows another leg now.
+ */
+function aim() {
   const plane = shown().get(selectedId);
-  if (!route || !plane || !trail.length) return;
-  const turned = turnedRoute(route, trail[0], plane);
-  if (turned === route) return;
+  if (!plane || !usual) return false;
+  const start = (!plane.onGround && trail.filter((p) => p.onGround).at(-1)) || trail[0];
+  const leg = legOn(usual.routes, plane, start);
+  if (!leg) return false;
+  const turned = start ? turnedRoute(leg, start, plane) : leg;
+  if (route && turned.origin.code === route.origin.code && turned.destination.code === route.destination.code) return false;
   route = turned;
   placeEnds();
+  return true;
 }
 
 function placeEnds() {
@@ -1123,6 +1142,7 @@ function showRoute(plane) {
   if (!route) return;
   const [lon, lat] = displayed(plane);
   const progress = routeProgress(route, { lon, lat });
+  if (!progress && aim()) return;
   $('s-line').hidden = !progress;
   if (!progress) {
     $('s-route').textContent = 'This flight has left its usual route';
@@ -1264,6 +1284,10 @@ function showStrip() {
   const set = (id, text) => {
     if ($(id).textContent !== text) $(id).textContent = text;
   };
+  if (plane.callsign && plane.callsign !== usual?.callsign) { // it has just sent its first one, or another
+    loadRoute(plane);
+    showOpened(flightItem(plane), 'save', 'share');
+  }
   set('s-callsign', nameOf(plane));
   const kind = models.get(plane.id) ?? TYPES[plane.type] ?? facts.model ?? plane.type ?? categoryText(plane);
   set('s-about', [kind, plane.registration, facts.built && `built in ${facts.built}`].filter(Boolean).join(', ') || 'Aircraft type unknown');
@@ -1413,7 +1437,7 @@ $('compare').addEventListener('click', () => {
     setTimeout(() => ($('compare').textContent = 'Compare'), 2000);
     return;
   }
-  const flight = { id: plane.id, color, path: [...trail], route };
+  const flight = { id: plane.id, color, path: [...trail], routes: usual?.routes ?? [] };
   compared.push(flight);
   loadCompared(flight, plane.callsign);
   showCompared();
@@ -1425,7 +1449,7 @@ $('compare').addEventListener('click', () => {
 
 /** What the flight's own panel would show too. By now the server mostly has it at hand. */
 async function loadCompared(flight, callsign, tries = 3) {
-  findRoute(callsign).then((found) => (flight.route = found));
+  routesOf(callsign, airports).then(({ routes }) => (flight.routes = routes));
   if (!/^[0-9a-f]{6}$/.test(flight.id)) return;
   let wait = 0;
   try {
@@ -1456,10 +1480,11 @@ const swatch = (color) => {
 function aboutCompared(plane, flight) {
   const silent = Math.round(moment() - plane.lastContact);
   const [lon, lat] = displayed(plane);
-  const progress = flight.route && routeProgress(flight.route, { lon, lat });
+  const leg = legOn(flight.routes, { ...plane, lon, lat }, flight.path[0]);
+  const progress = leg && routeProgress(leg, { lon, lat });
   return [
     plane.type,
-    progress && `${flight.route.origin.code} to ${flight.route.destination.code}`,
+    progress && `${leg.origin.code} to ${leg.destination.code}`,
     silent > 90 ? `last seen ${waitText(silent)} ago` : progress && !plane.onGround && `${distanceText(progress.left)} to go`,
   ].filter(Boolean).join(', ');
 }
@@ -1803,7 +1828,7 @@ for (const id of ['s-more', 'a-more']) {
 // ---- Full-screen boards of airports and flights ----
 
 const WALL_WEATHER = [skyText, temperatureText, windText];
-const ends = new Map(); // callsign -> its usual route, once looked up
+const ends = new Map(); // callsign -> its usual routes, once looked up
 let awake = null; // keeps the screen from turning off
 
 async function keepAwake() {
@@ -1911,7 +1936,7 @@ function showWall() {
     say(`b-${board}-title`, BOARDS[board][0]);
     const rows = boardRows(traffic[board], 9);
     $(`b-${board}`).replaceChildren(...(rows.length ? rows.map(({ plane, miles, name, type }) => boardLine(
-      name, otherEnd(endsOf(plane.callsign), airport), type, distanceText(miles), altitudeText(plane))) : [boardLine('None right now')]));
+      name, otherEnd(legOn(endsOf(plane.callsign), plane), airport), type, distanceText(miles), altitudeText(plane))) : [boardLine('None right now')]));
   }
 }
 
@@ -1921,11 +1946,11 @@ function boardLine(...texts) {
   return line;
 }
 
-/** The usual route, looked up once for each callsign on the board. */
+/** The usual routes, looked up once for each callsign on the board. */
 function endsOf(callsign) {
   if (!ends.has(callsign)) {
-    ends.set(callsign, null);
-    findRoute(callsign).then((found) => ends.set(callsign, found));
+    ends.set(callsign, []);
+    routesOf(callsign, airports).then(({ routes }) => ends.set(callsign, routes));
   }
   return ends.get(callsign);
 }
