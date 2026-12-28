@@ -1463,7 +1463,10 @@ $('follow').addEventListener('click', () => {
     map.easeTo({ center: displayed(shown().get(selectedId)), offset: clearOfPanel(), zoom: Math.max(map.getZoom(), 8) });
   }
 });
-$('close').addEventListener('click', () => select(null));
+$('close').addEventListener('click', () => {
+  foldPanel(false);
+  select(null);
+});
 
 // ---- Flights side by side ----
 
@@ -1840,7 +1843,43 @@ function closeAirport() {
   $('airport').hidden = true;
   showOpened(null);
 }
-$('a-close').addEventListener('click', closeAirport);
+$('a-close').addEventListener('click', () => {
+  foldPanel(false);
+  closeAirport();
+});
+
+// ---- Folding the panel on small screens ----
+
+const small = matchMedia('(max-width: 1060px)');
+let folded = false;
+
+/** A folded panel is one bar, so that the map shows. It stays folded for the next plane, until it is opened or closed. */
+function foldPanel(on) {
+  folded = on && small.matches && !embedded;
+  for (const [panel, handle] of [['strip', 's-fold'], ['airport', 'a-fold']]) {
+    $(panel).classList.toggle('folded', folded);
+    $(panel).scrollTop = 0;
+    $(handle).setAttribute('aria-expanded', !folded);
+  }
+}
+small.addEventListener('change', () => foldPanel(folded));
+
+for (const [id, handle] of [['strip', 's-fold'], ['airport', 'a-fold']]) {
+  const panel = $(id);
+  let start = null; // where a finger came down
+  $(handle).addEventListener('click', () => foldPanel(!folded));
+  panel.addEventListener('click', (e) => folded && !e.target.closest('button') && foldPanel(false));
+  // Swipes count only where there is nothing left to scroll.
+  panel.addEventListener('touchstart', ({ touches }) => {
+    start = touches.length === 1 && panel.scrollTop <= 0 ? { x: touches[0].clientX, y: touches[0].clientY } : null;
+  }, { passive: true });
+  panel.addEventListener('touchend', ({ changedTouches: [end] }) => {
+    if (!start) return;
+    const [across, down] = [end.clientX - start.x, end.clientY - start.y];
+    start = null;
+    if (Math.abs(down) > 45 && Math.abs(down) > 2 * Math.abs(across) && down > 0 !== folded) foldPanel(!folded);
+  }, { passive: true });
+}
 
 /** Shows or hides what not everyone needs of a flight and an airport. The choice stays for the next ones. */
 function showMore(more) {
@@ -1882,6 +1921,7 @@ async function keepAwake() {
 /** `tour` lists airports, or flights as { id, callsign, name }. */
 function openWall(tour, flying = false) {
   replay(null);
+  foldPanel(false);
   map.setPadding(NO_PADDING);
   wall = { tour, flying, since: Date.now(), stop: 0 };
   document.body.classList.add('wall');

@@ -10,6 +10,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - A card that says what a plane or an airport is when the mouse points at it
 - One button that fits a flight's whole route on the map
 - A picture of a flight to send to others, with the map, route, height, speed and time
+- On phones, panels that fold to one bar with a tap or a swipe, so that the map shows
 - Up to four flights compared, on the map and in shared graphs
 - Earlier flights that day by the same plane, each drawn on the map when picked
 - A rough estimate of the turbulence on the next three hours of a flight's route

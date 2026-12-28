@@ -308,6 +308,7 @@ form.log input { width: 100%; min-width: 0; }
 .x { grid-area: 1 / 1 / auto / -1; place-self: start end; position: sticky; z-index: 2; top: 9px; margin: 9px 9px 0 0; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--paper); border: 0; border-radius: 3px; }
 .x::before { width: 22px; height: 22px; -webkit-mask-size: auto 22px; mask-size: auto 22px; -webkit-mask-position: calc(var(--tile) * -22px) 0; mask-position: calc(var(--tile) * -22px) 0; }
 .x:hover { background: var(--field); }
+.fold { display: none; } /* small screens only */
 .actions { grid-column: 1 / -1; display: flex; border-top: 1px solid var(--line); }
 .actions button { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: max-content; min-height: 38px; padding: 0 9px; font-size: 13px; white-space: nowrap; background: none; border: 0; }
 .actions button + button { border-left: 1px solid var(--line); }
@@ -494,6 +495,23 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .airport { width: auto; max-width: none; grid-template-columns: minmax(0, 1fr); }
   .airport dl { grid-row: auto; grid-template-columns: repeat(4, 1fr); }
   .airport dl div:nth-child(4) { border-left: 1px solid var(--line); }
+}
+/* The handle of the panel. A tap or a swipe folds it to one bar, with the name and how far it is. */
+@media (max-width: 1060px) {
+  :root:not([data-embed]) body:not(.flying) .fold { grid-area: 1 / 1 / auto / -1; place-self: start center; position: relative; z-index: 2; display: block; width: 84px; height: 22px; padding: 0; background: none; border: 0; }
+  .fold::before { content: ''; display: block; width: 38px; height: 4px; margin: 6px auto 12px; border-radius: 2px; background: var(--ink-soft); }
+  .fold:hover::before { background: var(--ink); }
+  .fold:focus-visible { outline-offset: -3px; }
+  :root:not([data-embed]) body:not(.flying) .strip { overscroll-behavior: contain; }
+  :root:not([data-embed]) body:not(.flying) :is(.route, .airport .ident) { padding-top: 18px; }
+  .strip.folded { grid-template-columns: fit-content(60%) minmax(0, 1fr); align-items: center; overflow: hidden; cursor: pointer; }
+  .strip.folded > :not(.fold, .x, .route, .ident), .strip.folded :is(.place, .progress button, .ident p:not(.alert, #a-place), .ident > div) { display: none; }
+  .strip.folded .route { display: contents; }
+  .strip.folded .ident { grid-area: 1 / 1; min-height: 0; padding: 20px 12px 12px; }
+  .strip.folded .ident h2 { font-size: 19px; }
+  .strip.folded .progress { grid-area: 1 / 2; padding: 18px 54px 10px 0; text-align: left; }
+  .strip.folded .progress .line { margin-inline: 0; }
+  .airport.folded .ident { display: block; grid-column: 1 / -1; padding-right: 54px; }
 }
 @media (max-width: 560px) {
   .finder { right: 58px; width: auto; }
