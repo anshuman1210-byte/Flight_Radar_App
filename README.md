@@ -268,6 +268,7 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/app.js`: the local web server
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
 - `public/myplane.js`: finds the plane for a flight and what it still has to fly
+- `public/legs.js`: finds which leg of its route a plane is on, for flights with stops
 - `public/goaround.js` and `public/circles.js`: find landings that were broken off and planes that circle
 - `public/tiles.js`: reads gates and taxiways out of the map
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
