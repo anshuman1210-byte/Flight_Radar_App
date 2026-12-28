@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { gzipSync } from 'node:zlib';
 import { createApp } from '../server/app.js';
@@ -8,6 +8,7 @@ import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createLimits, isOwn, visitorOf } from '../server/guard.js';
+import { HEADERS, headersFile } from '../server/headers.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
@@ -960,6 +961,8 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   const status = async (p) => (await fetch(`http://127.0.0.1:${app.address().port}${p}`)).status;
   assert.equal(await status('/'), 200);
   assert.equal(await status('/vendor/maplibre/maplibre-gl.mjs'), 200);
+  const { headers } = await fetch(`http://127.0.0.1:${app.address().port}/`);
+  for (const [name, value] of Object.entries(HEADERS)) assert.equal(headers.get(name), value);
   const manifest = await (await fetch(`http://127.0.0.1:${app.address().port}/app.webmanifest`)).json();
   for (const { src, type } of manifest.icons) {
     const icon = await fetch(`http://127.0.0.1:${app.address().port}${src}`);
@@ -1005,6 +1008,40 @@ test('visitors are told apart by their home, and other websites are turned away'
   assert.notEqual(visitorOf('2001:db8:0:1::1'), visitorOf('2001:db8:0:2::1'));
   assert.equal(visitorOf(null), 'unknown');
   assert.deepEqual([undefined, null, 'none', 'same-origin', 'same-site', 'cross-site'].map(isOwn), [true, true, true, true, false, false]);
+});
+
+test('browsers may only run the files of the app, and only ask servers it needs', async () => {
+  const folder = new URL('../public/', import.meta.url);
+  const page = await readFile(new URL('index.html', folder), 'utf8');
+  assert.ok(!/<script(?![^>]*\bsrc="\/)|\son\w+="|\sstyle="|<style/.test(page), 'nothing inside the page needs an exception');
+  const rules = HEADERS['Content-Security-Policy'];
+  assert.ok(!/unsafe|\*(?!\.plnspttrs)|http:/.test(rules));
+  // A server that is missing from the list would only show as a broken layer. Links may lead anywhere.
+  const names = (await readdir(folder)).filter((name) => name.endsWith('.js'));
+  const code = (await Promise.all(names.map((name) => readFile(new URL(name, folder), 'utf8')))).join('\n');
+  const asked = new Set([...code.matchAll(/(?<!href="|link: ')(?:https|charts):\/\/((?:[a-z0-9-]+\.)+[a-z]+)/g)].map(([, host]) => host));
+  for (const host of asked) if (host !== 'example.com') assert.ok(rules.includes(`https://${host}`), host);
+  assert.ok(asked.size > 8);
+  assert.ok(headersFile().startsWith('/*\n  Content-Security-Policy: '));
+  assert.ok(headersFile().split('\n').every((line) => line.length < 2000), 'Cloudflare skips longer lines');
+});
+
+test('inside another website, the page is always the small map', async () => {
+  const code = await readFile(new URL('../public/look.js', import.meta.url), 'utf8');
+  const lookOf = (search, { framed = false, saved = null, night = false } = {}) => {
+    const dataset = {};
+    const top = framed ? Object.defineProperty({}, 'document', { get() { throw new Error('Not allowed'); } }) : { document: {} };
+    runInNewContext(code, {
+      top, URLSearchParams, location: { search }, document: { documentElement: { dataset } },
+      localStorage: { getItem: () => saved }, matchMedia: () => ({ matches: night }),
+    });
+    return dataset;
+  };
+  assert.deepEqual(lookOf(''), { theme: 'light' });
+  assert.deepEqual([lookOf('', { saved: 'dark' }), lookOf('', { saved: 'auto', night: true })], [{ theme: 'dark' }, { theme: 'dark' }]);
+  assert.deepEqual(lookOf('', { framed: true, saved: 'dark' }), { embed: '', theme: 'light' });
+  assert.deepEqual(lookOf('?embed&theme=dark', { framed: true }), { embed: '', theme: 'dark' });
+  assert.deepEqual(lookOf('?embed'), { embed: '', theme: 'light' });
 });
 
 test('control areas say who guides planes at a place', async () => {

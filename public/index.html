@@ -5,15 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#fff" />
     <title>Flight radar</title>
-    <script>
-      const look = new URLSearchParams(location.search); // of the small map for other websites
-      if (look.has('embed')) Object.assign(document.documentElement.dataset, { embed: '', theme: look.get('theme') === 'dark' ? 'dark' : 'light' });
-      else try {
-        const colours = localStorage.getItem('theme');
-        const dark = colours === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches : colours === 'dark';
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      } catch {}
-    </script>
+    <script src="/look.js"></script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-full-180.png" />
     <link rel="manifest" href="/app.webmanifest" />

@@ -157,6 +157,8 @@ board also asks once a minute. Left on all day it would need 1,440 requests, mor
 allows, so close it when nobody is watching. A board of flights can take up to four requests a minute, because each
 flight has to be found and has a path of its own.
 
+Other websites can only show this small map. If one tries to show the full page inside its own, it gets the small map too.
+
 ## Find flights between two airports
 
 The list has the usual flights for a pair of airports, and the app then asks adsb.lol which of them are in the air. That
@@ -275,6 +277,9 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/api.js`: the app's API, shared by both ways of running it
 - `server/app.js`: the local web server
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
+- `server/guard.js`: how much one visitor can make the site download, and who may ask at all
+- `server/headers.js`: what browsers may do on the pages. Only the app's own files may run, and only the servers on its
+  list can be reached, so a new map layer needs its server added there
 - `public/myplane.js`: finds the plane for a flight and what it still has to fly
 - `public/legs.js`: finds which leg of its route a plane is on, for flights with stops
 - `public/goaround.js` and `public/circles.js`: find landings that were broken off and planes that circle
