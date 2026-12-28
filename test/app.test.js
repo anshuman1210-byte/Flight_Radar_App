@@ -12,6 +12,7 @@ import { flightsFrom } from '../server/trace.js';
 import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { createWeather, toSky } from '../server/weather.js';
 import { circlesOf, roundsText } from '../public/circles.js';
+import { brokenLandings, brokenText } from '../public/goaround.js';
 import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../public/daylight.js';
 import { ringShapes, ringStep } from '../public/rings.js';
 import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
@@ -642,6 +643,9 @@ test('planes show which runways are in use, even where two lie side by side', as
   assert.equal(runwayUseText(use), 'In use: 27L for landing; 27R for take-off (3 planes seen)');
   assert.equal(runwayUseText({ landing: ['09'], takeoff: ['09'], planes: 1 }), 'In use: 09 for landing and take-off (1 plane seen)');
   assert.equal(runwayUseText(runwayUse(heathrow, runways.map((r) => r.slice(0, 4)), paths, 1030)), '');
+  const [coming, leaving] = [plane({ lat: 51.4652, lon: -0.38, altitude: 150, time: 500 }), plane({ lat: 51.4648, lon: -0.5, climb: 9, time: 560 })];
+  assert.deepEqual(runwayUse(heathrow, runways, [[coming, leaving]], 1030), { landing: ['27L'], takeoff: [], planes: 1 }); // broke off its landing
+  assert.deepEqual(runwayUse(heathrow, runways, [[coming, plane({ onGround: true, time: 530 }), leaving]], 1030), { landing: ['27L'], takeoff: ['27L'], planes: 1 });
 });
 
 test('a path is drawn in pieces by height, and stretches nobody saw are marked', () => {
@@ -1974,4 +1978,34 @@ test('every icon of a button is drawn, and at the place where the style looks fo
     assert.equal(places.get(name), new Map(tiles).get(name), name);
     assert.ok(places.has(name), name);
   }
+});
+
+test('a landing that was broken off is told from landings, take-offs and errors', async () => {
+  const runways = JSON.parse(await readFile(new URL('../public/runways.json', import.meta.url), 'utf8'));
+  const airport = { icao: 'LSZH', iata: 'ZRH', city: 'Zurich', name: 'Zürich Airport', lat: 47.4647, lon: 8.5492, elevation: 1416 };
+  const [, , , , lat1, lon1, lat2, lon2] = runways.LSZH.find(([name]) => name === '14');
+  const track = bearing({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 });
+  // Every ten seconds: [feet above the airport, on the ground], along the runway's line, with step 0 where it starts.
+  const pathOf = (heights, first, speed = 72, side = 0) => heights.map(([height, onGround = false], i) => {
+    const along = (first + i) * 10 * speed;
+    const north = along * Math.cos(track * Math.PI / 180) - side * Math.sin(track * Math.PI / 180);
+    const east = along * Math.sin(track * Math.PI / 180) + side * Math.cos(track * Math.PI / 180);
+    return { time: 1000 + i * 10, lat: lat1 + north / 111_320, lon: lon1 + east / (111_320 * Math.cos(lat1 * Math.PI / 180)), altitude: onGround ? null : (1416 + height) * 0.3048, onGround, speed };
+  });
+  const find = (path) => brokenLandings(path, [airport], (icao) => runways[icao] ?? []);
+  const down = [[1650], [1525], [1400], [1275], [1150], [1025], [900], [775], [650], [525], [400]];
+  const up = [[450], [800], [1150], [1500], [1850]];
+  const broken = pathOf([...down, ...up], -13);
+  const [found, ...more] = find(broken);
+  assert.deepEqual([found.time, found.airport.iata, found.runway, more.length], [1100, 'ZRH', '14', 0]);
+  assert.equal(brokenText([found], (time) => `t${time}`), 'Broke off its landing on runway 14 in Zurich at t1100');
+  assert.equal(brokenText([found, found], () => '9:30'), 'Broke off 2 landings, the last on runway 14 in Zurich at 9:30');
+
+  assert.equal(find(pathOf([...down, [0, true], [0, true], ...up], -13)).length, 0); // touched the runway
+  assert.equal(find(pathOf([[0, true], [0, true], ...up], 0)).length, 0); // took off
+  assert.equal(find(pathOf([...down, ...up], -13, 35)).length, 0); // a small plane that practises
+  assert.equal(find(pathOf([...down, ...up], -13, 72, 5000)).length, 0); // flew past beside the runway
+  assert.equal(find(pathOf([...down, [400], [9400], [9500]], -13)).length, 0); // no plane climbs like that
+  assert.equal(find(pathOf([...down, [450], [500], [450]], -13)).length, 0); // still flying low
+  assert.equal(find(broken.map((p) => (p.time > 1100 ? { ...p, time: p.time + 300 } : p))).length, 0); // it may have landed unseen
 });

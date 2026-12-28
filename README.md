@@ -12,6 +12,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Earlier flights that day by the same plane, each drawn on the map when picked
 - A rough estimate of the turbulence on the next three hours of a flight's route
 - Planes that fly in circles, like when they wait to land, with how often they went round
+- Landings that were broken off, in the panels of the flight and the airport
 - Sunrise and sunset for the people on board, and the side to look out of
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
@@ -189,6 +190,15 @@ knows sooner, because it gets the path flown before.
 Senders on the ground can mislead the GPS of planes, which happens in and near war zones. Airliners then seem to fly small
 circles that are far too slow for their height. The panel says so, and the list leaves them out.
 
+## Landings that were broken off
+
+A plane that comes down in line with a runway, gets low and close to it, and then climbs away without touching it has broken
+off its landing. Pilots do that when the runway is not free or the wind is bad, and it is a normal thing to do. The page
+works it out from positions and heights, so it can miss some or be wrong. It leaves out small planes, which practise this
+all day. In 640 recorded paths with 150 normal landings it found none that was not there. It was tried on recorded
+approaches that were changed to climb away, and found nearly all that came down to 1,200 feet or lower, but not yet on
+one that was really broken off.
+
 ## Sunrise and sunset on board
 
 A flight's height, speed and usual route give the moment when the sun crosses the horizon as seen from the plane, which is
@@ -241,6 +251,7 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/app.js`: the local web server
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
 - `public/myplane.js`: finds the plane for a flight and what it still has to fly
+- `public/goaround.js` and `public/circles.js`: find landings that were broken off and planes that circle
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be

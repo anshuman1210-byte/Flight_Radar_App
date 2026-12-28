@@ -3,7 +3,7 @@ import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons, addRe
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
-  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, nameOf, project,
+  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
 import { boundsOf, circleFor, distanceNm, facesReader, globeFit, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
@@ -44,6 +44,7 @@ import {
 import { stormShapes, stormText } from './storms.js';
 import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
 import { circlesOf, roundsText } from './circles.js';
+import { brokenLandings, brokenText } from './goaround.js';
 import { sunAhead, sunAheadText, sunTimesText } from './daylight.js';
 import { comingWeather, forecastRow } from './forecast.js';
 import { KEYS, shortcutOf } from './keys.js';
@@ -1221,6 +1222,32 @@ function groundSpot(plane) {
 /** How often a plane went round lately, as of the moment that the map shows. */
 const circling = (path) => circlesOf(until(path), moment());
 
+let runwayLists = {}; // airport code -> its runways, once a plane made it worth loading them
+let runwaysAsked = 0;
+
+function runwaysOf(icao) {
+  if (Date.now() - runwaysAsked > 60_000 && !Object.keys(runwayLists).length) {
+    runwaysAsked = Date.now();
+    loadRunways.whole().then((lists) => (runwayLists = lists));
+  }
+  return runwayLists[icao] ?? [];
+}
+
+let lately = { at: -Infinity, landings: [] };
+
+/** The landings that were broken off in the time this page remembers, latest first, as { plane, time, airport, runway }. */
+function brokenLately() {
+  if (Math.abs(moment() - lately.at) >= 5) { // going through all paths takes a moment
+    const landings = [];
+    for (const { plane, points } of memory.flights()) {
+      if (shape(plane) !== 'jet' || isVehicle(plane)) continue;
+      for (const landing of brokenLandings(until(points), airports, runwaysOf)) landings.push({ plane, ...landing });
+    }
+    lately = { at: moment(), landings: landings.sort((a, b) => b.time - a.time) };
+  }
+  return lately.landings;
+}
+
 function showStrip() {
   const plane = shown().get(selectedId);
   $('strip').hidden = !plane;
@@ -1251,6 +1278,9 @@ function showStrip() {
   const circles = plane.onGround ? null : circling(trail);
   $('s-circles').hidden = !circles;
   set('s-circles', !circles ? '' : circles.misled ? 'Its GPS seems to be misled, as no plane can fly these circles' : `Flying in circles, ${roundsText(circles)}`);
+  const broken = brokenLandings(flown(), airports, runwaysOf);
+  $('s-broken').hidden = !broken.length;
+  set('s-broken', broken.length ? brokenText(broken, clockAt) : '');
   showRoute(plane);
   showAir(plane);
   showSun(plane);
@@ -1710,6 +1740,21 @@ function showRunwayUse() {
   if ($('a-runway-use').textContent !== text) $('a-runway-use').textContent = text;
 }
 
+let brokenShown = '';
+
+function showBroken() {
+  const landings = brokenLately().filter((landing) => landing.airport === airport).slice(0, 4);
+  const now = JSON.stringify(landings.map(({ plane, time, runway }) => [nameOf(plane), time, runway]));
+  if (now === brokenShown) return;
+  brokenShown = now;
+  $('a-broken').hidden = !landings.length;
+  $('a-broken').replaceChildren(landings.length > 1 ? 'Landings broken off' : 'Landing broken off', ...landings.map(({ plane, time, runway }) => {
+    const button = resultButton(nameOf(plane), `runway ${runway} at ${clockIn(airport.zone, onThisClock(time))}`, () => shown().has(plane.id) && goTo(shown().get(plane.id)));
+    button.title = 'Climbed away again before it touched the runway';
+    return button;
+  }));
+}
+
 let sunShown = '';
 
 function showLocalTime() {
@@ -1956,6 +2001,7 @@ function showTraffic() {
   if (!airport) return;
   showLocalTime();
   showRunwayUse();
+  showBroken();
   const traffic = airportTraffic(airport, shown().values());
   const rows = Object.entries(BOARDS).map(([board, [title, detail]]) => [
     board, `${title}: ${traffic[board].length}`, traffic[board].slice(0, 4).map((t) => [t.plane.id, nameOf(t.plane), detail(t)]),

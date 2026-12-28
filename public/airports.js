@@ -87,18 +87,19 @@ export function airportTraffic(airport, planes) {
 /** Reads a list with something about each airport when it is first needed. */
 function listOf(file) {
   let list = null;
-  return async (icao) => {
+  const whole = async () => {
     list ??= fetch(`/${file}.json`).then((res) => {
       if (!res.ok) throw new Error(`No ${file}`);
       return res.json();
     });
     try {
-      return (await list)[icao] ?? [];
+      return await list;
     } catch {
       list = null; // worth trying again next time
-      return [];
+      return {};
     }
   };
+  return Object.assign(async (icao) => (await whole())[icao] ?? [], { whole });
 }
 
 /** An airport's runways, longest first, as [one end, other end, length in feet, heading of the first end]. */
@@ -153,7 +154,7 @@ const APPROACH = 12; // nautical miles in which landing planes are lined up
 const RAD = Math.PI / 180;
 
 /** The end of a runway a plane is lined up with, and how far past that end it is, in nautical miles. */
-function linedUp(list, plane) {
+export function linedUp(list, plane) {
   let best = null;
   for (const [one, other, , , lat1, lon1, lat2, lon2] of list) {
     if (lat2 === undefined) continue; // nobody noted where it is
@@ -179,15 +180,18 @@ export function runwayUse(airport, list, paths, now) {
   let planes = 0;
   for (const path of paths) {
     const last = {};
+    let approached = -Infinity; // when it last came in without touching the ground since
     for (const p of path) {
+      if (p.onGround) approached = -Infinity;
       if (p.time > now || now - p.time > RECENT || p.onGround || Math.abs(p.lat - airport.lat) > 0.3) continue;
       if (p.altitude == null || p.track == null || p.climb == null) continue;
       const height = feet(p.altitude) - airport.elevation;
       if (height > 5000) continue;
       const spot = linedUp(list, p);
       if (!spot) continue;
-      if (spot.past < 0 && p.climb < 1 && height < 1200 - spot.past * 400) last.landing = spot.name;
-      if (spot.past > spot.length * 0.3 && p.climb > 2) last.takeoff = spot.name;
+      if (spot.past < 0 && p.climb < 1 && height < 1200 - spot.past * 400) [last.landing, approached] = [spot.name, p.time];
+      // Climbing right after an approach is a landing that was broken off, not a take-off.
+      if (spot.past > spot.length * 0.3 && p.climb > 2 && p.time - approached > 5 * 60) last.takeoff = spot.name;
     }
     if (last.landing || last.takeoff) planes++;
     for (const [kind, name] of Object.entries(last)) use[kind].set(name, (use[kind].get(name) ?? 0) + 1);
