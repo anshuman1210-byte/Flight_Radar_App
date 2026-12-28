@@ -7,7 +7,7 @@ import {
   BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, doesText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf, whatText,
 } from './flight.js';
-import { boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
+import { bearing, boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
   LANDING, airportTraffic, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, skyText,
   temperatureText, visibilityText, windText,
@@ -932,6 +932,39 @@ const panelWatch = new ResizeObserver(() => {
 });
 panelWatch.observe($('strip'));
 panelWatch.observe($('airport'));
+
+/** The open plane or airport, as [name, place]. */
+function openPlace() {
+  const plane = shown().get(selectedId);
+  return airport ? [airport.iata, [airport.lon, airport.lat]] : plane && [nameOf(plane), displayed(plane)];
+}
+
+/** A button leads back to what is open once it is off the map or under the page's own boxes. Its arrow shows the way there. */
+function showBack() {
+  if (map.isMoving() && !$('back').hidden) return; // it stays while someone looks around
+  const [name, here] = openPlace() || [];
+  $('back').hidden = !name || Boolean(wall) || embedded || map.isMoving();
+  if ($('back').hidden) return;
+  const reader = readerNow();
+  const spot = spotOf(here);
+  const [lon, lat] = here;
+  const faces = !reader || facesReader({ lon, lat }, reader);
+  const under = [document.querySelector('.finder'), $(airport ? 'airport' : 'strip')].map((box) => box.getBoundingClientRect())
+    .some(({ left, right, top, bottom }) => spot.x > left && spot.x < right && spot.y > top && spot.y < bottom);
+  $('back').hidden = faces && !under && spot.x >= 0 && spot.x <= innerWidth && spot.y >= 0 && spot.y <= innerHeight;
+  const { lng, lat: middle } = map.getCenter();
+  const way = faces ? (Math.atan2(spot.x - innerWidth / 2, innerHeight / 2 - spot.y) * 180) / Math.PI : bearing({ lon: lng, lat: middle }, { lon, lat }) - map.getBearing();
+  $('back').firstChild.style.transform = `rotate(${Math.round(way)}deg)`;
+  $('back-to').textContent = `Back to ${name}`;
+}
+map.on('moveend', showBack);
+$('back').addEventListener('click', () => {
+  const [, center] = openPlace() || [];
+  $('back').hidden = true;
+  if (!center) return;
+  untouched = true;
+  map.flyTo({ center, offset: clearOfPanel(), animate: !calm.matches });
+});
 
 function follow(on) {
   following = on;
@@ -3974,10 +4007,15 @@ for (const box of [...TOOLS, ...SIDE]) {
 
 // ---- Status and key ----
 
+/** From where the reader looks at a round Earth. Nothing on a flat map, which has no far side. */
+function readerNow() {
+  const { lng: lon, lat } = map.getCenter();
+  return shapeOfEarth() === 'globe' && { center: { lon, lat }, zoom: map.getZoom(), height: innerHeight };
+}
+
 function inView() {
   const area = view();
-  const { lng: lon, lat } = map.getCenter();
-  const reader = shapeOfEarth() === 'globe' && { center: { lon, lat }, zoom: map.getZoom(), height: innerHeight };
+  const reader = readerNow();
   return [...shown().values()].filter((p) => p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east && (!reader || facesReader(p, reader)));
 }
 
@@ -4122,6 +4160,7 @@ function showAll() {
   showReplay();
   showAlerts();
   if (!map.isMoving()) keepClear();
+  showBack();
   if (endCockpit) showCockpit();
   loadFar();
   $('layers-on').textContent = `${LAYERS.filter((box) => box.checked).length} on`;

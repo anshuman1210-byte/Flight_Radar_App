@@ -6,6 +6,7 @@ export const KEYS = [
   { key: 'U', does: 'Surprise me with a flight', press: ['w-surprise'], hidden: true },
   { key: 'F', does: 'Follow the open flight', press: ['follow'] },
   { key: 'W', does: 'Show its whole route', press: ['s-whole'] },
+  { key: 'B', does: 'Go back to the open flight or airport', press: ['back'] },
   { key: 'T', does: 'Check for turbulence on its way', press: ['s-bumps-ask'] },
   { key: 'V', does: 'See its 3D view', press: ['look'] },
   { key: 'G', does: 'Show the gates of the open airport', press: ['a-plan'] },
