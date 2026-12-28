@@ -7,6 +7,7 @@ import { createApp } from '../server/app.js';
 import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
+import { createLimits, isOwn, visitorOf } from '../server/guard.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
@@ -971,6 +972,39 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   assert.equal(await status('/api/track?id=4bc8d4'), 200);
   assert.equal(await status('/api/search?q=%2e%2e%2fx'), 400);
   assert.equal(await status('/api/nothing'), 404);
+  const from = async (site) => (await fetch(`http://127.0.0.1:${app.address().port}/api/track?id=4bc8d4`, { headers: { 'Sec-Fetch-Site': site } })).status;
+  assert.deepEqual([await from('same-origin'), await from('cross-site')], [200, 403]);
+});
+
+test('one visitor can only cause so many downloads, and what is at hand costs nothing', () => {
+  let ms = 0;
+  const limits = createLimits({ now: () => ms, burst: 3, refill: 10 });
+  const ask = (visitor, downloads) => {
+    const wait = limits.start(visitor);
+    if (!wait) limits.finish(visitor, downloads);
+    return wait;
+  };
+  for (let i = 0; i < 20; i++) assert.equal(ask('a', 0), 0);
+  assert.equal(limits.size(), 0, 'nobody is remembered for nothing');
+  assert.deepEqual([ask('a', 1), ask('a', 2), ask('a', 1)], [0, 0, 10]);
+  assert.equal(ask('b', 1), 0, 'others carry on');
+  ms += 10_000;
+  assert.deepEqual([ask('a', 1), ask('a', 1)], [0, 10]);
+  // All at the same moment, before any of them is done.
+  assert.deepEqual([1, 2, 3, 4].map(() => limits.start('c')), [0, 0, 0, 10]);
+  // One answer can take more than is left. That is paid back first.
+  assert.deepEqual([ask('d', 5), ask('d', 0)], [0, 30]);
+  ms += 60_000;
+  assert.equal(ask('d', 0), 0);
+});
+
+test('visitors are told apart by their home, and other websites are turned away', () => {
+  assert.equal(visitorOf('203.0.113.7'), '203.0.113.7');
+  assert.equal(visitorOf('2001:DB8:0:1:aaaa::1'), visitorOf('2001:db8::1:2:3:4:5'));
+  assert.equal(visitorOf('2001:db8::1'), '2001:db8:0:0');
+  assert.notEqual(visitorOf('2001:db8:0:1::1'), visitorOf('2001:db8:0:2::1'));
+  assert.equal(visitorOf(null), 'unknown');
+  assert.deepEqual([undefined, null, 'none', 'same-origin', 'same-site', 'cross-site'].map(isOwn), [true, true, true, true, false, false]);
 });
 
 test('control areas say who guides planes at a place', async () => {

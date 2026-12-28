@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleApi } from './api.js';
+import { isOwn } from './guard.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mounts = [
@@ -23,7 +24,9 @@ const types = {
 };
 
 function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.writeHead(status, {
+    'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
+  });
   res.end(JSON.stringify(body));
 }
 
@@ -56,6 +59,7 @@ export function createApp(source) {
       return json(res, 400, { error: 'Invalid address' });
     }
     if (!pathname.startsWith('/api/')) return serveFile(res, pathname);
+    if (!isOwn(req.headers['sec-fetch-site'])) return json(res, 403, { error: 'Other websites cannot use this data.' });
     const { status, body } = await handleApi(source, url);
     json(res, status, body);
   });

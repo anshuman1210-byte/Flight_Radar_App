@@ -117,6 +117,11 @@ On a Mac, you can copy the key and run `npm run set-key -- --copied` instead of 
 the whole key only in the examples under "how to use it" on https://www.adsb.lol/portal. Copying a whole
 example is fine either way, because the command finds the key in it.
 
+Everyone who opens the online version shares one allowance. To keep one visitor from using it all up, each can
+cause up to 60 new downloads at once and then one more every 6 seconds. Answers that the site already has do not
+count, so people looking at the same area share them. Other websites cannot ask for the data at all. Addresses of
+visitors are only counted in memory, never saved.
+
 The online version cannot use OpenSky, which does not answer requests from Cloudflare. So online, views
 wider than 250 nautical miles only show planes near the middle, and worldwide search needs the full
 callsign.
