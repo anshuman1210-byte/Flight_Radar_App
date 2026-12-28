@@ -2107,6 +2107,11 @@ test('a globe turns to where the most places can be seen, when they are all arou
     const reader = { center: { lon: fit.center[0], lat: fit.center[1] }, zoom: fit.zoom, height };
     assert.ok([madras, dubai, london, newYork, singapore].every((place) => facesReader(place, reader)), `${height} ${JSON.stringify(fit)}`);
   }
+  // Over the North Pole, where the map cannot have its middle.
+  const [atlanta, osaka, kabul, cebu] = [[-84.43, 33.64], [135.24, 34.43], [69.21, 34.57], [123.98, 10.31]].map(([lon, lat]) => ({ lon, lat }));
+  const over = globeFit([osaka, kabul, cebu].flatMap((to) => greatCircle(atlanta, to, 12)), { width: 840, height: 639, view: 739 }, 3.4);
+  const above = { center: { lon: over.center[0], lat: over.center[1] }, zoom: over.zoom, height: 739 };
+  assert.ok(over.center[1] <= 80.001 && [atlanta, osaka, kabul, cebu].every((place) => facesReader(place, above)), JSON.stringify(over));
   const radius = globeRadius(2, 0);
   const crop = cropFor({ width: 3000, height: 1400 }, FLOWN, { x: 1500, y: 700 }, { down: 0.5, most: 2.2 * radius });
   assert.ok(Math.abs(crop.height - 2.2 * radius) < 1);

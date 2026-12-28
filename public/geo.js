@@ -114,16 +114,24 @@ const alongside = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const SPARE = 1.02; // places stay this much closer to the middle than the edge of the globe
 const SMALLER = 0.75; // how much of its space a globe fills at least, when a smaller one shows more places
 
-const unit = (v) => {
+const TOP = 80; // degrees north or south. Closer to a pole, the map cannot have its middle
+
+const latOf = ([x, y, z]) => Math.atan2(z, Math.hypot(x, y)) / RAD;
+const lonOf = ([x, y]) => Math.atan2(y, x) / RAD;
+
+/** The place in this direction that can be the middle of the map. */
+function sideAt(v) {
+  const lat = latOf(v);
+  if (Math.abs(lat) > TOP) return onBall(lonOf(v), Math.sign(lat) * TOP);
   const size = Math.hypot(...v) || 1;
   return v.map((part) => part / size);
-};
+}
 
 /** The place that has the farthest of all others as close as possible. It starts from `middle` and steps towards the farthest, less each time. */
 function evenly(spots, middle) {
   for (let i = 2; i <= 100; i++) {
     const far = spots.reduce((a, b) => (alongside(b, middle) < alongside(a, middle) ? b : a));
-    middle = unit(middle.map((part, k) => part + (far[k] - part) / i));
+    middle = sideAt(middle.map((part, k) => part + (far[k] - part) / i));
   }
   return middle;
 }
@@ -138,7 +146,7 @@ function bestSide(spots, middles, edge) {
   };
   middles.forEach(consider);
   const step = Math.ceil(spots.length / 200); // plenty to choose from
-  for (let i = 0; i < spots.length; i += step) consider(unit(seen(spots[i]).reduce((all, spot) => all.map((v, k) => v + spot[k]), [0, 0, 0]))); // the middle of all that can be seen from there
+  for (let i = 0; i < spots.length; i += step) consider(sideAt(seen(spots[i]).reduce((all, spot) => all.map((v, k) => v + spot[k]), [0, 0, 0]))); // the middle of all that can be seen from there
   return best.from;
 }
 
@@ -153,21 +161,21 @@ export function globeFit(path, { width, height, view = height }, closest) {
   const needed = (from) => Math.cos(Math.acos(spots.reduce((least, spot) => Math.min(least, alongside(spot, from)), 1)) * SPARE);
   const showsAll = (from, share = 1) => needed(from) > horizon(ball * share, view);
 
-  const middleOfAll = unit([0, 1, 2].map((i) => spots.reduce(([low, high], spot) => [Math.min(low, spot[i]), Math.max(high, spot[i])], [1, -1])).map(([low, high]) => low + high));
+  const middleOfAll = sideAt([0, 1, 2].map((i) => spots.reduce(([low, high], spot) => [Math.min(low, spot[i]), Math.max(high, spot[i])], [1, -1])).map(([low, high]) => low + high));
   let from = middleOfAll;
   if (!showsAll(from)) {
     const even = evenly(spots, middleOfAll);
     // Turned only as far as needed, because the most even side can leave most places along the edge.
-    const between = Array.from({ length: 10 }, (_, i) => unit(middleOfAll.map((part, k) => part + ((even[k] - part) * (i + 1)) / 10)));
+    const between = Array.from({ length: 10 }, (_, i) => sideAt(middleOfAll.map((part, k) => part + ((even[k] - part) * (i + 1)) / 10)));
     from = between.find((side) => showsAll(side))
       ?? (showsAll(even, SMALLER) ? even : bestSide(spots, [middleOfAll, even], Math.cos(Math.acos(horizon(ball, view)) / SPARE)));
   }
-  const middle = { lon: Math.atan2(from[1], from[0]) / RAD, lat: Math.min(80, Math.max(-80, Math.atan2(from[2], Math.hypot(from[0], from[1])) / RAD)) };
-  const [east, north, up] = [onBall(middle.lon + 90, 0), onBall(middle.lon, middle.lat + 90), onBall(middle.lon, middle.lat)];
+  const middle = { lon: lonOf(from), lat: latOf(from) };
+  const [east, north] = [onBall(middle.lon + 90, 0), onBall(middle.lon, middle.lat + 90)];
   let radius = ball;
-  if (showsAll(up, SMALLER)) {
+  if (showsAll(from, SMALLER)) {
     const most = (axis) => spots.reduce((far, spot) => Math.max(far, Math.abs(alongside(spot, axis))), 1e-6);
-    const end = needed(up);
+    const end = needed(from);
     const largest = end < 1 ? (EYE * view * end) / (1 - end) : Infinity; // a larger globe would hide the farthest place
     radius = Math.min(width / 2 / most(east), height / 2 / most(north), largest);
   }
