@@ -233,9 +233,9 @@ form.log input { width: 100%; min-width: 0; }
 #m-legs .yours span { font-weight: 400; }
 #m-buttons #m-forget { grid-column: 1 / -1; }
 .removable li { display: flex; }
-#x-messages { display: flex; align-items: start; gap: 8px; padding: 6px 8px; cursor: pointer; }
-#x-messages[hidden] { display: none; }
-#x-messages input { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+.choice { display: flex; align-items: start; gap: 8px; padding: 6px 8px; cursor: pointer; }
+.choice[hidden] { display: none; }
+.finder .choice input { flex: none; width: 15px; height: 15px; margin-top: 2px; }
 .summary .remove { flex: none; justify-content: center; align-items: center; width: 34px; padding: 0; font-size: 18px; color: var(--ink-soft); }
 
 /* Flights side by side */
@@ -277,6 +277,7 @@ form.log input { width: 100%; min-width: 0; }
 .ident h2 { font-size: 27px; line-height: 1.1; letter-spacing: .01em; overflow-wrap: anywhere; }
 .ident p { margin-top: 4px; font-size: 13px; line-height: 1.3; color: var(--ink-soft); }
 .ident p:empty { display: none; }
+#s-circles, #s-broken { width: 0; min-width: 100%; } /* long lines wrap instead of making the panel wider */
 .ident .alert { color: var(--magenta); font-weight: 700; }
 .strip dl { display: grid; grid-template-columns: 112px minmax(176px, 1fr) 112px; }
 .strip dl div { display: flex; flex-direction: column; justify-content: center; padding: 7px 12px; border-left: 1px solid var(--line); }
@@ -301,7 +302,10 @@ body:not(.flying) .strip:not(.more) :is(#s-air, #s-sun, .earlier, #graphs, #a-ru
 /* Long lines wrap instead of making the panel wider. */
 .air { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 6px 12px; font-size: 13px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .air[hidden] { display: none; }
-#a-radio { justify-content: flex-start; }
+#a-radio, #a-broken { justify-content: flex-start; }
+#a-broken button { padding: 0; background: none; border: 0; }
+#a-broken button b { margin-right: 6px; text-decoration: underline; }
+#a-broken button span { color: var(--ink-soft); }
 #a-radio, #a-radio span { color: var(--ink-soft); }
 #a-radio b { font-weight: 400; color: var(--ink); }
 .forecast { grid-column: 1 / -1; width: 0; min-width: 100%; display: flex; border-top: 1px solid var(--line); font-size: 12px; }
@@ -456,6 +460,7 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   /* Leave room for the map: only the search box stays, and the replay while it runs. */
   body:has(.strip:not([hidden])) .finder :is(h1, #alerts, #status, details:not(.on), .tools:not(:has(> .on))) { display: none; }
   body:has(.strip:not([hidden])) .finder { padding-top: 8px; }
+  #log.viewing :is(#l-form, #l-note, #l-list, #l-save, #l-open) { display: none; }
   /* The map keeps its share of the screen: a long panel scrolls, with its buttons always in reach. */
   .strip { right: var(--edge); grid-template-columns: 132px 1fr; max-height: max(100dvh - 250px, 55dvh); overflow-y: auto; }
   .strip img { height: 88px; }

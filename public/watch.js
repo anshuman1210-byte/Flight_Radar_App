@@ -48,6 +48,25 @@ export function watchName(text) {
   return text;
 }
 
+/** What planes do that can be pointed out too. */
+export const MOVES = { circles: 'circling planes', broken: 'broken-off landings' };
+const MOVES_KEY = 'moves';
+
+export function readMoves(storage) {
+  try {
+    const list = JSON.parse(storage.getItem(MOVES_KEY));
+    return new Set(Array.isArray(list) ? list.filter((move) => Object.hasOwn(MOVES, move)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function keepMoves(storage, moves) {
+  try {
+    storage.setItem(MOVES_KEY, JSON.stringify([...moves]));
+  } catch {} // private windows may not allow saving
+}
+
 /** For each thing someone waits for, the planes in the air that fit, nearest first. */
 export function watchedPlanes(watched, planes, milesTo) {
   const flying = [...planes].filter((plane) => !plane.onGround && !isVehicle(plane));

@@ -70,6 +70,9 @@ export function createHistory({ keep = 3600, limit = 250_000 } = {}) {
       for (const { points } of seen.values()) yield points;
     },
 
+    /** Every plane with its reports. */
+    flights: () => seen.values(),
+
     /** Every plane as it was at a moment, by id. */
     at(time) {
       const then = new Map();

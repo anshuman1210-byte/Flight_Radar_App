@@ -7,6 +7,16 @@ const RETRY = 60_000; // how long to keep an answer that is old or incomplete
 
 const number = (v) => (typeof v === 'number' ? v : null);
 
+// How much of the sky clouds cover, least first.
+export const COVER = ['SKC', 'CLR', 'CAVOK', 'NSC', 'FEW', 'SCT', 'BKN', 'OVC', 'OVX'];
+
+/** How high the lowest clouds are that cover most of the sky, in feet above the airport. In fog it is how far one can see up. */
+export function ceilingOf(clouds, upwards) {
+  const low = (clouds ?? []).filter(({ cover, base }) => COVER.indexOf(cover) >= COVER.indexOf('BKN') && base != null).map(({ base }) => base);
+  if (number(upwards) !== null) low.push(upwards);
+  return low.length ? Math.min(...low) : null;
+}
+
 export const toWeather = (m) => ({
   time: number(m.obsTime),
   temperature: number(m.temp),
@@ -16,6 +26,7 @@ export const toWeather = (m) => ({
   visibility: m.visib == null || m.visib === '' ? null : String(m.visib), // statute miles, like "3.11" or "6+"
   conditions: m.wxString ?? null, // codes, like "-RA BR"
   cloud: m.cover ?? null,
+  ceiling: ceilingOf(m.clouds, m.vertVis),
 });
 
 /** Volcanoes come as "ERUPTION MT SEMERU" or just "FUEGO". */

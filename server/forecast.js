@@ -1,19 +1,17 @@
 // Forecasts from the Aviation Weather Center: for airports (TAFs), and areas of ice and turbulence over the US (G-AIRMETs).
 import { createAviation } from './aviation.js';
 import { createCache } from './shared.js';
+import { COVER, ceilingOf } from './weather.js';
 
 const KEEP = 20 * 60_000;
 const RETRY = 2 * 60_000; // how long to keep an answer that may be out of date
 const ROUND = 5.5 * 3600; // seconds between new forecasts, more or less. Answers count as old some time after it
 
 const number = (v) => (typeof v === 'number' ? v : null);
-const COVER = ['SKC', 'CLR', 'CAVOK', 'NSC', 'FEW', 'SCT', 'BKN', 'OVC', 'OVX'];
 
 /** One stretch of an airport's forecast, in the same words as a report from it. Leaves out what it says nothing about. */
 function toPart(f) {
   const clouds = (f.clouds ?? []).filter(({ cover }) => COVER.includes(cover));
-  const low = clouds.filter(({ cover, base }) => COVER.indexOf(cover) >= COVER.indexOf('BKN') && base != null).map(({ base }) => base);
-  if (number(f.vertVis) !== null) low.push(f.vertVis);
   return {
     from: f.timeFrom, until: f.timeTo,
     maybe: /TEMPO|PROB|INTER/.test(f.fcstChange ?? '') || number(f.probability) !== null, // only at times, or only perhaps
@@ -22,7 +20,7 @@ function toPart(f) {
     ...(f.visib != null && f.visib !== '' && { visibility: String(f.visib) }),
     // Weather ends with the code NSW, or when only a new visibility is given.
     ...((f.wxString || f.visib != null) && { conditions: f.wxString && f.wxString !== 'NSW' ? f.wxString : null }),
-    ...(clouds.length && { cloud: clouds.reduce((most, { cover }) => (COVER.indexOf(cover) > COVER.indexOf(most) ? cover : most), 'SKC'), ceiling: low.length ? Math.min(...low) : null }),
+    ...(clouds.length && { cloud: clouds.reduce((most, { cover }) => (COVER.indexOf(cover) > COVER.indexOf(most) ? cover : most), 'SKC'), ceiling: ceilingOf(clouds, f.vertVis) }),
   };
 }
 

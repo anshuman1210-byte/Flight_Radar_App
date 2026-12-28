@@ -12,6 +12,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Earlier flights that day by the same plane, each drawn on the map when picked
 - A rough estimate of the turbulence on the next three hours of a flight's route
 - Planes that fly in circles, like when they wait to land, with how often they went round
+- Landings that were broken off, in the panels of the flight and the airport
 - Sunrise and sunset for the people on board, and the side to look out of
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
@@ -19,8 +20,8 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Flights in the air between two airports or cities
 - Distances between places, airports and planes, with the direction and how long an airliner takes
 - Distance rings around an airport, a flight or the middle of the map
-- Airports with their local time, sunrise and sunset, weather, the forecast for the next day, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
-- Gates, taxiways and runway names when zoomed in on an airport, and which of them a plane on the ground is at
+- Airports with their local time, sunrise and sunset, weather, the forecast for the next day with visibility and cloud height, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
+- Gates, taxiways and runway names when zoomed in on an airport, and the gate or taxiway of planes on the ground at any zoom
 - Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos
 - Graphs of a flight's height and speed, with the ground below it
@@ -32,12 +33,13 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
 - Where is my plane? Enter a flight you will take to see which plane is likely to fly it, where that is now, and what it has to fly before
-- A logbook of the flights you have taken, with a map and totals. It stays in your browser, and a file moves it to another device
+- A logbook of the flights you have taken, with totals, a globe that shows them all, and a picture of it to send to others. It stays in your browser, and a file moves it to another device
 - Parts of the map kept as places, with a link to each
 - Full-screen boards for a screen on the wall: an airport's flights, touring the airports you saved, or one flight
   after another from the ones you saved or compare
 - A small live map to put on another website
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air, and for any airline, type or registration you choose. They can also come as notifications
+- Alerts for planes that circle and landings that are broken off nearby, while the page is open
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
 - Lists from around the world: emergency codes, military aircraft, and rare types like the Airbus A380
 - A surprise flight from anywhere in the world
@@ -189,17 +191,38 @@ knows sooner, because it gets the path flown before.
 Senders on the ground can mislead the GPS of planes, which happens in and near war zones. Airliners then seem to fly small
 circles that are far too slow for their height. The panel says so, and the list leaves them out.
 
+## Landings that were broken off
+
+A plane that comes down in line with a runway, gets low and close to it, and then climbs away without touching it has broken
+off its landing. Pilots do that when the runway is not free or the wind is bad, and it is a normal thing to do. The page
+works it out from positions and heights, so it can miss some or be wrong. It leaves out small planes, which practise this
+all day. In 640 recorded paths with 150 normal landings it found none that was not there. It was tried on recorded
+approaches that were changed to climb away, and found nearly all that came down to 1,200 feet or lower, but not yet on
+one that was really broken off.
+
+Alerts for these landings and for circling planes look at what the page has seen itself, so they need the page open and do
+not come as notifications.
+
+## Gates of planes on the ground
+
+Gates and taxiways come from the free map, where volunteers draw them, so some airports have none. A plane is said to be by
+a gate when it stands close to it. The app gets the part of the map around each plane it lists, up to 250 kB each. Where the
+browser is set to save data, it only does so when you zoom in on the airport.
+
 ## Sunrise and sunset on board
 
 A flight's height, speed and usual route give the moment when the sun crosses the horizon as seen from the plane, which is
 later at sunset and earlier at sunrise than on the ground below. It assumes that the plane keeps its height until about 25
 minutes before landing, so it is off by some minutes when the flight takes another way.
 
-## Send a picture of a flight
+## Send a picture
 
 "Picture" in a flight's panel shows the map the way you have it, so move or zoom it first. Phones offer the apps to
 send it with, and computers put it with the downloads. The credits at the bottom are required by the sources, so leave
 them in. The photo of the plane is left out because it belongs to its photographer.
+
+"Picture" in "Your flights" shows all of them on a globe, with the totals. Turn the globe first to choose the side. When flights
+are all around the Earth, no side shows them all.
 
 ## Where the data comes from
 
@@ -241,6 +264,8 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/app.js`: the local web server
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
 - `public/myplane.js`: finds the plane for a flight and what it still has to fly
+- `public/goaround.js` and `public/circles.js`: find landings that were broken off and planes that circle
+- `public/tiles.js`: reads gates and taxiways out of the map
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be

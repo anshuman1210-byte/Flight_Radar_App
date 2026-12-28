@@ -1,7 +1,7 @@
 // Airports: finding them, the traffic around them, and putting weather reports into words.
 import { feet, isVehicle } from './flight.js';
 import { bearing, compassPoint, distanceNm } from './geo.js';
-import { heightText, knotsText } from './units.js';
+import { feetText, heightText, knotsText } from './units.js';
 
 export const toAirport = ([iata, icao, name, city, country, lat, lon, elevation, large, zone]) => ({
   iata, icao, name, city, country, lat, lon, elevation, large: Boolean(large), zone,
@@ -87,18 +87,19 @@ export function airportTraffic(airport, planes) {
 /** Reads a list with something about each airport when it is first needed. */
 function listOf(file) {
   let list = null;
-  return async (icao) => {
+  const whole = async () => {
     list ??= fetch(`/${file}.json`).then((res) => {
       if (!res.ok) throw new Error(`No ${file}`);
       return res.json();
     });
     try {
-      return (await list)[icao] ?? [];
+      return await list;
     } catch {
       list = null; // worth trying again next time
-      return [];
+      return {};
     }
   };
+  return Object.assign(async (icao) => (await whole())[icao] ?? [], { whole });
 }
 
 /** An airport's runways, longest first, as [one end, other end, length in feet, heading of the first end]. */
@@ -153,7 +154,7 @@ const APPROACH = 12; // nautical miles in which landing planes are lined up
 const RAD = Math.PI / 180;
 
 /** The end of a runway a plane is lined up with, and how far past that end it is, in nautical miles. */
-function linedUp(list, plane) {
+export function linedUp(list, plane) {
   let best = null;
   for (const [one, other, , , lat1, lon1, lat2, lon2] of list) {
     if (lat2 === undefined) continue; // nobody noted where it is
@@ -179,15 +180,18 @@ export function runwayUse(airport, list, paths, now) {
   let planes = 0;
   for (const path of paths) {
     const last = {};
+    let approached = -Infinity; // when it last came in without touching the ground since
     for (const p of path) {
+      if (p.onGround) approached = -Infinity;
       if (p.time > now || now - p.time > RECENT || p.onGround || Math.abs(p.lat - airport.lat) > 0.3) continue;
       if (p.altitude == null || p.track == null || p.climb == null) continue;
       const height = feet(p.altitude) - airport.elevation;
       if (height > 5000) continue;
       const spot = linedUp(list, p);
       if (!spot) continue;
-      if (spot.past < 0 && p.climb < 1 && height < 1200 - spot.past * 400) last.landing = spot.name;
-      if (spot.past > spot.length * 0.3 && p.climb > 2) last.takeoff = spot.name;
+      if (spot.past < 0 && p.climb < 1 && height < 1200 - spot.past * 400) [last.landing, approached] = [spot.name, p.time];
+      // Climbing right after an approach is a landing that was broken off, not a take-off.
+      if (spot.past > spot.length * 0.3 && p.climb > 2 && p.time - approached > 5 * 60) last.takeoff = spot.name;
     }
     if (last.landing || last.takeoff) planes++;
     for (const [kind, name] of Object.entries(last)) use[kind].set(name, (use[kind].get(name) ?? 0) + 1);
@@ -239,6 +243,10 @@ export function conditionsText({ conditions, cloud }) {
   return text ? text[0].toUpperCase() + text.slice(1) : (CLOUD[cloud] ?? 'Not reported');
 }
 
+/** The same with how high the clouds are, like "Overcast at 400 ft" or "Light rain, clouds at 1,200 ft". */
+export const skyText = (report) =>
+  conditionsText(report) + (report.ceiling == null ? '' : `${report.conditions ? ', clouds' : ''} at ${feetText(report.ceiling)}`);
+
 export function windText({ windFrom, windSpeed, windGust }) {
   if (windSpeed == null) return 'Not reported';
   if (!windSpeed) return 'Calm';
@@ -251,6 +259,12 @@ export function visibilityText({ visibility }) {
   const km = parseFloat(visibility) * 1.609;
   if (visibility.endsWith('+') || km >= 9.6) return '10 km or more';
   return `${km < 5 ? Number(km.toFixed(1)) : Math.round(km)} km`;
+}
+
+/** Like "Visibility 3 km, clouds at 400 ft", as far as either is known. */
+export function sightText({ visibility, ceiling }) {
+  const text = [visibility != null && `visibility ${visibilityText({ visibility })}`, ceiling != null && `clouds at ${feetText(ceiling)}`].filter(Boolean).join(', ');
+  return text && text[0].toUpperCase() + text.slice(1);
 }
 
 export const temperatureText = ({ temperature }) => (temperature == null ? 'Not reported' : `${Math.round(temperature)} °C`);

@@ -3,12 +3,12 @@ import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons, addRe
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
-  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, nameOf, project,
+  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
-import { boundsOf, circleFor, distanceNm, facesReader, globeFit, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
+import { boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
-  LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
+  LANDING, airportTraffic, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, skyText,
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { clockIn, clockThere, landingText, lengthText, localTimeText, momentAt, whenThere } from './clock.js';
@@ -31,7 +31,7 @@ import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRegistered, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
-import { creditText, cropFor, drawPicture, shapeFor } from './picture.js';
+import { FLOWN, creditText, cropFor, drawFlown, drawPicture, shapeFor } from './picture.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { reportShapes, reportText, reportTitle } from './reports.js';
@@ -42,15 +42,17 @@ import {
   sureText, usualBringer, whereIsText,
 } from './myplane.js';
 import { stormShapes, stormText } from './storms.js';
-import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
+import { addFlown, flightCode, flownFile, flownFrom, flownLegs, flownTexts, flownWays, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
 import { circlesOf, roundsText } from './circles.js';
+import { brokenLandings, brokenText } from './goaround.js';
 import { sunAhead, sunAheadText, sunTimesText } from './daylight.js';
 import { comingWeather, forecastRow } from './forecast.js';
 import { KEYS, shortcutOf } from './keys.js';
 import { ringShapes, ringStep } from './rings.js';
 import { signLayers, spotText } from './apron.js';
+import { createAprons } from './tiles.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
-import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
+import { MOVES, keepMoves, readMoves, readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
@@ -732,7 +734,7 @@ map.on('load', () => {
   });
   const drawn = ['==', ['geometry-type'], 'LineString'];
   map.addSource('flown', { type: 'geojson', data: collection([]) });
-  map.addLayer({ id: 'flown', type: 'line', source: 'flown', filter: drawn, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0f7b5f', 'line-width': 2, 'line-opacity': 0.8 } });
+  map.addLayer({ id: 'flown', type: 'line', source: 'flown', filter: drawn, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0f7b5f', 'line-width': 2.5, 'line-opacity': 0.85 } });
   map.addLayer({
     id: 'flown-dots', type: 'circle', source: 'flown', filter: ['!', drawn],
     paint: { 'circle-radius': 4, 'circle-color': '#0f7b5f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
@@ -990,8 +992,8 @@ function drawEarlier(flight) {
   if (earlierShown) fitTo(earlierShown.path.map((p) => [p.lon, p.lat]));
 }
 
-/** Moves the map until all of these places show, in the space that the panels leave free. */
-function fitTo(points) {
+/** Moves the map until all of these places show, in the space that the panels leave free, but no closer than a zoom of `closest`. */
+function fitTo(points, closest = 11) {
   follow(false);
   untouched = false; // the plane may well be out of sight now
   const boxOf = (element) => element.getBoundingClientRect();
@@ -1013,11 +1015,11 @@ function fitTo(points) {
   if (shapeOfEarth() === 'globe') {
     // Turning a small globe cannot move its places out from behind a panel, so the globe itself moves.
     const room = { width: innerWidth - padding.left - padding.right, height: innerHeight - padding.top - padding.bottom };
-    return map.easeTo({ ...globeFit(points, room, 11), padding, duration: 1500, animate: !calm.matches });
+    return map.easeTo({ ...globeFit(points, room, closest), padding, duration: 1500, animate: !calm.matches });
   }
   const bounds = boundsOf(points);
   if (bounds[0][0] < -180 || bounds[1][0] > 180) map.setRenderWorldCopies(true); // both sides of the date line at once
-  map.fitBounds(bounds, { padding, maxZoom: 11, animate: !calm.matches });
+  map.fitBounds(bounds, { padding, maxZoom: closest, animate: !calm.matches });
 }
 
 /** From where the flight started to where it is going, as far as either is known. */
@@ -1209,17 +1211,40 @@ $('s-bumps-ask').addEventListener('click', () => {
 
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
-let signs = { until: 0, features: [] }; // gates, taxiways and runways on the part of the map that is loaded
+// Close up, the map has the same tiles already. Further out they are extra, so not for people who save data.
+const aprons = createAprons(() => (map.getZoom() >= 13 || !navigator.connection?.saveData) && map.getSource('openmaptiles')?.tiles?.[0]);
 
-/** Where a plane is at its airport, once the map is close enough to know. */
-function groundSpot(plane) {
-  if (map.getZoom() < 13) return '';
-  if (Date.now() > signs.until) signs = { until: Date.now() + 3000, features: map.querySourceFeatures('openmaptiles', { sourceLayer: 'aeroway' }).map(({ properties, geometry }) => ({ properties, geometry })) };
-  return spotText(plane, signs.features);
-}
+/** Where a plane is at its airport, like "By gate A23", or '' while that is not known. */
+const groundSpot = (plane) => spotText(plane, aprons.around(plane) ?? []);
 
 /** How often a plane went round lately, as of the moment that the map shows. */
 const circling = (path) => circlesOf(until(path), moment());
+
+let runwayLists = {}; // airport code -> its runways, once a plane made it worth loading them
+let runwaysAsked = 0;
+
+function runwaysOf(icao) {
+  if (Date.now() - runwaysAsked > 60_000 && !Object.keys(runwayLists).length) {
+    runwaysAsked = Date.now();
+    loadRunways.whole().then((lists) => (runwayLists = lists));
+  }
+  return runwayLists[icao] ?? [];
+}
+
+let lately = { at: -Infinity, landings: [] };
+
+/** The landings that were broken off in the time this page remembers, latest first, as { plane, time, airport, runway }. */
+function brokenLately() {
+  if (Math.abs(moment() - lately.at) >= 5) { // going through all paths takes a moment
+    const landings = [];
+    for (const { plane, points } of memory.flights()) {
+      if (shape(plane) !== 'jet' || isVehicle(plane)) continue;
+      for (const landing of brokenLandings(until(points), airports, runwaysOf)) landings.push({ plane, ...landing });
+    }
+    lately = { at: moment(), landings: landings.sort((a, b) => b.time - a.time) };
+  }
+  return lately.landings;
+}
 
 function showStrip() {
   const plane = shown().get(selectedId);
@@ -1251,6 +1276,9 @@ function showStrip() {
   const circles = plane.onGround ? null : circling(trail);
   $('s-circles').hidden = !circles;
   set('s-circles', !circles ? '' : circles.misled ? 'Its GPS seems to be misled, as no plane can fly these circles' : `Flying in circles, ${roundsText(circles)}`);
+  const broken = brokenLandings(flown(), airports, runwaysOf);
+  $('s-broken').hidden = !broken.length;
+  set('s-broken', broken.length ? brokenText(broken, clockAt) : '');
   showRoute(plane);
   showAir(plane);
   showSun(plane);
@@ -1592,7 +1620,7 @@ async function showSky() {
 $('show-sky').addEventListener('change', showSky);
 showScale('sky-key', LANDING);
 
-const WEATHER = { conditions: conditionsText, temperature: temperatureText, wind: windText, visibility: visibilityText };
+const WEATHER = { conditions: skyText, temperature: temperatureText, wind: windText, visibility: visibilityText };
 
 let weather = null; // the open airport's report
 let runways = []; // and its runways
@@ -1636,16 +1664,14 @@ async function loadForecast(chosen) {
   if (airport !== chosen || !forecast) return;
   const rows = comingWeather(forecast, time()).slice(0, 12).map((part) => forecastRow(part, time(), chosen.zone));
   $('a-forecast').hidden = !rows.length;
-  $('a-forecast-list').replaceChildren(...rows.map(({ when, what, more, level }) => {
+  $('a-forecast-list').replaceChildren(...rows.map(({ when, what, sight, more, level }) => {
     const item = document.createElement('li');
     const dot = document.createElement('i');
     dot.style.background = LANDING[level].color;
     dot.title = `${LANDING[level].name} for landing`;
     const head = document.createElement('b');
     head.append(dot, when);
-    const wind = document.createElement('span');
-    wind.textContent = more;
-    item.append(head, what, wind);
+    item.append(head, what, ...[sight, more].filter(Boolean).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
     return item;
   }));
   $('a-forecast-list').scrollLeft = 0;
@@ -1710,6 +1736,21 @@ function showRunwayUse() {
   if ($('a-runway-use').textContent !== text) $('a-runway-use').textContent = text;
 }
 
+let brokenShown = '';
+
+function showBroken() {
+  const landings = brokenLately().filter((landing) => landing.airport === airport).slice(0, 4);
+  const now = JSON.stringify(landings.map(({ plane, time, runway }) => [nameOf(plane), time, runway]));
+  if (now === brokenShown) return;
+  brokenShown = now;
+  $('a-broken').hidden = !landings.length;
+  $('a-broken').replaceChildren(landings.length > 1 ? 'Landings broken off' : 'Landing broken off', ...landings.map(({ plane, time, runway }) => {
+    const button = resultButton(nameOf(plane), `runway ${runway} at ${clockIn(airport.zone, onThisClock(time))}`, () => shown().has(plane.id) && goTo(shown().get(plane.id)));
+    button.title = 'Climbed away again before it touched the runway';
+    return button;
+  }));
+}
+
 let sunShown = '';
 
 function showLocalTime() {
@@ -1754,7 +1795,7 @@ for (const id of ['s-more', 'a-more']) {
 
 // ---- Full-screen boards of airports and flights ----
 
-const WALL_WEATHER = [conditionsText, temperatureText, windText];
+const WALL_WEATHER = [skyText, temperatureText, windText];
 const ends = new Map(); // callsign -> its usual route, once looked up
 let awake = null; // keeps the screen from turning off
 
@@ -1948,7 +1989,10 @@ const inTheAir = ({ plane, miles }) => `${distanceText(miles)}, ${altitudeText(p
 const BOARDS = {
   arriving: ['Landing soon', inTheAir],
   departed: ['Just left', inTheAir],
-  ground: ['On the ground', ({ plane }) => plane.type ?? ''],
+  ground: ['On the ground', ({ plane }) => {
+    const spot = embedded ? '' : groundSpot(plane);
+    return plane.type && spot ? `${plane.type} ${spot[0].toLowerCase()}${spot.slice(1)}` : spot || (plane.type ?? '');
+  }],
 };
 let boardsShown = '';
 
@@ -1956,6 +2000,7 @@ function showTraffic() {
   if (!airport) return;
   showLocalTime();
   showRunwayUse();
+  showBroken();
   const traffic = airportTraffic(airport, shown().values());
   const rows = Object.entries(BOARDS).map(([board, [title, detail]]) => [
     board, `${title}: ${traffic[board].length}`, traffic[board].slice(0, 4).map((t) => [t.plane.id, nameOf(t.plane), detail(t)]),
@@ -2075,11 +2120,32 @@ async function pictureOf(id) {
   const shape = shapeFor({ width, height }, Boolean(flight.from));
   const sharp = photo.width / width; // pixels of the screen for each of the page
   const crop = cropFor(photo, shape, { x: at.x * sharp, y: at.y * sharp });
+  return drawnPicture((canvas, colors) => drawPicture(canvas, { photo, crop, shape, flight, colors }));
+}
+
+/** The picture as a file, in the colours of the page. */
+function drawnPicture(draw) {
   const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const colors = { paper: color('--paper'), ink: color('--ink'), soft: color('--ink-soft'), line: color('--line'), magenta: color('--magenta') };
   const canvas = document.createElement('canvas');
-  drawPicture(canvas, { photo, crop, shape, flight, colors });
+  draw(canvas, { paper: color('--paper'), ink: color('--ink'), soft: color('--ink-soft'), line: color('--line'), magenta: color('--magenta'), space: color('--space') });
   return new Promise((done) => canvas.toBlob(done, 'image/png'));
+}
+
+/** Makes a picture when a button is pressed, sends it, and says on the button how that went. */
+function pictures(id, make, name) {
+  const button = $(id);
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const title = name();
+      const blob = await make();
+      button.textContent = blob ? await sendPicture(blob, title) : 'Picture';
+    } catch {
+      button.textContent = 'No picture';
+    }
+    button.disabled = false;
+    setTimeout(() => (button.textContent = 'Picture'), 2000);
+  });
 }
 
 /** Phones and tablets offer the apps to send it with. Computers put it with the other downloads. */
@@ -2098,19 +2164,7 @@ async function sendPicture(blob, title) {
   return 'Downloaded';
 }
 
-$('picture').addEventListener('click', async () => {
-  const button = $('picture');
-  button.disabled = true;
-  try {
-    const title = $('s-callsign').textContent;
-    const blob = await pictureOf(selectedId);
-    button.textContent = blob ? await sendPicture(blob, title) : 'Picture';
-  } catch {
-    button.textContent = 'No picture';
-  }
-  button.disabled = false;
-  setTimeout(() => (button.textContent = 'Picture'), 2000);
-});
+pictures('picture', () => pictureOf(selectedId), () => $('s-callsign').textContent);
 
 /** Opens a saved or shared flight or airport. Flights are looked up worldwide if they are not nearby. */
 async function openItem({ kind, code }) {
@@ -2419,7 +2473,8 @@ try {
 $('air-layers').open = Boolean($('air-layers').querySelector('input:checked')); // the chart in the list is ":checked" too
 $('layers').addEventListener('change', () => {
   try {
-    storage.setItem('layers', JSON.stringify(Object.fromEntries(LAYERS.map((box) => [box.id, box.checked]))));
+    const kept = LAYERS.map((box) => [box.id, box.checked && !(rounded && box.id === 'show-globe')]); // the log's own globe is only for now
+    storage.setItem('layers', JSON.stringify(Object.fromEntries(kept)));
   } catch {}
 });
 
@@ -2903,6 +2958,33 @@ function findAlerts() {
   };
 }
 
+const moves = readMoves(storage); // the ones to point out
+const NEWS = 15 * 60; // seconds for which a landing that was broken off is one
+let moving = { at: 0, found: [] };
+
+/** Planes around the map that circle or broke off a landing, nearest first. The page has to watch them do it. */
+function findMoves() {
+  if (Date.now() - moving.at < 5000) return moving.found; // going through all paths takes a moment
+  const found = [];
+  if (moves.has('circles')) {
+    for (const { plane: { id }, points } of memory.flights()) {
+      const plane = planes.get(id);
+      if (!plane || shape(plane) === 'light' || plane.category === 10 || isVehicle(plane)) continue; // gliders and balloons do little else
+      const circles = circlesOf(points, time());
+      if (circles && !circles.misled) found.push({ plane, text: `Circling, ${roundsText(circles)}` });
+    }
+  }
+  if (moves.has('broken')) {
+    for (const { plane: { id }, time: then, airport: { iata } } of brokenLately()) {
+      if (planes.has(id) && time() - then < NEWS) found.push({ plane: planes.get(id), text: `Broke off a landing at ${iata}, ${clockAt(then)}` });
+    }
+  }
+  const { lng: lon, lat } = map.getCenter();
+  const miles = new Map(found.map(({ plane }) => [plane, distanceNm({ lat, lon }, plane)]));
+  moving = { at: Date.now(), found: found.sort((a, b) => miles.get(a.plane) - miles.get(b.plane)) };
+  return moving.found;
+}
+
 function showAlerts() {
   const { found, waited } = findAlerts();
   showWatched(waited);
@@ -2912,6 +2994,7 @@ function showAlerts() {
     ...($('watch').open ? [] : waited).map(({ name, planes: found }) => ({ name, found, plane: found.find(({ id }) => id !== selectedId) })).filter(({ plane }) => plane).slice(0, 3)
       .map(({ name, found, plane }) => ({ name, plane, text: found.length > 1 ? `${found.length} in the air` : `${nameOf(plane)}, in the air` })),
   ];
+  if (moves.size) alerts.push(...findMoves().filter(({ plane }) => plane.id !== selectedId).slice(0, 3).map((alert) => ({ ...alert, name: nameOf(alert.plane) })));
   const now = JSON.stringify(alerts.map(({ plane, name, text }) => [plane.id, name, text]));
   if (now === alertsShown) return;
   alertsShown = now;
@@ -2933,11 +3016,12 @@ $('watch').addEventListener('toggle', showAlerts); // while it is open, its own 
 let watchedShown = '';
 
 function showWatched(waited) {
-  const now = JSON.stringify(waited.map(({ text, planes: [first, ...more] }) => [text, first?.id, more.length]));
+  const now = JSON.stringify([...waited.map(({ text, planes: [first, ...more] }) => [text, first?.id, more.length]), ...moves]);
   if (now === watchedShown) return;
   watchedShown = now;
-  $('watch').classList.toggle('on', waited.length > 0);
-  $('watch').firstElementChild.textContent = waited.length ? `Alerts are on for ${waited.length === 1 ? waited[0].name : waited.length}` : 'Alerts';
+  const names = [...waited.map(({ name }) => name), ...[...moves].map((move) => MOVES[move])];
+  $('watch').classList.toggle('on', names.length > 0);
+  $('watch').firstElementChild.textContent = names.length ? `Alerts are on for ${names.length === 1 ? names[0] : names.length}` : 'Alerts';
   const focused = document.activeElement?.dataset?.watch;
   $('x-list').replaceChildren(...waited.map(({ text, name, planes: found }) => {
     const item = document.createElement('li');
@@ -2959,6 +3043,16 @@ $('x-form').addEventListener('submit', (e) => {
   $('x-text').value = '';
   showAlerts();
 });
+
+for (const move of Object.keys(MOVES)) {
+  $(`x-${move}`).checked = moves.has(move);
+  $(`x-${move}`).addEventListener('change', ({ target }) => {
+    moves[target.checked ? 'add' : 'delete'](move);
+    keepMoves(storage, moves);
+    moving.at = 0;
+    showAlerts();
+  });
+}
 
 // The browser shows messages through sw.js, which also hears about clicks on them.
 const helper = () => navigator.serviceWorker?.getRegistration();
@@ -3481,12 +3575,12 @@ function showFlown() {
   const legs = open ? flownLegs(readFlown(storage), airports) : [];
   const ends = new Map(legs.flatMap(({ from, to }) => [from, to]).map((place) => [place.icao, place]));
   map.getSource('flown')?.setData(collection([
-    ...[...new Map(legs.map(({ from, to }) => [[from.icao, to.icao].sort().join(), [from, to]])).values()].flatMap(([from, to]) => lines(greatCircle(from, to)).features),
+    ...flownWays(legs).flatMap(([from, to]) => lines(greatCircle(from, to)).features),
     ...[...ends.values()].map(({ lon, lat, iata }) => ({ type: 'Feature', properties: { code: iata }, geometry: { type: 'Point', coordinates: [lon, lat] } })),
   ]));
   if (!open) return;
   $('l-totals').textContent = legs.length ? totalsText(legs, distanceText) : 'Keep a list of flights you have taken, on this device only.';
-  $('l-save').disabled = !legs.length;
+  for (const id of ['l-save', 'l-globe', 'l-picture']) $(id).disabled = !legs.length;
   $('l-list').replaceChildren(...legs.slice(0, LOG_ROWS).map(({ flight, from, to, miles }) => {
     const item = document.createElement('li');
     const name = `${from.iata} to ${to.iata}`;
@@ -3501,8 +3595,71 @@ function showFlown() {
   if (legs.length > LOG_ROWS) logNote(`The newest ${LOG_ROWS} are listed here. All ${legs.length} count and are on the map.`);
 }
 
+let rounded = false; // whether the log made the Earth round for now
+const GLOBE_CLOSEST = 3.4; // any closer, and it does not look like a globe any more
+
+/** On narrow screens the list covers the map, so it is away while the globe shows. */
+function lookAtGlobe(on) {
+  $('log').classList.toggle('viewing', on);
+  $('l-globe').textContent = !on ? 'See on the globe' : rounded ? 'Back to the flat map' : 'Back to the list';
+}
+
+/** All flights on a round Earth, which shows the ways as straight as they are flown. */
+function seeOnGlobe() {
+  if (shapeOfEarth() !== 'globe') {
+    $('show-globe').checked = true;
+    showGlobe();
+    rounded = true;
+  }
+  lookAtGlobe(rounded || innerWidth <= 1060);
+  fitTo(flownWays(flownLegs(readFlown(storage), airports)).flatMap(([from, to]) => greatCircle(from, to, 12)), GLOBE_CLOSEST);
+}
+
+function leaveGlobe() {
+  if (rounded) {
+    $('show-globe').checked = false;
+    showGlobe();
+  }
+  rounded = false;
+  lookAtGlobe(false);
+}
+$('l-globe').addEventListener('click', () => ($('log').classList.contains('viewing') ? leaveGlobe() : seeOnGlobe()));
+$('show-globe').addEventListener('change', () => {
+  rounded = false; // now it is the reader's own choice
+  lookAtGlobe(false);
+});
+
+const IN_PICTURE = ['openmaptiles', 'ne2_shaded', 'photos', 'night', 'flown']; // the map itself and the reader's flights on it
+
+async function pictureOfFlown() {
+  const legs = flownLegs(readFlown(storage), airports);
+  if (!legs.length) return null;
+  if (shapeOfEarth() !== 'globe' || map.getZoom() > GLOBE_CLOSEST + 0.5) seeOnGlobe(); // otherwise the reader may have turned it
+  const from = Date.now();
+  while ((map.isMoving() || !map.areTilesLoaded()) && Date.now() - from < 5000) await new Promise((done) => setTimeout(done, 100));
+  await Promise.all([400, 700].map((weight) => document.fonts.load(`${weight} 20px B612`)));
+  // The planes in the air now have nothing to do with it, so they are away for a moment.
+  const away = map.getStyle().layers.filter(({ source, layout }) => source && !IN_PICTURE.includes(source) && layout?.visibility !== 'none').map(({ id }) => id);
+  const show = (visibility) => away.forEach((id) => map.setLayoutProperty(id, 'visibility', visibility));
+  show('none');
+  let photo;
+  try {
+    photo = await photoOfMap();
+  } finally {
+    show('visible');
+  }
+  const middle = map.getCenter();
+  const { x, y } = map.project(middle);
+  const sharp = photo.width / map.getCanvas().clientWidth;
+  const crop = cropFor(photo, FLOWN, { x: x * sharp, y: y * sharp }, { down: 0.5, most: 2.2 * globeRadius(map.getZoom(), middle.lat) * sharp }); // the globe and a little around it
+  const credits = creditText([...document.querySelectorAll('.maplibregl-ctrl-attrib-inner a')].filter((a) => /openfreemap|openmaptiles|openstreetmap|eox/.test(a.href)).map((a) => a.textContent).join(', '));
+  return drawnPicture((canvas, colors) => drawFlown(canvas, { photo, crop, shape: FLOWN, flown: { ...flownTexts(legs, distanceText), credits: `Map: ${credits}` }, colors }));
+}
+pictures('l-picture', pictureOfFlown, () => 'my-flights');
+
 $('log').addEventListener('toggle', () => {
   logNote('');
+  if (!$('log').open) leaveGlobe();
   if ($('log').open) {
     $('l-day').max = dayNow();
     const plane = shown().get(selectedId);

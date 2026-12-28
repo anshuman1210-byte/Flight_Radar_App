@@ -90,6 +90,8 @@
             <p id="l-note" aria-live="polite" hidden></p>
             <ul id="l-list" class="removable"></ul>
             <div class="pair">
+              <button id="l-globe" type="button">See on the globe</button>
+              <button id="l-picture" type="button">Picture</button>
               <button id="l-save" type="button">Save as a file</button>
               <button id="l-open" type="button">Open a file</button>
             </div>
@@ -127,8 +129,11 @@
               <button>Add</button>
             </form>
             <ul id="x-list" class="removable"></ul>
-            <label id="x-messages" hidden><input id="x-notify" type="checkbox" /> Send me notifications while this page is out of sight</label>
+            <label id="x-messages" class="choice" hidden><input id="x-notify" type="checkbox" /> Send me notifications while this page is out of sight</label>
             <p id="x-note" aria-live="polite" hidden></p>
+            <h3>Also point out, while you have the page open</h3>
+            <label class="choice"><input id="x-circles" type="checkbox" /> Airliners and helicopters that fly in circles</label>
+            <label class="choice"><input id="x-broken" type="checkbox" /> Landings that are broken off</label>
           </div>
         </details>
         <details id="summary" name="tools">
@@ -352,6 +357,7 @@
         <p id="s-airline"></p>
         <p id="s-area"></p>
         <p id="s-circles" hidden></p>
+        <p id="s-broken" hidden></p>
         <p id="s-alert" class="alert" hidden></p>
       </div>
       <dl>
@@ -431,6 +437,7 @@
       </div>
       <p id="a-radio" class="air" hidden></p>
       <p id="a-delays" class="air" hidden></p>
+      <p id="a-broken" class="air" hidden></p>
       <div class="boards">
         <div><h3 id="a-arriving-title"></h3><ul id="a-arriving"></ul></div>
         <div><h3 id="a-departed-title"></h3><ul id="a-departed"></ul></div>

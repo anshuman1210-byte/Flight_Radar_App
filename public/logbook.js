@@ -43,6 +43,9 @@ export function flownLegs(flights, airports) {
     .map((leg) => ({ ...leg, miles: distanceNm(leg.from, leg.to) }));
 }
 
+/** Each way between two airports once, whatever the direction, as [one, other]. */
+export const flownWays = (legs) => [...new Map(legs.map(({ from, to }) => [[from.icao, to.icao].sort().join(), [from, to]])).values()];
+
 export function totals(legs) {
   const places = legs.flatMap(({ from, to }) => [from, to]);
   const miles = legs.reduce((sum, leg) => sum + leg.miles, 0);
@@ -62,6 +65,21 @@ export function totalsText(legs, distanceText) {
   const { miles, minutes, airports, countries, around } = totals(legs);
   const far = around < 0.1 ? '' : ` That is ${around.toFixed(1)} times around the Earth.`;
   return `${count(legs.length, 'flight')}, ${distanceText(miles)}, about ${count(Math.max(1, Math.round(minutes / 60)), 'hour')} in the air. ${count(airports, 'airport')} in ${count(countries, 'country', 'countries')}.${far}`;
+}
+
+/** What a picture of all the flights says about them. */
+export function flownTexts(legs, distanceText) {
+  const { miles, minutes, airports, countries, around } = totals(legs);
+  const longest = legs.reduce((far, leg) => (leg.miles > far.miles ? leg : far));
+  const years = legs.map(({ flight }) => flight.day.slice(0, 4)).sort();
+  return {
+    title: 'My flights',
+    lines: [years[0] === years.at(-1) ? years[0] : `${years[0]} to ${years.at(-1)}`, around < 0.1 ? '' : `${around.toFixed(1)} times around the Earth`].filter(Boolean),
+    facts: [
+      ['Flights', legs.length.toLocaleString('en-US')], ['Distance', distanceText(miles)], ['In the air', count(Math.max(1, Math.round(minutes / 60)), 'hour')],
+      ['Airports', airports.toLocaleString('en-US')], ['Countries', countries.toLocaleString('en-US')], ['Longest', `${longest.from.iata} to ${longest.to.iata}`],
+    ],
+  };
 }
 
 /** What to say when a name fits no airport, or several. */
