@@ -167,8 +167,13 @@ const map = new MapView({
   },
 });
 map.touchZoomRotate.disableRotation();
-// The map starts flat, which keeps the middle away from the date line. A globe has no such edge.
-map.once('style.load', () => shapeOfEarth() === 'globe' && map.jumpTo(start));
+let styled = false; // whether the map has its style, which holds the shape of the Earth
+map.once('style.load', () => {
+  styled = true;
+  map.setProjection({ type: shapeOfEarth() }); // it may have been changed since the style was asked for
+  // The map starts flat, which keeps the middle away from the date line. A globe has no such edge.
+  if (shapeOfEarth() === 'globe') map.jumpTo(start);
+});
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 if (!embedded) map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 8 } }), 'top-right');
 const scale = new ScaleControl({ unit: unitsNow().scale });
@@ -2576,7 +2581,7 @@ $('show-night').addEventListener('change', showNight);
 /** The flat map stretches places near the poles. The globe shows them in their real size, and close up both look alike. */
 function showGlobe() {
   document.documentElement.dataset.earth = shapeOfEarth();
-  if (map.isStyleLoaded()) map.setProjection({ type: shapeOfEarth() }); // otherwise the style starts with it
+  if (styled) map.setProjection({ type: shapeOfEarth() }); // isStyleLoaded() is also false while the map loads places or planes
   map.setPadding(NO_PADDING);
   map.setMinZoom(shapeOfEarth() === 'globe' ? 0 : 1);
 }
