@@ -62,7 +62,7 @@ import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
 import { keepMoves, readMoves, readWatched, unwatch, watch, watchName, watchedPlanes } from '../public/watch.js';
 import { LISTS, cityNear, surpriseOf, surprises, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
-import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
+import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, doesText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf, whatText } from '../public/flight.js';
 
 const swiss = { south: 45.84, west: 6, north: 47.82, east: 10.52 };
 const row = ['4bc8d4', 'PGT942  ', 'Turkey', 100, 100, 9.2, 47.5, 9243, false, 229, 103, 4.8, null, 9144, '6730', false, 0, 4];
@@ -92,6 +92,18 @@ test('labels say what was asked for, and never stay empty by accident', () => {
   assert.deepEqual(Object.values(LABELS).map((label) => label.text(a)), ['IGO1', 'IGO1\nA20N', 'VT-IZA', 'IGO1\n35,000 ft\n447 kt', '']);
   const unknown = { id: 'abc123', callsign: '', onGround: true, altitude: null, speed: null };
   assert.deepEqual(Object.values(LABELS).map((label) => label.text(unknown)), ['ABC123', 'ABC123', 'ABC123', 'ABC123', '']);
+});
+
+test('two short lines say what a plane is and does', () => {
+  const plane = { callsign: 'AFR358', type: 'B772', altitude: 3657.6, climb: 9.144, speed: 164.6 };
+  assert.deepEqual([whatText(plane), doesText(plane)], ['Air France, Boeing 777-200', '12,000 ft, up 1,800 ft/min, 320 kt']);
+  assert.equal(doesText({ ...plane, climb: 0.2 }), '12,000 ft, 320 kt');
+  assert.equal(whatText({ callsign: 'GCEZM', type: 'XYZ1' }), 'XYZ1'); // a registration, not an airline
+  assert.equal(whatText({ callsign: '', type: null, category: 8 }), 'Helicopter');
+  assert.equal(whatText({ callsign: '', type: null }), 'Aircraft type unknown');
+  assert.equal(whatText({ callsign: 'FIRE1', type: 'GND' }), 'Airport vehicle');
+  assert.deepEqual([doesText({ onGround: true, speed: 0 }), doesText({ onGround: true, speed: 8 })], ['On the ground', 'On the ground, 16 kt']);
+  assert.equal(doesText({ altitude: null, speed: null, climb: null }), '');
 });
 
 test('search puts callsigns that start with the query first', () => {

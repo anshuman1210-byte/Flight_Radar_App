@@ -179,6 +179,13 @@ button { cursor: pointer; }
 .legend .badge path { fill: #fff; }
 .legend input { width: 14px; height: 14px; margin: 0; accent-color: var(--ink); }
 
+/* What the mouse points at, with the same edge as its panel. */
+#hint { position: absolute; top: 0; left: 0; max-width: 290px; padding: 7px 12px 8px; font-size: 13px; line-height: 1.35; color: var(--ink-soft); background: var(--paper); border: 1px solid var(--frame); border-left: 5px solid var(--magenta); border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
+#hint.place { border-left-color: var(--frame); }
+#hint b { font-size: 15px; color: var(--ink); }
+#hint p:empty { display: none; }
+#h-alert { color: var(--magenta); font-weight: 700; }
+
 .warnings .maplibregl-popup-content { max-height: 220px; overflow-y: auto; padding: 10px 28px 10px 12px; font: 13px/1.4 B612, 'Trebuchet MS', sans-serif; color: var(--ink-soft); border: 1px solid var(--frame); border-radius: 4px; box-shadow: none; }
 .warnings .maplibregl-popup-close-button { width: 26px; height: 26px; font-size: 18px; color: var(--ink); }
 .warnings ul { list-style: none; }

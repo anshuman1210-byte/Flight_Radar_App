@@ -7,6 +7,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - The Earth as a globe or a flat map
 - Altitude, speed, heading, squawk, registration and aircraft model
 - Usual route with progress, the landing time on the clocks there, the whole path flown so far coloured by height, and a photo
+- A card that says what a plane or an airport is when the mouse points at it
 - One button that fits a flight's whole route on the map
 - A picture of a flight to send to others, with the map, route, height, speed and time
 - Up to four flights compared, on the map and in shared graphs

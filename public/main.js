@@ -4,8 +4,8 @@ import { PLAIN, lookOf } from './planes.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
-  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
-  minutesLeft, searchAircraft, shape, speedText, summaryOf,
+  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, doesText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
+  minutesLeft, searchAircraft, shape, speedText, summaryOf, whatText,
 } from './flight.js';
 import { boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
@@ -817,6 +817,7 @@ function spotOf([lon, lat]) {
   return map.project([lon + turns, lat]);
 }
 
+const placeText = ({ iata, icao, city }) => [`${iata} / ${icao}`, city].filter(Boolean).join(', ');
 const BADGE = 18; // pixels from an airport up to the middle of its badge, roughly
 
 /** The plane (with an id) or airport (with an icao code) closest to a place on the screen. Neither where a pilot's report is closer. */
@@ -833,6 +834,8 @@ function nearestAt(point) {
   return (over.length ? over : found).sort((a, b) => distance(a) - distance(b))[0]?.properties ?? {};
 }
 
+let pointed = null; // where the mouse is on the map
+
 map.on('click', (e) => {
   const { id, icao } = nearestAt(e.point);
   if (wall) return; // a board is for looking at
@@ -846,8 +849,45 @@ map.on('mousemove', (e) => {
   const { id, icao } = nearestAt(e.point);
   const note = !id && !icao && map.getLayer('beacons') && map.queryRenderedFeatures(e.point, { layers: ['beacons', 'reports', 'tracks', 'tracks-later'] }).length;
   map.getCanvas().style.cursor = $('measure').open ? 'crosshair' : id || icao || note ? 'pointer' : '';
+  pointed = e.point;
+  showHint(id, icao);
 });
+map.on('mouseout', () => {
+  pointed = null;
+  hintAgain();
+});
+for (const event of ['movestart', 'moveend', 'click']) map.on(event, () => hintAgain());
 map.on('dragstart', () => follow(false));
+
+// ---- What the mouse points at ----
+
+const mouse = matchMedia('(hover: hover)'); // a finger opens what it touches
+
+/** A card next to the mouse says what a plane or an airport is, so that nobody has to open it to know. */
+function showHint(id, icao) {
+  const plane = id && id !== selectedId ? shown().get(id) : null;
+  const place = icao && icao !== airport?.icao ? airports.find((a) => a.icao === icao) : null;
+  const card = $('hint');
+  card.hidden = !pointed || !(plane || place) || !mouse.matches || Boolean(wall) || map.isMoving();
+  if (card.hidden) return;
+  const alert = plane && emergencyText(plane);
+  $('h-name').textContent = plane ? nameOf(plane) : place.name;
+  $('h-what').textContent = plane ? whatText(plane) : placeText(place);
+  $('h-does').textContent = plane ? doesText(plane) : '';
+  $('h-alert').textContent = alert ?? '';
+  $('h-alert').hidden = !alert;
+  card.classList.toggle('place', !plane);
+  const { offsetWidth: width, offsetHeight: height } = card;
+  const x = pointed.x + 16 + width > innerWidth - 8 ? pointed.x - 12 - width : pointed.x + 16;
+  const y = pointed.y + 18 + height > innerHeight - 8 ? pointed.y - 12 - height : pointed.y + 18;
+  card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
+/** Planes move on under a mouse that rests. */
+function hintAgain() {
+  const { id, icao } = pointed ? nearestAt(pointed) : {};
+  showHint(id, icao);
+}
 
 // ---- Selected flight ----
 
@@ -1664,7 +1704,7 @@ async function openAirport(chosen) {
   weather = null;
   runways = [];
   $('a-name').textContent = chosen.name;
-  $('a-place').textContent = [`${chosen.iata} / ${chosen.icao}`, chosen.city].filter(Boolean).join(', ');
+  $('a-place').textContent = placeText(chosen);
   $('a-report').textContent = 'Getting the weather report';
   showWeather();
   $('airport').hidden = false;
@@ -3981,6 +4021,7 @@ function showAll() {
   showTraffic();
   showWall();
   if ($('measure').open) showMeasured();
+  hintAgain();
   showRings();
   showReplay();
   showAlerts();
