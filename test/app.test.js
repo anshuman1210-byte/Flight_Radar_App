@@ -52,6 +52,8 @@ import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, 
 import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, sightText, skyText, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
+import { PLAIN, PLANES, lookOf } from '../public/planes.js';
+import { TYPES } from '../public/types.js';
 import { FLOWN, creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
@@ -2116,4 +2118,31 @@ test('a globe turns to where the most places can be seen, when they are all arou
   const crop = cropFor({ width: 3000, height: 1400 }, FLOWN, { x: 1500, y: 700 }, { down: 0.5, most: 2.2 * radius });
   assert.ok(Math.abs(crop.height - 2.2 * radius) < 1);
   assert.ok(Math.abs(crop.x + crop.width / 2 - 1500) < 1 && Math.abs(crop.y + crop.height / 2 - 700) < 1); // in the middle
+});
+
+test('common aircraft types have outlines of their own', () => {
+  assert.deepEqual(Object.keys(TYPES).filter((type) => !PLANES[type]), []);
+  const paths = (...types) => new Set(types.map((type) => PLANES[type].path)).size;
+  assert.equal(paths('A319', 'A320', 'A321', 'A20N', 'B737', 'B738', 'B38M', 'E75L', 'E190', 'CRJ9', 'C172', 'P28A'), 12);
+  assert.equal(paths('AT72', 'AT76'), 1); // these look the same from above
+  assert.ok(PLANES.A388.reach > PLANES.B77W.reach && PLANES.B77W.reach > PLANES.A320.reach && PLANES.A320.reach > PLANES.C172.reach);
+  for (const [type, { path, reach }] of Object.entries({ ...PLANES, ...PLAIN })) {
+    assert.ok(!/NaN|undefined|Infinity/.test(path), type);
+    if (type in PLAIN) continue;
+    const places = [...path.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => [Number(x), Number(y)]);
+    const [xs, ys] = [0, 1].map((i) => places.map((place) => place[i]));
+    assert.ok(Math.max(...xs.map(Math.abs), ...ys.map(Math.abs)) < reach + 2, `${type} fits its icon`);
+    assert.equal(Math.min(...xs), -Math.max(...xs), `${type} is the same on both sides`);
+    for (const part of path.split('Z').filter(Boolean)) { // one that goes round the other way would leave a hole
+      const line = part.slice(1).split('L').map((place) => place.split(' ').map(Number));
+      const area = line.reduce((sum, [x, y], i) => sum + x * line[(i + 1) % line.length][1] - line[(i + 1) % line.length][0] * y, 0);
+      assert.ok(area > -0.2, `${type} has no holes`);
+    }
+  }
+});
+
+test('planes look like their type, or like their kind when it is not a common one', () => {
+  assert.deepEqual(lookOf({ type: 'B738', category: 4 }), { name: 'B738', ...PLANES.B738 });
+  const names = [{ type: 'C172', category: null }, { type: 'EC35', category: 8 }, { type: 'ZZZZ', category: 2 }, { type: null, category: 4 }, { category: 0 }, { type: 'constructor', category: 4 }].map((plane) => lookOf(plane).name);
+  assert.deepEqual(names, ['C172', 'rotor', 'light', 'jet', 'jet', 'jet']);
 });

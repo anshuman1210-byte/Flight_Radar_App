@@ -4,12 +4,6 @@ import { BANDS } from './flight.js';
 export const SELECTED = '#b3126b';
 export const ALERT = '#c62828';
 
-export const SHAPES = {
-  jet: 'M0-14 2-11V-3.5L13 4V6.6L2 3V9.5L5.4 12.2V14L0 12.6-5.4 14V12.2L-2 9.5V3L-13 6.6V4L-2-3.5V-11Z',
-  light: 'M0-11 1.8-8.5V-5H13V-1.2L1.8 .4 1.2 8 5 9.4V11.6L0 11-5 11.6V9.4L-1.2 8-1.8 .4-13-1.2V-5H-1.8V-8.5Z',
-  rotor: 'M0-7C3-7 3.6-3 3-.6L10 6.4 8.4 8 2 2 1 10H3.4V12.4H-3.4V10H-1L-2 2-8.4 8-10 6.4-3-.6-10-7.6-8.4-9.2-2.6-4.4C-2-6-1.2-7 0-7L2.6-4.4 8.4-9.2 10-7.6 3-.6Z',
-};
-
 const TOWER = 'M11.4 3.6h1.2v2.6h-1.2zM6.4 6.2h11.2v1.6H6.4zM7.2 8.7h9.6l-1.6 4H8.8zM10 13.6h4l.9 6.8H9.1z';
 
 const INK = '#14264f';
@@ -139,26 +133,26 @@ export function addBeaconIcons(map, color) {
   }
 }
 
-/** Draw every shape in every colour once, with a white edge so planes stand out from the map. */
-export function addPlaneIcons(map) {
-  const ratio = 2;
-  const size = 34;
-  const colors = [...BANDS.map((b) => [b.id, b.color]), ['selected', SELECTED], ['alert', ALERT]];
-  for (const [name, d] of Object.entries(SHAPES)) {
-    for (const [id, color] of colors) {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = size * ratio;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.scale(ratio, ratio);
-      ctx.translate(size / 2, size / 2);
-      const path = new Path2D(d);
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#fff';
-      ctx.stroke(path);
-      ctx.fillStyle = color;
-      ctx.fill(path);
-      map.addImage(`${name}-${id}`, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
-    }
-  }
+const PLANE_COLORS = { ...Object.fromEntries(BANDS.map(({ id, color }) => [id, color])), selected: SELECTED, alert: ALERT };
+
+/** The name of the icon for a plane in one of the colours. It is drawn when it is first needed, with a white edge so that planes stand out from the map. */
+export function planeIcon(map, { name, path, reach }, color) {
+  const icon = `${name}-${color}`;
+  if (map.hasImage(icon)) return icon;
+  const ratio = 2.5; // sharp, also where the map draws planes larger
+  const size = 2 * Math.ceil(Math.max(17, reach + 3)); // small planes are as easy to click as others
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size * ratio;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.scale(ratio, ratio);
+  ctx.translate(size / 2, size / 2);
+  const outline = new Path2D(path);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#fff';
+  ctx.stroke(outline);
+  ctx.fillStyle = PLANE_COLORS[color];
+  ctx.fill(outline);
+  map.addImage(icon, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
+  return icon;
 }

@@ -3,6 +3,7 @@
 A live flight map that costs nothing to run. It needs no accounts, API keys or paid services.
 
 - Live aircraft worldwide, moving smoothly between updates
+- Planes drawn like their type: about 100 shapes for the commonest aircraft, from an Airbus A380 to a Cessna 172
 - The Earth as a globe or a flat map
 - Altitude, speed, heading, squawk, registration and aircraft model
 - Usual route with progress, the landing time on the clocks there, the whole path flown so far coloured by height, and a photo
@@ -62,6 +63,9 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
   phones, the tools are one row to swipe through.
 - "Map layers" at the bottom right switches airports, weather, airspace and more on or off. "Settings" has the labels,
   place names, units and colours.
+- The shape of a plane on the map shows its type. `public/planes.js` works it out from the length, wingspan, engines and tail
+  of the real plane. Small planes are drawn larger than they are. Planes of an unknown or rare type get a plain airliner,
+  light aircraft or helicopter.
 - The panel of a flight or an airport shows the main facts. "More details" adds the wind, graphs and earlier flights, or
   the runways, forecast and radio frequencies. The app remembers which you prefer.
 
