@@ -1019,7 +1019,7 @@ function fitTo(points, closest = 11) {
   for (const side of ['top', 'bottom']) padding[side] *= down;
   if (shapeOfEarth() === 'globe') {
     // Turning a small globe cannot move its places out from behind a panel, so the globe itself moves.
-    const room = { width: innerWidth - padding.left - padding.right, height: innerHeight - padding.top - padding.bottom };
+    const room = { width: innerWidth - padding.left - padding.right, height: innerHeight - padding.top - padding.bottom, view: innerHeight };
     return map.easeTo({ ...globeFit(points, room, closest), padding, duration: 1500, animate: !calm.matches });
   }
   const bounds = boundsOf(points);

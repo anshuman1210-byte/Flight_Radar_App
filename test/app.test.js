@@ -2099,6 +2099,19 @@ test('a globe turns to where the most places can be seen, when they are all arou
   const asia = [at(75, 20), at(80, 13), at(100, 5), at(104, 1), at(114, 22)];
   const { center } = globeFit([...asia, at(-75, 40), at(-60, -30)], { width: 800, height: 600 }, 3.4);
   assert.ok(center[0] > 60 && center[0] < 125, String(center));
+  // Flights far apart, where one angle shows every airport: New York used to be just past the edge.
+  const [madras, dubai, london, newYork, singapore] = [[80.17, 12.99], [55.36, 25.25], [-0.45, 51.47], [-73.78, 40.64], [103.99, 1.36]].map(([lon, lat]) => ({ lon, lat }));
+  const ways = [[madras, dubai], [dubai, london], [london, newYork], [madras, singapore]].flatMap(([a, b]) => greatCircle(a, b, 12));
+  for (const [room, height] of [[{ width: 840, height: 639 }, 739], [{ width: 290, height: 273 }, 680]]) {
+    const fit = globeFit(ways, { ...room, view: height }, 3.4);
+    const reader = { center: { lon: fit.center[0], lat: fit.center[1] }, zoom: fit.zoom, height };
+    assert.ok([madras, dubai, london, newYork, singapore].every((place) => facesReader(place, reader)), `${height} ${JSON.stringify(fit)}`);
+  }
+  // Over the North Pole, where the map cannot have its middle.
+  const [atlanta, ...asian] = [[-84.43, 33.64], [49.37, 14.66], [135.24, 34.43], [69.21, 34.57], [123.98, 10.31]].map(([lon, lat]) => ({ lon, lat }));
+  const over = globeFit(asian.flatMap((to) => greatCircle(atlanta, to, 12)), { width: 290, height: 273, view: 680 }, 3.4);
+  const above = { center: { lon: over.center[0], lat: over.center[1] }, zoom: over.zoom, height: 680 };
+  assert.ok(over.center[1] <= 80.001 && [atlanta, ...asian].every((place) => facesReader(place, above)), JSON.stringify(over));
   const radius = globeRadius(2, 0);
   const crop = cropFor({ width: 3000, height: 1400 }, FLOWN, { x: 1500, y: 700 }, { down: 0.5, most: 2.2 * radius });
   assert.ok(Math.abs(crop.height - 2.2 * radius) < 1);

@@ -106,46 +106,86 @@ const TILE = 512; // pixels around the equator at zoom 0
 /** How far the globe reaches from its middle, in pixels. */
 export const globeRadius = (zoom, lat) => (TILE * 2 ** zoom) / (2 * Math.PI * Math.cos(lat * RAD));
 
-const alongside = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const FACING = 0.2; // less than this is close to the edge of the globe, or past it
+const EYE = 1.5; // the map library looks from this many map heights away
+/** Where a globe ends for the reader, who sees less than half of it, and less the closer it is. 1 is its middle, 0 a quarter of the way round. */
+const horizon = (radius, height) => radius / (radius + EYE * height);
 
-/** From where the most places can be seen, for ones too far apart to show at once. `middle` is kept where nothing is better. */
-function bestSide(spots, middle) {
-  const seen = (from) => spots.filter((spot) => alongside(spot, from) > FACING);
-  let best = { from: middle, count: seen(middle).length };
-  const step = Math.ceil(spots.length / 200); // plenty to choose from
-  for (let i = 0; i < spots.length; i += step) {
-    const sum = seen(spots[i]).reduce((all, spot) => all.map((v, k) => v + spot[k]), [0, 0, 0]);
-    const from = sum.map((v) => v / (Math.hypot(...sum) || 1)); // the middle of all that can be seen from there
+const alongside = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const SPARE = 1.02; // places stay this much closer to the middle than the edge of the globe
+const SMALLER = 0.75; // how much of its space a globe fills at least, when a smaller one shows more places
+
+const TOP = 80; // degrees north or south. Closer to a pole, the map cannot have its middle
+
+const latOf = ([x, y, z]) => Math.atan2(z, Math.hypot(x, y)) / RAD;
+const lonOf = ([x, y]) => Math.atan2(y, x) / RAD;
+
+/** The place in this direction that can be the middle of the map. */
+function sideAt(v) {
+  const lat = latOf(v);
+  if (Math.abs(lat) > TOP) return onBall(lonOf(v), Math.sign(lat) * TOP);
+  const size = Math.hypot(...v) || 1;
+  return v.map((part) => part / size);
+}
+
+/** The place that has the farthest of all others as close as possible. It starts from `middle` and steps towards the farthest, less each time. */
+function evenly(spots, middle) {
+  for (let i = 2; i <= 100; i++) {
+    const far = spots.reduce((a, b) => (alongside(b, middle) < alongside(a, middle) ? b : a));
+    middle = sideAt(middle.map((part, k) => part + (far[k] - part) / i));
+  }
+  return middle;
+}
+
+/** From where the most places can be seen, for ones too far apart to show at once. The first of `middles` is kept where nothing is better. */
+function bestSide(spots, middles, edge) {
+  const seen = (from) => spots.filter((spot) => alongside(spot, from) > edge);
+  let best = { count: -1 };
+  const consider = (from) => {
     const count = seen(from).length;
     if (count > best.count) best = { from, count };
-  }
+  };
+  middles.forEach(consider);
+  const step = Math.ceil(spots.length / 200); // plenty to choose from
+  for (let i = 0; i < spots.length; i += step) consider(sideAt(seen(spots[i]).reduce((all, spot) => all.map((v, k) => v + spot[k]), [0, 0, 0]))); // the middle of all that can be seen from there
   return best.from;
 }
 
-/** The middle and zoom at which a globe shows a path of [longitude, latitude] places in a space of this size. */
-export function globeFit(path, { width, height }, closest) {
+/**
+ * The middle and zoom at which a globe shows a path of [longitude, latitude] places in a space of this size. `view` is the
+ * height of the whole map.
+ */
+export function globeFit(path, { width, height, view = height }, closest) {
   const spots = path.map(([lon, lat]) => onBall(lon, lat));
-  const [x, y, z] = [0, 1, 2].map((i) => spots.reduce(([low, high], spot) => [Math.min(low, spot[i]), Math.max(high, spot[i])], [1, -1])).map(([low, high]) => low + high);
-  const size = Math.hypot(x, y, z) || 1;
-  const [mx, my, mz] = bestSide(spots, [x / size, y / size, z / size]);
-  const middle = { lon: Math.atan2(my, mx) / RAD, lat: Math.min(80, Math.max(-80, Math.atan2(mz, Math.hypot(mx, my)) / RAD)) };
-  const [east, north, up] = [onBall(middle.lon + 90, 0), onBall(middle.lon, middle.lat + 90), onBall(middle.lon, middle.lat)];
-  const most = (axis) => spots.reduce((far, spot) => Math.max(far, Math.abs(alongside(spot, axis))), 1e-6);
-  const behind = spots.some((spot) => alongside(spot, up) < FACING); // then show the whole ball
-  const radius = Math.min(width / 2 / (behind ? 1 : most(east)), height / 2 / (behind ? 1 : most(north)));
+  const ball = Math.min(width, height) / 2; // the radius at which all of the globe fits
+  /** Where the globe has to end at the closest, to show all places from there. */
+  const needed = (from) => Math.cos(Math.acos(spots.reduce((least, spot) => Math.min(least, alongside(spot, from)), 1)) * SPARE);
+  const showsAll = (from, share = 1) => needed(from) > horizon(ball * share, view);
+
+  const middleOfAll = sideAt([0, 1, 2].map((i) => spots.reduce(([low, high], spot) => [Math.min(low, spot[i]), Math.max(high, spot[i])], [1, -1])).map(([low, high]) => low + high));
+  let from = middleOfAll;
+  if (!showsAll(from)) {
+    const even = evenly(spots, middleOfAll);
+    // Turned only as far as needed, because the most even side can leave most places along the edge.
+    const between = Array.from({ length: 10 }, (_, i) => sideAt(middleOfAll.map((part, k) => part + ((even[k] - part) * (i + 1)) / 10)));
+    from = between.find((side) => showsAll(side))
+      ?? (showsAll(even, SMALLER) ? even : bestSide(spots, [middleOfAll, even], Math.cos(Math.acos(horizon(ball, view)) / SPARE)));
+  }
+  const middle = { lon: lonOf(from), lat: latOf(from) };
+  const [east, north] = [onBall(middle.lon + 90, 0), onBall(middle.lon, middle.lat + 90)];
+  let radius = ball;
+  if (showsAll(from, SMALLER)) {
+    const most = (axis) => spots.reduce((far, spot) => Math.max(far, Math.abs(alongside(spot, axis))), 1e-6);
+    const end = needed(from);
+    const largest = end < 1 ? (EYE * view * end) / (1 - end) : Infinity; // a larger globe would hide the farthest place
+    radius = Math.min(width / 2 / most(east), height / 2 / most(north), largest);
+  }
   const zoom = Math.log2((radius * 2 * Math.PI * Math.cos(middle.lat * RAD)) / TILE);
   return { center: [middle.lon, middle.lat], zoom: Math.min(closest, zoom) };
 }
 
-const EYE = 1.5; // the map library looks from this many map heights away
-
 /** Whether a place is on the side of the globe that faces the reader. */
-export function facesReader(place, { center, zoom, height }) {
-  const [a, b] = [onBall(place.lon, place.lat), onBall(center.lon, center.lat)];
-  const radius = globeRadius(zoom, center.lat);
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > radius / (radius + EYE * height);
-}
+export const facesReader = (place, { center, zoom, height }) =>
+  alongside(onBall(place.lon, place.lat), onBall(center.lon, center.lat)) > horizon(globeRadius(zoom, center.lat), height);
 
 /** Points along the shortest path between two places. */
 export function greatCircle(a, b, steps = 48) {
