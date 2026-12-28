@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleApi } from './api.js';
+import { isOwn } from './guard.js';
+import { HEADERS } from './headers.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mounts = [
@@ -23,7 +25,9 @@ const types = {
 };
 
 function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.writeHead(status, {
+    'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
+  });
   res.end(JSON.stringify(body));
 }
 
@@ -36,7 +40,7 @@ async function serveFile(res, pathname) {
     res.writeHead(200, {
       'Content-Type': types[path.extname(file)] ?? 'application/octet-stream',
       'Cache-Control': prefix === '/' ? 'no-cache' : 'public, max-age=86400',
-      'X-Content-Type-Options': 'nosniff',
+      ...HEADERS,
     });
     res.end(body);
   } catch {
@@ -44,8 +48,12 @@ async function serveFile(res, pathname) {
   }
 }
 
+// A website can point its own name at this computer and then read the answers. It cannot hide that name, though.
+const OWN_NAMES = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
 export function createApp(source) {
   return http.createServer(async (req, res) => {
+    if (!OWN_NAMES.test(req.headers.host ?? '')) return json(res, 403, { error: 'Open this app at localhost.' });
     if (req.method !== 'GET') return json(res, 405, { error: 'Only GET is supported' });
     let url;
     let pathname;
@@ -56,6 +64,7 @@ export function createApp(source) {
       return json(res, 400, { error: 'Invalid address' });
     }
     if (!pathname.startsWith('/api/')) return serveFile(res, pathname);
+    if (!isOwn(req.headers['sec-fetch-site'])) return json(res, 403, { error: 'Other websites cannot use this data.' });
     const { status, body } = await handleApi(source, url);
     json(res, status, body);
   });

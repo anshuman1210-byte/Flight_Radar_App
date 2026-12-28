@@ -117,6 +117,11 @@ On a Mac, you can copy the key and run `npm run set-key -- --copied` instead of 
 the whole key only in the examples under "how to use it" on https://www.adsb.lol/portal. Copying a whole
 example is fine either way, because the command finds the key in it.
 
+Everyone who opens the online version shares one allowance. To keep one visitor from using it all up, each can
+cause up to 60 new downloads at once and then one more every 6 seconds. Answers that the site already has do not
+count, so people looking at the same area share them. Other websites cannot ask for the data at all. Addresses of
+visitors are only counted in memory, never saved.
+
 The online version cannot use OpenSky, which does not answer requests from Cloudflare. So online, views
 wider than 250 nautical miles only show planes near the middle, and worldwide search needs the full
 callsign.
@@ -151,6 +156,8 @@ Every request counts towards the same daily allowance as your own map, so it sui
 board also asks once a minute. Left on all day it would need 1,440 requests, more than the 1,000 a day that a key
 allows, so close it when nobody is watching. A board of flights can take up to four requests a minute, because each
 flight has to be found and has a path of its own.
+
+Other websites can only show this small map. If one tries to show the full page inside its own, it gets the small map too.
 
 ## Find flights between two airports
 
@@ -270,6 +277,9 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/api.js`: the app's API, shared by both ways of running it
 - `server/app.js`: the local web server
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
+- `server/guard.js`: how much one visitor can make the site download, and who may ask at all
+- `server/headers.js`: what browsers may do on the pages. Only the app's own files may run, and only the servers on its
+  list can be reached, so a new map layer needs its server added there
 - `public/myplane.js`: finds the plane for a flight and what it still has to fly
 - `public/legs.js`: finds which leg of its route a plane is on, for flights with stops
 - `public/goaround.js` and `public/circles.js`: find landings that were broken off and planes that circle

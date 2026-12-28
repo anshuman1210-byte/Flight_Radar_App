@@ -1,17 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import http from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { createApp } from '../server/app.js';
 import { handleApi, parseBbox } from '../server/api.js';
 import { createAdsbLol, toAircraft } from '../server/adsblol.js';
 import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
+import { createLimits, isOwn, visitorOf } from '../server/guard.js';
+import { HEADERS, headersFile } from '../server/headers.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { ceilingOf, createWeather, toSky } from '../server/weather.js';
 import { circlesOf, roundsText } from '../public/circles.js';
+import { findPhoto } from '../public/details.js';
 import { brokenLandings, brokenText } from '../public/goaround.js';
 import { apronOf, createAprons, tilesAround } from '../public/tiles.js';
 import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../public/daylight.js';
@@ -959,6 +963,8 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   const status = async (p) => (await fetch(`http://127.0.0.1:${app.address().port}${p}`)).status;
   assert.equal(await status('/'), 200);
   assert.equal(await status('/vendor/maplibre/maplibre-gl.mjs'), 200);
+  const { headers } = await fetch(`http://127.0.0.1:${app.address().port}/`);
+  for (const [name, value] of Object.entries(HEADERS)) assert.equal(headers.get(name), value);
   const manifest = await (await fetch(`http://127.0.0.1:${app.address().port}/app.webmanifest`)).json();
   for (const { src, type } of manifest.icons) {
     const icon = await fetch(`http://127.0.0.1:${app.address().port}${src}`);
@@ -971,6 +977,119 @@ test('the server serves the page but nothing outside its folders', async (t) => 
   assert.equal(await status('/api/track?id=4bc8d4'), 200);
   assert.equal(await status('/api/search?q=%2e%2e%2fx'), 400);
   assert.equal(await status('/api/nothing'), 404);
+  const from = async (site) => (await fetch(`http://127.0.0.1:${app.address().port}/api/track?id=4bc8d4`, { headers: { 'Sec-Fetch-Site': site } })).status;
+  assert.deepEqual([await from('same-origin'), await from('cross-site')], [200, 403]);
+});
+
+test('one visitor can only cause so many downloads, and what is at hand costs nothing', () => {
+  let ms = 0;
+  const limits = createLimits({ now: () => ms, burst: 3, refill: 10 });
+  const ask = (visitor, downloads) => {
+    const wait = limits.start(visitor);
+    if (!wait) limits.finish(visitor, downloads);
+    return wait;
+  };
+  for (let i = 0; i < 20; i++) assert.equal(ask('a', 0), 0);
+  assert.equal(limits.size(), 0, 'nobody is remembered for nothing');
+  assert.deepEqual([ask('a', 1), ask('a', 2), ask('a', 1)], [0, 0, 10]);
+  assert.equal(ask('b', 1), 0, 'others carry on');
+  ms += 10_000;
+  assert.deepEqual([ask('a', 1), ask('a', 1)], [0, 10]);
+  // All at the same moment, before any of them is done.
+  assert.deepEqual([1, 2, 3, 4].map(() => limits.start('c')), [0, 0, 0, 10]);
+  // One answer can take more than is left. That is paid back first.
+  assert.deepEqual([ask('d', 5), ask('d', 0)], [0, 30]);
+  ms += 60_000;
+  assert.equal(ask('d', 0), 0);
+});
+
+test('visitors are told apart by their home, and other websites are turned away', () => {
+  assert.equal(visitorOf('203.0.113.7'), '203.0.113.7');
+  assert.equal(visitorOf('2001:DB8:0:1:aaaa::1'), visitorOf('2001:db8::1:2:3:4:5'));
+  assert.equal(visitorOf('2001:db8::1'), '2001:db8:0:0');
+  assert.notEqual(visitorOf('2001:db8:0:1::1'), visitorOf('2001:db8:0:2::1'));
+  assert.equal(visitorOf(null), 'unknown');
+  assert.deepEqual([undefined, null, 'none', 'same-origin', 'same-site', 'cross-site'].map(isOwn), [true, true, true, true, false, false]);
+});
+
+test('browsers may only run the files of the app, and only ask servers it needs', async () => {
+  const folder = new URL('../public/', import.meta.url);
+  const page = await readFile(new URL('index.html', folder), 'utf8');
+  assert.ok(!/<script(?![^>]*\bsrc="\/)|\son\w+="|\sstyle="|<style/.test(page), 'nothing inside the page needs an exception');
+  const rules = HEADERS['Content-Security-Policy'];
+  assert.ok(!/unsafe|\*(?!\.plnspttrs)|http:/.test(rules));
+  // A server that is missing from the list would only show as a broken layer. Links may lead anywhere.
+  const names = (await readdir(folder)).filter((name) => name.endsWith('.js'));
+  const code = (await Promise.all(names.map((name) => readFile(new URL(name, folder), 'utf8')))).join('\n');
+  const asked = new Set([...code.matchAll(/(?<!href="|link: ')(?:https|charts):\/\/((?:[a-z0-9-]+\.)+[a-z]+)/g)].map(([, host]) => host));
+  for (const host of asked) if (host !== 'example.com') assert.ok(rules.includes(`https://${host}`), host);
+  assert.ok(asked.size > 8);
+  assert.ok(headersFile().startsWith('/*\n  Content-Security-Policy: '));
+  assert.ok(headersFile().split('\n').every((line) => line.length < 2000), 'Cloudflare skips longer lines');
+});
+
+test('inside another website, the page is always the small map', async () => {
+  const code = await readFile(new URL('../public/look.js', import.meta.url), 'utf8');
+  const lookOf = (search, { framed = false, saved = null, night = false } = {}) => {
+    const dataset = {};
+    const top = framed ? Object.defineProperty({}, 'document', { get() { throw new Error('Not allowed'); } }) : { document: {} };
+    runInNewContext(code, {
+      top, URLSearchParams, location: { search }, document: { documentElement: { dataset } },
+      localStorage: { getItem: () => saved }, matchMedia: () => ({ matches: night }),
+    });
+    return dataset;
+  };
+  assert.deepEqual(lookOf(''), { theme: 'light' });
+  assert.deepEqual([lookOf('', { saved: 'dark' }), lookOf('', { saved: 'auto', night: true })], [{ theme: 'dark' }, { theme: 'dark' }]);
+  assert.deepEqual(lookOf('', { framed: true, saved: 'dark' }), { embed: '', theme: 'light' });
+  assert.deepEqual(lookOf('?embed&theme=dark', { framed: true }), { embed: '', theme: 'dark' });
+  assert.deepEqual(lookOf('?embed'), { embed: '', theme: 'light' });
+});
+
+test('the key never follows adsb.lol to another address', async (t) => {
+  const seen = [];
+  const start = async (answer) => {
+    const server = http.createServer(answer);
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    t.after(() => server.close());
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  const other = await start((req, res) => {
+    seen.push(req.headers['x-api-key']);
+    res.end('{"ac":[]}');
+  });
+  const moved = await start((req, res) => res.writeHead(302, { Location: other + req.url }).end());
+  const near = createAdsbLol({ apiKey: 'test-key', fetch: (url, options) => fetch(url.replace('https://api.adsb.lol', moved), options) });
+  await assert.rejects(near.getAircraft(swiss), { status: 502 });
+  assert.deepEqual(seen, []);
+});
+
+test('the local copy only answers to its own name', async (t) => {
+  const app = createApp({ getDelays: async () => ({ delays: {} }) });
+  await new Promise((done) => app.listen(0, '127.0.0.1', done));
+  t.after(() => app.close());
+  const { port } = app.address();
+  const as = (host) => new Promise((done, fail) => {
+    http.get({ host: '127.0.0.1', port, path: '/api/delays', headers: { Host: host } }, (res) => done(res.resume().statusCode)).on('error', fail);
+  });
+  for (const host of ['localhost', `localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]) assert.equal(await as(host), 200, host);
+  for (const host of ['radar.example', `localhost.radar.example:${port}`, '127.0.0.1.radar.example']) assert.equal(await as(host), 403, host);
+});
+
+test('photos only come from Planespotters, and only lead there', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => (globalThis.fetch = real));
+  let id = 0;
+  const photo = (src, link) => {
+    globalThis.fetch = async () => reply({ photos: [{ thumbnail_large: { src }, link, photographer: 'Ann' }] });
+    return findPhoto((0xabc000 + id++).toString(16)); // answers are kept, so each needs a plane of its own
+  };
+  const [src, link] = ['https://t.plnspttrs.net/1/2_280.jpg', 'https://www.planespotters.net/photo/2'];
+  assert.deepEqual(await photo(src, link), { src, link, photographer: 'Ann' });
+  for (const bad of ['http://www.planespotters.net/photo/2', 'https://planespotters.net.example/2', 'https://example.com/planespotters.net/', 'https://x@example.com/', 'javascript:alert(1)', undefined]) {
+    assert.equal(await photo(src, bad), null, String(bad));
+  }
+  assert.equal(await photo('https://plnspttrs.net.example/a.jpg', link), null);
 });
 
 test('control areas say who guides planes at a place', async () => {

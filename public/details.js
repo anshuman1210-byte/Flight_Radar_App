@@ -44,13 +44,15 @@ export async function findRegistered(registration) {
   return found?.mode_s ? { id: found.mode_s.toLowerCase(), registration: found.registration, model: `${found.manufacturer} ${found.type}` } : null;
 }
 
-const secure = (url) => (typeof url === 'string' && url.startsWith('https://') ? url : null);
+// Where Planespotters keeps its pictures and its pages. An answer that leads anywhere else is not used.
+const PICTURES = /^https:\/\/([a-z0-9-]+\.)*plnspttrs\.net\//;
+const PAGES = /^https:\/\/([a-z0-9-]+\.)*planespotters\.net\//;
 
 /** A photo from Planespotters, always with its photographer and a link to the original. */
 export async function findPhoto(id) {
   if (!/^[0-9a-f]{6}$/.test(id)) return null;
   const [found] = (await lookUp(`https://api.planespotters.net/pub/photos/hex/${id}`))?.photos ?? [];
-  const src = secure(found?.thumbnail_large?.src);
-  const link = secure(found?.link);
-  return src && link && found.photographer ? { src, link, photographer: found.photographer } : null;
+  const src = found?.thumbnail_large?.src;
+  const link = found?.link;
+  return PICTURES.test(src) && PAGES.test(link) && found.photographer ? { src, link, photographer: found.photographer } : null;
 }
