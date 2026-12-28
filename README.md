@@ -7,8 +7,11 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - The Earth as a globe or a flat map
 - Altitude, speed, heading, squawk, registration and aircraft model
 - Usual route with progress, the landing time on the clocks there, the whole path flown so far coloured by height, and a photo
+- A card that says what a plane or an airport is when the mouse points at it
 - One button that fits a flight's whole route on the map
 - A picture of a flight to send to others, with the map, route, height, speed and time
+- On phones, panels that fold to one bar with a tap or a swipe, so that the map shows
+- A way back to the open flight or airport once it is off the map, with an arrow that shows where it is
 - Up to four flights compared, on the map and in shared graphs
 - Earlier flights that day by the same plane, each drawn on the map when picked
 - A rough estimate of the turbulence on the next three hours of a flight's route
@@ -17,7 +20,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Sunrise and sunset for the people on board, and the side to look out of
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
-- Search by callsign or airport, and a follow mode
+- Search by callsign or airport, with the airline and aircraft of each find and arrow keys to pick one, and a follow mode
 - Flights in the air between two airports or cities
 - Distances between places, airports and planes, with the direction and how long an airliner takes
 - Distance rings around an airport, a flight or the middle of the map
@@ -51,7 +54,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - The FAA's aeronautical charts of the United States: high-altitude routes, low-altitude routes and visual flying
 - Choice of labels next to each plane
 - Place names on the map in 24 languages. The rest of the page is in English
-- Light or dark colours
+- Light or dark colours, or the same as the device
 - Filters for airline, aircraft type, registration, kind, altitude and speed
 - Feet and knots, or metres and km/h
 - Keyboard shortcuts: press ? for the list

@@ -83,11 +83,24 @@ button { cursor: pointer; }
 .finder input::placeholder { color: var(--ink-soft); }
 #status { padding: 9px 14px 11px; font-size: 13px; color: var(--ink-soft); }
 #status.problem { color: var(--magenta); }
-#results { max-height: 264px; overflow-y: auto; border-block: 1px solid var(--line); }
+#results { flex: 0 1 auto; max-height: 264px; overflow-y: auto; border-block: 1px solid var(--line); }
+#query:not(:placeholder-shown) { background: var(--paper); border-color: var(--ink-soft); }
 #results button, #alerts button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 8px 14px; background: none; border: 0; text-align: left; }
 #results button:hover, #alerts button:hover { background: var(--field); }
 #results button:focus-visible, #alerts button:focus-visible { outline-offset: -3px; }
 #results span, #alerts span { color: var(--ink-soft); }
+/* Each find has its mark in front, and a second line where there is more to say. */
+#results button:has(> :is(svg, i)) { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 0; padding-block: 6px; }
+#results button > :is(svg, i) { grid-row: span 2; width: 20px; height: 20px; }
+#results button:not(:has(small)) > :is(svg, i) { grid-row: auto; }
+#results small { grid-column: 2 / -1; font-size: 12px; line-height: 1.3; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#results button > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#results button > i { display: grid; place-items: center; color: var(--ink-soft); }
+#results span { font-size: 13px; font-variant-numeric: tabular-nums; }
+#results button:focus { background: var(--field); }
+/* While someone searches, the finds take the room of the tools. */
+.finder:has(#query:not(:placeholder-shown)) #results { max-height: min(62dvh, 470px); }
+.finder:has(#query:not(:placeholder-shown)) #results:not([hidden]) ~ .tools { display: none; }
 #alerts { font-size: 13px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 #alerts .urgent, #alerts .urgent span { color: var(--magenta); font-weight: 700; }
 #results p { padding: 10px 14px 2px; }
@@ -167,7 +180,7 @@ button { cursor: pointer; }
 .heights { flex: none; padding: 8px 12px 9px; font-size: 12px; }
 .heights li { min-height: 21px; }
 .heights svg { width: 17px; height: 17px; }
-[data-theme='dark'] .heights path { stroke: #fff; stroke-width: 2.4; paint-order: stroke; }
+[data-theme='dark'] svg.plane path { stroke: #fff; stroke-width: 2.4; paint-order: stroke; }
 @media (max-height: 860px) { .legend:has(> [open]) .heights { display: none; } } /* room for the list */
 .legend .scale { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 0 0 4px 22px; font-size: 12px; }
 .legend .scale li { gap: 5px; min-height: 18px; }
@@ -178,6 +191,13 @@ button { cursor: pointer; }
 .legend .badge { width: 16px; height: 16px; border-radius: 3px; fill: #14264f; }
 .legend .badge path { fill: #fff; }
 .legend input { width: 14px; height: 14px; margin: 0; accent-color: var(--ink); }
+
+/* What the mouse points at, with the same edge as its panel. */
+#hint { position: absolute; top: 0; left: 0; max-width: 290px; padding: 7px 12px 8px; font-size: 13px; line-height: 1.35; color: var(--ink-soft); background: var(--paper); border: 1px solid var(--frame); border-left: 5px solid var(--magenta); border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
+#hint.place { border-left-color: var(--frame); }
+#hint b { font-size: 15px; color: var(--ink); }
+#hint p:empty { display: none; }
+#h-alert { color: var(--magenta); font-weight: 700; }
 
 .warnings .maplibregl-popup-content { max-height: 220px; overflow-y: auto; padding: 10px 28px 10px 12px; font: 13px/1.4 B612, 'Trebuchet MS', sans-serif; color: var(--ink-soft); border: 1px solid var(--frame); border-radius: 4px; box-shadow: none; }
 .warnings .maplibregl-popup-close-button { width: 26px; height: 26px; font-size: 18px; color: var(--ink); }
@@ -193,6 +213,7 @@ button { cursor: pointer; }
 [data-theme='dark'] .maplibregl-ctrl-attrib a { color: var(--ink); }
 [data-theme='dark'] .maplibregl-popup-tip { visibility: hidden; }
 /* Dark blue would sink into the dark panel, so swatches get the same white edge as the planes. */
+[data-theme='dark'] #results svg:not(.plane) { border-radius: 4px; outline: 1px solid #fff; }
 [data-theme='dark'] .legend :is(.badge, i) { outline: 1px solid #fff; }
 
 form.add { display: flex; gap: 8px; padding: 6px 8px; }
@@ -254,6 +275,11 @@ form.log input { width: 100%; min-width: 0; }
 #k-graphs span { display: inline-flex; align-items: center; gap: 4px; }
 #k-graphs i { width: 9px; height: 9px; }
 
+/* The way back to what is open, just above its panel. */
+#back { position: absolute; left: calc(2 * var(--edge) + 344px); bottom: calc(50px + var(--credits) + var(--panel, 0px)); display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px 0 10px; font-weight: 700; background: var(--paper); border: 1px solid var(--frame); border-radius: 19px; }
+#back:hover { background: var(--field); }
+#back svg { width: 20px; height: 20px; fill: none; stroke: var(--magenta); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
 /* Laid out like the paper strip a controller keeps for each flight. */
 .strip { position: absolute; left: var(--edge); bottom: calc(40px + var(--credits)); max-height: calc(100dvh - 214px - var(--credits)); overflow-y: auto; display: grid; grid-template-columns: 168px minmax(236px, auto) auto; background: var(--paper); border: 1px solid var(--frame); border-left: 12px solid var(--magenta); border-radius: 2px; }
 
@@ -287,6 +313,7 @@ form.log input { width: 100%; min-width: 0; }
 .x { grid-area: 1 / 1 / auto / -1; place-self: start end; position: sticky; z-index: 2; top: 9px; margin: 9px 9px 0 0; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--paper); border: 0; border-radius: 3px; }
 .x::before { width: 22px; height: 22px; -webkit-mask-size: auto 22px; mask-size: auto 22px; -webkit-mask-position: calc(var(--tile) * -22px) 0; mask-position: calc(var(--tile) * -22px) 0; }
 .x:hover { background: var(--field); }
+.fold { display: none; } /* small screens only */
 .actions { grid-column: 1 / -1; display: flex; border-top: 1px solid var(--line); }
 .actions button { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: max-content; min-height: 38px; padding: 0 9px; font-size: 13px; white-space: nowrap; background: none; border: 0; }
 .actions button + button { border-left: 1px solid var(--line); }
@@ -454,11 +481,12 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
 }
 @media (max-width: 1060px) {
   :root { --edge: 10px; }
+  #back { left: 50%; min-height: 42px; border-radius: 21px; transform: translateX(-50%); white-space: nowrap; }
   .strip .actions { position: sticky; bottom: 0; z-index: 1; order: 1; flex-wrap: wrap; gap: 1px; background: var(--line); }
   .strip .actions button { min-height: 42px; border: 0; }
   .strip .actions button:not([aria-pressed='true']) { background: var(--paper); }
   /* Leave room for the map: only the search box stays, and the replay while it runs. */
-  body:has(.strip:not([hidden])) .finder :is(h1, #alerts, #status, details:not(.on), .tools:not(:has(> .on))) { display: none; }
+  body:has(.strip:not([hidden])) .finder :is(h1, #alerts, #status:not(.problem), details:not(.on), .tools:not(:has(> .on))) { display: none; }
   body:has(.strip:not([hidden])) .finder { padding-top: 8px; }
   #log.viewing :is(#l-form, #l-note, #l-list, #l-save, #l-open) { display: none; }
   /* The map keeps its share of the screen: a long panel scrolls, with its buttons always in reach. */
@@ -473,6 +501,23 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .airport { width: auto; max-width: none; grid-template-columns: minmax(0, 1fr); }
   .airport dl { grid-row: auto; grid-template-columns: repeat(4, 1fr); }
   .airport dl div:nth-child(4) { border-left: 1px solid var(--line); }
+}
+/* The handle of the panel. A tap or a swipe folds it to one bar, with the name and how far it is. */
+@media (max-width: 1060px) {
+  :root:not([data-embed]) body:not(.flying) .fold { grid-area: 1 / 1 / auto / -1; place-self: start center; position: relative; z-index: 2; display: block; width: 84px; height: 22px; padding: 0; background: none; border: 0; }
+  .fold::before { content: ''; display: block; width: 38px; height: 4px; margin: 6px auto 12px; border-radius: 2px; background: var(--ink-soft); }
+  .fold:hover::before { background: var(--ink); }
+  .fold:focus-visible { outline-offset: -3px; }
+  :root:not([data-embed]) body:not(.flying) .strip { overscroll-behavior: contain; }
+  :root:not([data-embed]) body:not(.flying) :is(.route, .airport .ident) { padding-top: 18px; }
+  .strip.folded { grid-template-columns: fit-content(60%) minmax(0, 1fr); align-items: center; overflow: hidden; cursor: pointer; }
+  .strip.folded > :not(.fold, .x, .route, .ident), .strip.folded :is(.place, .progress button, .ident p:not(.alert, #a-place), .ident > div) { display: none; }
+  .strip.folded .route { display: contents; }
+  .strip.folded .ident { grid-area: 1 / 1; min-height: 0; padding: 20px 12px 12px; }
+  .strip.folded .ident h2 { font-size: 19px; }
+  .strip.folded .progress { grid-area: 1 / 2; padding: 18px 54px 10px 0; text-align: left; }
+  .strip.folded .progress .line { margin-inline: 0; }
+  .airport.folded .ident { display: block; grid-column: 1 / -1; padding-right: 54px; }
 }
 @media (max-width: 560px) {
   .finder { right: 58px; width: auto; }

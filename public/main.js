@@ -1,13 +1,13 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { SELECTED, addAirportIcons, addBeaconIcons, addReportIcons, addStormIcons, addWindIcon, planeIcon } from './icons.js';
+import { INK, SELECTED, TOWER, addAirportIcons, addBeaconIcons, addReportIcons, addStormIcons, addWindIcon, planeIcon } from './icons.js';
 import { PLAIN, lookOf } from './planes.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
-  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
-  minutesLeft, searchAircraft, shape, speedText, summaryOf,
+  BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, doesText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
+  minutesLeft, searchAircraft, shape, speedText, summaryOf, whatText,
 } from './flight.js';
-import { boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
+import { bearing, boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
   LANDING, airportTraffic, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, skyText,
   temperatureText, visibilityText, windText,
@@ -91,6 +91,9 @@ try {
 } catch {}
 
 $('theme').value = document.documentElement.dataset.theme ?? 'light';
+try {
+  if (!embedded && storage.getItem('theme') === 'auto') $('theme').value = 'auto';
+} catch {}
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 const memory = createHistory();
@@ -134,7 +137,8 @@ function savedView() {
   return { center: [8.4, 47.2], zoom: 6.8 };
 }
 
-const isDark = () => $('theme').value === 'dark';
+const darkDevice = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => ($('theme').value === 'auto' ? darkDevice.matches : $('theme').value === 'dark');
 const shapeOfEarth = () => ($('show-globe').checked ? 'globe' : 'mercator');
 const lightPaint = new Map(); // layer id -> its colours on the light map
 let drawnMap = []; // the layers of the map as they come, before any changes
@@ -817,6 +821,7 @@ function spotOf([lon, lat]) {
   return map.project([lon + turns, lat]);
 }
 
+const placeText = ({ iata, icao, city }) => [`${iata} / ${icao}`, city].filter(Boolean).join(', ');
 const BADGE = 18; // pixels from an airport up to the middle of its badge, roughly
 
 /** The plane (with an id) or airport (with an icao code) closest to a place on the screen. Neither where a pilot's report is closer. */
@@ -833,6 +838,8 @@ function nearestAt(point) {
   return (over.length ? over : found).sort((a, b) => distance(a) - distance(b))[0]?.properties ?? {};
 }
 
+let pointed = null; // where the mouse is on the map
+
 map.on('click', (e) => {
   const { id, icao } = nearestAt(e.point);
   if (wall) return; // a board is for looking at
@@ -846,8 +853,51 @@ map.on('mousemove', (e) => {
   const { id, icao } = nearestAt(e.point);
   const note = !id && !icao && map.getLayer('beacons') && map.queryRenderedFeatures(e.point, { layers: ['beacons', 'reports', 'tracks', 'tracks-later'] }).length;
   map.getCanvas().style.cursor = $('measure').open ? 'crosshair' : id || icao || note ? 'pointer' : '';
+  pointed = e.point;
+  showHint(id, icao);
 });
+map.on('mouseout', () => {
+  pointed = null;
+  hintAgain();
+});
+for (const event of ['movestart', 'moveend', 'click']) map.on(event, () => hintAgain());
 map.on('dragstart', () => follow(false));
+// The map library misses the end of a drag over one of the page's boxes. Until the mouse moved again, the map would not go anywhere.
+document.addEventListener('mouseup', ({ target }) => {
+  if (!map.dragPan.isActive() || map.getCanvasContainer().contains(target)) return;
+  map.dragPan.disable();
+  map.dragPan.enable();
+}, { capture: true });
+
+// ---- What the mouse points at ----
+
+const mouse = matchMedia('(hover: hover)'); // a finger opens what it touches
+
+/** A card next to the mouse says what a plane or an airport is, so that nobody has to open it to know. */
+function showHint(id, icao) {
+  const plane = id && id !== selectedId ? shown().get(id) : null;
+  const place = icao && icao !== airport?.icao ? airports.find((a) => a.icao === icao) : null;
+  const card = $('hint');
+  card.hidden = !pointed || !(plane || place) || !mouse.matches || Boolean(wall) || map.isMoving();
+  if (card.hidden) return;
+  const alert = plane && emergencyText(plane);
+  $('h-name').textContent = plane ? nameOf(plane) : place.name;
+  $('h-what').textContent = plane ? whatText(plane) : placeText(place);
+  $('h-does').textContent = plane ? doesText(plane) : '';
+  $('h-alert').textContent = alert ?? '';
+  $('h-alert').hidden = !alert;
+  card.classList.toggle('place', !plane);
+  const { offsetWidth: width, offsetHeight: height } = card;
+  const x = pointed.x + 16 + width > innerWidth - 8 ? pointed.x - 12 - width : pointed.x + 16;
+  const y = pointed.y + 18 + height > innerHeight - 8 ? pointed.y - 12 - height : pointed.y + 18;
+  card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
+/** Planes move on under a mouse that rests. */
+function hintAgain() {
+  const { id, icao } = pointed ? nearestAt(pointed) : {};
+  showHint(id, icao);
+}
 
 // ---- Selected flight ----
 
@@ -886,6 +936,39 @@ const panelWatch = new ResizeObserver(() => {
 });
 panelWatch.observe($('strip'));
 panelWatch.observe($('airport'));
+
+/** The open plane or airport, as [name, place]. */
+function openPlace() {
+  const plane = shown().get(selectedId);
+  return airport ? [airport.iata, [airport.lon, airport.lat]] : plane && [nameOf(plane), displayed(plane)];
+}
+
+/** A button leads back to what is open once it is off the map or under the page's own boxes. Its arrow shows the way there. */
+function showBack() {
+  if (map.isMoving() && !$('back').hidden) return; // it stays while someone looks around
+  const [name, here] = openPlace() || [];
+  $('back').hidden = !name || Boolean(wall) || embedded || map.isMoving();
+  if ($('back').hidden) return;
+  const reader = readerNow();
+  const spot = spotOf(here);
+  const [lon, lat] = here;
+  const faces = !reader || facesReader({ lon, lat }, reader);
+  const under = [document.querySelector('.finder'), $(airport ? 'airport' : 'strip')].map((box) => box.getBoundingClientRect())
+    .some(({ left, right, top, bottom }) => spot.x > left && spot.x < right && spot.y > top && spot.y < bottom);
+  $('back').hidden = faces && !under && spot.x >= 0 && spot.x <= innerWidth && spot.y >= 0 && spot.y <= innerHeight;
+  const { lng, lat: middle } = map.getCenter();
+  const way = faces ? (Math.atan2(spot.x - innerWidth / 2, innerHeight / 2 - spot.y) * 180) / Math.PI : bearing({ lon: lng, lat: middle }, { lon, lat }) - map.getBearing();
+  $('back').firstChild.style.transform = `rotate(${Math.round(way)}deg)`;
+  $('back-to').textContent = `Back to ${name}`;
+}
+map.on('moveend', showBack);
+$('back').addEventListener('click', () => {
+  const [, center] = openPlace() || [];
+  $('back').hidden = true;
+  if (!center) return;
+  untouched = true;
+  map.flyTo({ center, offset: clearOfPanel(), animate: !calm.matches });
+});
 
 function follow(on) {
   following = on;
@@ -1423,7 +1506,10 @@ $('follow').addEventListener('click', () => {
     map.easeTo({ center: displayed(shown().get(selectedId)), offset: clearOfPanel(), zoom: Math.max(map.getZoom(), 8) });
   }
 });
-$('close').addEventListener('click', () => select(null));
+$('close').addEventListener('click', () => {
+  foldPanel(false);
+  select(null);
+});
 
 // ---- Flights side by side ----
 
@@ -1664,7 +1750,7 @@ async function openAirport(chosen) {
   weather = null;
   runways = [];
   $('a-name').textContent = chosen.name;
-  $('a-place').textContent = [`${chosen.iata} / ${chosen.icao}`, chosen.city].filter(Boolean).join(', ');
+  $('a-place').textContent = placeText(chosen);
   $('a-report').textContent = 'Getting the weather report';
   showWeather();
   $('airport').hidden = false;
@@ -1800,7 +1886,43 @@ function closeAirport() {
   $('airport').hidden = true;
   showOpened(null);
 }
-$('a-close').addEventListener('click', closeAirport);
+$('a-close').addEventListener('click', () => {
+  foldPanel(false);
+  closeAirport();
+});
+
+// ---- Folding the panel on small screens ----
+
+const small = matchMedia('(max-width: 1060px)');
+let folded = false;
+
+/** A folded panel is one bar, so that the map shows. It stays folded for the next plane, until it is opened or closed. */
+function foldPanel(on) {
+  folded = on && small.matches && !embedded;
+  for (const [panel, handle] of [['strip', 's-fold'], ['airport', 'a-fold']]) {
+    $(panel).classList.toggle('folded', folded);
+    $(panel).scrollTop = 0;
+    $(handle).setAttribute('aria-expanded', !folded);
+  }
+}
+small.addEventListener('change', () => foldPanel(folded));
+
+for (const [id, handle] of [['strip', 's-fold'], ['airport', 'a-fold']]) {
+  const panel = $(id);
+  let start = null; // where a finger came down
+  $(handle).addEventListener('click', () => foldPanel(!folded));
+  panel.addEventListener('click', (e) => folded && !e.target.closest('button') && foldPanel(false));
+  // Swipes count only where there is nothing left to scroll.
+  panel.addEventListener('touchstart', ({ touches }) => {
+    start = touches.length === 1 && panel.scrollTop <= 0 ? { x: touches[0].clientX, y: touches[0].clientY } : null;
+  }, { passive: true });
+  panel.addEventListener('touchend', ({ changedTouches: [end] }) => {
+    if (!start) return;
+    const [across, down] = [end.clientX - start.x, end.clientY - start.y];
+    start = null;
+    if (Math.abs(down) > 45 && Math.abs(down) > 2 * Math.abs(across) && down > 0 !== folded) foldPanel(!folded);
+  }, { passive: true });
+}
 
 /** Shows or hides what not everyone needs of a flight and an airport. The choice stays for the next ones. */
 function showMore(more) {
@@ -1842,6 +1964,7 @@ async function keepAwake() {
 /** `tour` lists airports, or flights as { id, callsign, name }. */
 function openWall(tour, flying = false) {
   replay(null);
+  foldPanel(false);
   map.setPadding(NO_PADDING);
   wall = { tour, flying, since: Date.now(), stop: 0 };
   document.body.classList.add('wall');
@@ -2280,7 +2403,7 @@ function copies(id, what) {
 }
 const address = location.origin + location.pathname;
 copies('m-link', () => address + viewLink(viewNow()));
-copies('m-embed', () => embedCode(address, viewNow(), { theme: $('theme').value, units: $('units').value, names: $('names').value }));
+copies('m-embed', () => embedCode(address, viewNow(), { theme: isDark() ? 'dark' : 'light', units: $('units').value, names: $('names').value }));
 
 /** The small map leads to the same place on the full one. */
 if (embedded) {
@@ -2296,9 +2419,11 @@ function showSavedList() {
   const rows = readSaved(storage).flatMap((item) => {
     const place = item.kind === 'airport' && airports.find((a) => a.icao === item.code);
     if (item.kind === 'airport' && !place) return [];
-    return [resultButton(place ? `${place.iata} ${place.city || place.name}` : item.code, place ? 'Saved airport' : 'Saved flight', () => openItem(item))];
+    if (place) return [airportFind(place, () => openItem(item), 'Saved')];
+    const plane = [...shown().values()].find(({ callsign }) => callsign === item.code);
+    return [plane ? planeFind(plane, () => openItem(item), 'Saved') : find(iconMark('star'), item.code, 'Saved', '', () => openItem(item))];
   });
-  rows.push(...places.map((place) => resultButton(place.name, 'Saved place', () => openView(place))));
+  rows.push(...places.map((place) => find(iconMark('pin'), place.name, 'Saved place', '', () => openView(place))));
   box.replaceChildren(...rows);
   box.hidden = !rows.length;
 }
@@ -2331,10 +2456,50 @@ function removeButton(label, go) {
   return button;
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** A small drawing: paths with their colours, in a box of the given size. */
+function drawing(box, ...paths) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', box);
+  svg.setAttribute('aria-hidden', true);
+  for (const [d, fill] of paths) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', fill);
+    svg.append(path);
+  }
+  return svg;
+}
+function planeMark({ path }, color) {
+  const mark = drawing('-15 -16 30 32', [path, color]);
+  mark.classList.add('plane');
+  return mark;
+}
+const airportMark = () => drawing('0 0 24 24', ['M4 0h16a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z', INK], [TOWER, '#fff']);
+function iconMark(name) {
+  const icon = document.createElement('i');
+  icon.dataset.icon = name;
+  return icon;
+}
+
+/** One find of a search: what it is called, what it is, and a mark like the one on the map. */
+function find(mark, name, detail, about, go) {
+  const button = resultButton(name, detail, go);
+  button.prepend(mark);
+  if (about) button.append(Object.assign(document.createElement('small'), { textContent: about }));
+  return button;
+}
+const planeFind = (plane, go, detail = altitudeText(plane)) =>
+  find(planeMark(lookOf(plane), BANDS.find(({ id }) => id === band(plane)).color), nameOf(plane), detail, whatText(plane), go);
+const airportFind = (place, go, detail = '') => find(airportMark(), `${place.iata} ${place.city || place.name}`, detail, place.city ? place.name : '', go);
+
 function clearSearch() {
   $('query').value = '';
   $('results').hidden = true;
 }
+
+const FINDS = 20; // planes in the list, at the most
 
 function showResults(list, wide = false, exactOnly = false) {
   const box = $('results');
@@ -2343,14 +2508,15 @@ function showResults(list, wide = false, exactOnly = false) {
   box.hidden = !query;
   if (!query) return showSavedList();
   const places = searchAirports(airports, query).slice(0, 5);
-  const airportButton = (a) => resultButton(`${a.iata} ${a.city || a.name}`, 'Airport', () => goToAirport(a));
+  const airportButton = (a) => airportFind(a, () => goToAirport(a));
   const route = routeIn(airports, query);
-  if (route) box.append(resultButton(route.map(placeName).join(' to '), 'Flights', () => openBetween(route)));
+  if (route) box.append(find(iconMark('hop'), route.map(placeName).join(' to '), 'Flights', '', () => openBetween(route)));
   box.append(
     ...places.filter((a) => isCode(a, query)).map(airportButton),
-    ...list.slice(0, 20).map((plane) => resultButton(nameOf(plane), altitudeText(plane), () => goTo(plane))),
+    ...list.slice(0, FINDS).map((plane) => planeFind(plane, () => goTo(plane))),
     ...places.filter((a) => !isCode(a, query)).map(airportButton),
   );
+  if (list.length > FINDS) box.append(Object.assign(document.createElement('p'), { textContent: `The first ${FINDS} of ${list.length}. Type more to see fewer.` }));
   if (!list.length && !route && (wide || !places.length)) {
     const note = document.createElement('p');
     note.textContent = !wide
@@ -2410,6 +2576,20 @@ function goTo(plane) {
 }
 
 $('query').addEventListener('input', searchHere);
+
+/** The arrow keys walk through the finds and back to the box, and Esc puts them away. */
+for (const id of ['search', 'results']) {
+  $(id).addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if ($('results').hidden || !(step || e.key === 'Escape')) return;
+    e.preventDefault();
+    e.stopPropagation(); // Esc would also close the open flight
+    const stops = [$('query'), ...$('results').querySelectorAll('button')];
+    if (step) return void stops[stops.indexOf(document.activeElement) + step]?.focus();
+    $('query').focus();
+    clearSearch();
+  });
+}
 $('search').addEventListener('submit', (e) => {
   e.preventDefault();
   if (!$('query').value.trim()) return;
@@ -3831,10 +4011,15 @@ for (const box of [...TOOLS, ...SIDE]) {
 
 // ---- Status and key ----
 
+/** From where the reader looks at a round Earth. Nothing on a flat map, which has no far side. */
+function readerNow() {
+  const { lng: lon, lat } = map.getCenter();
+  return shapeOfEarth() === 'globe' && { center: { lon, lat }, zoom: map.getZoom(), height: innerHeight };
+}
+
 function inView() {
   const area = view();
-  const { lng: lon, lat } = map.getCenter();
-  const reader = shapeOfEarth() === 'globe' && { center: { lon, lat }, zoom: map.getZoom(), height: innerHeight };
+  const reader = readerNow();
   return [...shown().values()].filter((p) => p.lat >= area.south && p.lat <= area.north && p.lon >= area.west && p.lon <= area.east && (!reader || facesReader(p, reader)));
 }
 
@@ -3901,14 +4086,7 @@ function showStatus() {
 function showUnits() {
   $('bands').replaceChildren(...BANDS.map(({ label, color }) => {
     const item = document.createElement('li');
-    const swatch = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    swatch.setAttribute('viewBox', '-15 -16 30 32');
-    swatch.setAttribute('aria-hidden', true);
-    shape.setAttribute('d', PLAIN.jet.path);
-    shape.setAttribute('fill', color);
-    swatch.append(shape);
-    item.append(swatch, label());
+    item.append(planeMark(PLAIN.jet, color), label());
     return item;
   }));
   for (const mark of $('filter-form').querySelectorAll('[data-unit]')) mark.textContent = unitsNow()[mark.dataset.unit];
@@ -3948,14 +4126,18 @@ function showTheme() {
     }
   }
 }
+function changeTheme() {
+  showTheme();
+  showCharts();
+  showClouds(); // white clouds would not show on the light map
+}
 $('theme').addEventListener('change', () => {
   try {
     storage.setItem('theme', $('theme').value);
   } catch {}
-  showTheme();
-  showCharts();
-  showClouds(); // white clouds would not show on the light map
+  changeTheme();
 });
+darkDevice.addEventListener('change', () => $('theme').value === 'auto' && changeTheme()); // such as at sunset
 $('names').addEventListener('change', () => {
   try {
     storage.setItem('names', $('names').value);
@@ -3981,10 +4163,12 @@ function showAll() {
   showTraffic();
   showWall();
   if ($('measure').open) showMeasured();
+  hintAgain();
   showRings();
   showReplay();
   showAlerts();
   if (!map.isMoving()) keepClear();
+  showBack();
   if (endCockpit) showCockpit();
   loadFar();
   $('layers-on').textContent = `${LAYERS.filter((box) => box.checked).length} on`;

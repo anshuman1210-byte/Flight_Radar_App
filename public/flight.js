@@ -74,6 +74,25 @@ export function instrumentsText({ instruments, onGround }) {
 
 export const nameOf = (plane) => plane.callsign || plane.registration || plane.id.toUpperCase();
 
+const airlineOf = (plane) => {
+  const code = /^([A-Z]{3})\d/.exec(plane.callsign)?.[1] ?? '';
+  return Object.hasOwn(AIRLINES, code) ? AIRLINES[code] : null;
+};
+
+/** What a plane is, in one line, like "Air France, Boeing 777-200". */
+export const whatText = (plane) =>
+  isVehicle(plane) ? 'Airport vehicle' : [airlineOf(plane), TYPES[plane.type] ?? plane.type ?? categoryText(plane)].filter(Boolean).join(', ') || 'Aircraft type unknown';
+
+/** What it does now, in one line, like "12,000 ft, up 1,800 ft/min, 320 kt". */
+export function doesText(plane) {
+  const rate = plane.onGround || plane.climb == null ? null : rateText(plane.climb);
+  return [
+    plane.onGround ? 'On the ground' : plane.altitude != null && altitudeText(plane),
+    rate && rate[0].toLowerCase() + rate.slice(1),
+    plane.speed != null && !(plane.onGround && plane.speed < 1) && speedText(plane),
+  ].filter(Boolean).join(', ');
+}
+
 /** What can be written next to each plane on the map. */
 export const LABELS = {
   flight: { name: 'Flight', text: nameOf },
@@ -113,8 +132,7 @@ export function summaryOf(planes, length = 3) {
   const count = (tally, code) => tally.set(code, (tally.get(code) ?? 0) + 1);
   for (const plane of planes) {
     if (isVehicle(plane)) continue;
-    const airline = /^([A-Z]{3})\d/.exec(plane.callsign)?.[1];
-    if (Object.hasOwn(AIRLINES, airline ?? '')) count(airlines, airline);
+    if (airlineOf(plane)) count(airlines, plane.callsign.slice(0, 3));
     if (plane.type) count(types, plane.type);
     if (plane.onGround) continue;
     for (const key of Object.keys(best)) if (plane[key] != null && !(best[key]?.[key] >= plane[key])) best[key] = plane;

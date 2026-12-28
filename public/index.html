@@ -8,7 +8,11 @@
     <script>
       const look = new URLSearchParams(location.search); // of the small map for other websites
       if (look.has('embed')) Object.assign(document.documentElement.dataset, { embed: '', theme: look.get('theme') === 'dark' ? 'dark' : 'light' });
-      else try { document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'; } catch {}
+      else try {
+        const colours = localStorage.getItem('theme');
+        const dark = colours === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches : colours === 'dark';
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch {}
     </script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-full-180.png" />
@@ -20,6 +24,13 @@
   <body>
     <main id="map" aria-label="Live flight map"></main>
     <a id="full-map" target="_blank" rel="noopener" hidden>Open in Flight radar</a>
+
+    <div id="hint" aria-hidden="true" hidden>
+      <b id="h-name"></b>
+      <p id="h-what"></p>
+      <p id="h-does"></p>
+      <p id="h-alert" hidden></p>
+    </div>
 
     <section class="finder" aria-label="Find a flight">
       <h1>Flight radar</h1>
@@ -324,6 +335,7 @@
           <select id="theme">
             <option value="light">Light</option>
             <option value="dark">Dark</option>
+            <option value="auto">Like this device</option>
           </select>
         </label>
         <button id="keys-open" type="button">Keyboard shortcuts</button>
@@ -334,6 +346,8 @@
         <ul id="bands"></ul>
       </div>
     </section>
+
+    <button id="back" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M5.5 10.5 12 4l6.5 6.5" /></svg><span id="back-to"></span></button>
 
     <section id="strip" class="strip" aria-label="Selected flight" hidden>
       <div class="route">
@@ -346,6 +360,7 @@
         </div>
         <p id="s-to" class="place"></p>
       </div>
+      <button id="s-fold" class="fold" type="button" aria-expanded="true" aria-label="Details of this flight"></button>
       <button id="close" class="x" type="button" title="Close" aria-label="Close this flight" data-icon="cross"></button>
       <figure>
         <img id="s-photo" alt="" hidden />
@@ -407,6 +422,7 @@
     </section>
 
     <section id="airport" class="strip airport" aria-label="Selected airport" hidden>
+      <button id="a-fold" class="fold" type="button" aria-expanded="true" aria-label="Details of this airport"></button>
       <button id="a-close" class="x" type="button" title="Close" aria-label="Close this airport" data-icon="cross"></button>
       <div class="ident">
         <h2 id="a-name"></h2>
