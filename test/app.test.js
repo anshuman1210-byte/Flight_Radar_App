@@ -1063,6 +1063,18 @@ test('the key never follows adsb.lol to another address', async (t) => {
   assert.deepEqual(seen, []);
 });
 
+test('the local copy only answers to its own name', async (t) => {
+  const app = createApp({ getDelays: async () => ({ delays: {} }) });
+  await new Promise((done) => app.listen(0, '127.0.0.1', done));
+  t.after(() => app.close());
+  const { port } = app.address();
+  const as = (host) => new Promise((done, fail) => {
+    http.get({ host: '127.0.0.1', port, path: '/api/delays', headers: { Host: host } }, (res) => done(res.resume().statusCode)).on('error', fail);
+  });
+  for (const host of ['localhost', `localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]) assert.equal(await as(host), 200, host);
+  for (const host of ['radar.example', `localhost.radar.example:${port}`, '127.0.0.1.radar.example']) assert.equal(await as(host), 403, host);
+});
+
 test('control areas say who guides planes at a place', async () => {
   const areas = JSON.parse(await readFile(new URL('../public/areas.json', import.meta.url), 'utf8')).map(toArea);
   const at = (lat, lon) => areaAt(areas, { lat, lon })?.name;

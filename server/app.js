@@ -48,8 +48,12 @@ async function serveFile(res, pathname) {
   }
 }
 
+// A website can point its own name at this computer and then read the answers. It cannot hide that name, though.
+const OWN_NAMES = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
 export function createApp(source) {
   return http.createServer(async (req, res) => {
+    if (!OWN_NAMES.test(req.headers.host ?? '')) return json(res, 403, { error: 'Open this app at localhost.' });
     if (req.method !== 'GET') return json(res, 405, { error: 'Only GET is supported' });
     let url;
     let pathname;
