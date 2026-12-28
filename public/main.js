@@ -858,6 +858,12 @@ map.on('mouseout', () => {
 });
 for (const event of ['movestart', 'moveend', 'click']) map.on(event, () => hintAgain());
 map.on('dragstart', () => follow(false));
+// The map library misses the end of a drag over one of the page's boxes. Until the mouse moved again, the map would not go anywhere.
+document.addEventListener('mouseup', ({ target }) => {
+  if (!map.dragPan.isActive() || map.getCanvasContainer().contains(target)) return;
+  map.dragPan.disable();
+  map.dragPan.enable();
+}, { capture: true });
 
 // ---- What the mouse points at ----
 
