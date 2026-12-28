@@ -480,7 +480,7 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .strip .actions button { min-height: 42px; border: 0; }
   .strip .actions button:not([aria-pressed='true']) { background: var(--paper); }
   /* Leave room for the map: only the search box stays, and the replay while it runs. */
-  body:has(.strip:not([hidden])) .finder :is(h1, #alerts, #status, details:not(.on), .tools:not(:has(> .on))) { display: none; }
+  body:has(.strip:not([hidden])) .finder :is(h1, #alerts, #status:not(.problem), details:not(.on), .tools:not(:has(> .on))) { display: none; }
   body:has(.strip:not([hidden])) .finder { padding-top: 8px; }
   #log.viewing :is(#l-form, #l-note, #l-list, #l-save, #l-open) { display: none; }
   /* The map keeps its share of the screen: a long panel scrolls, with its buttons always in reach. */
