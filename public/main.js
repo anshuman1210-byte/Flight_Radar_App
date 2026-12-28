@@ -1,5 +1,6 @@
 import { Map as MapView, NavigationControl, Popup, GeolocateControl, ScaleControl, addProtocol, setWorkerUrl } from '/vendor/maplibre/maplibre-gl.mjs';
-import { SELECTED, SHAPES, addAirportIcons, addBeaconIcons, addPlaneIcons, addReportIcons, addStormIcons, addWindIcon } from './icons.js';
+import { SELECTED, addAirportIcons, addBeaconIcons, addReportIcons, addStormIcons, addWindIcon, planeIcon } from './icons.js';
+import { PLAIN, lookOf } from './planes.js';
 import { AIRLINES } from './airlines.js';
 import { TYPES } from './types.js';
 import {
@@ -454,12 +455,14 @@ function draw() {
     const chosen = plane.id === selectedId;
     if (!chosen && (plane.lat < near.south || plane.lat > near.north || plane.lon < near.west || plane.lon > near.east)) continue;
     const color = chosen ? 'selected' : emergencyText(plane) ? 'alert' : band(plane);
+    const look = lookOf(plane);
     features.push({
       type: 'Feature',
       geometry: { type: 'Point', coordinates: displayed(plane, t, ms) },
       properties: {
         id: plane.id,
-        icon: `${shape(plane)}-${color}`,
+        icon: planeIcon(map, look, color),
+        reach: look.reach,
         track: plane.track ?? 0,
         name: chosen ? nameOf(plane) : label(plane),
         chosen,
@@ -495,7 +498,6 @@ function frame(ms) {
 }
 
 map.on('load', () => {
-  addPlaneIcons(map);
   map.addSource('night', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1a3d', 'fill-opacity': 0.28, 'fill-antialias': false } });
   map.addSource('gps', { type: 'geojson', data: collection([]) });
@@ -713,7 +715,7 @@ map.on('load', () => {
   }
   const looks = {
     'icon-image': ['get', 'icon'],
-    'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.35, 6, 0.65, 10, 1],
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.35, 5, 0.65, 8, 1, 11, 1.25],
     'icon-rotate': ['get', 'track'],
     'icon-rotation-alignment': 'map',
     'icon-allow-overlap': true,
@@ -721,7 +723,7 @@ map.on('load', () => {
     'text-field': ['step', ['zoom'], '', 7, ['get', 'name']],
     'text-font': ['Noto Sans Regular'],
     'text-size': 11,
-    'text-offset': [0, 1.5],
+    'text-offset': ['interpolate', ['linear'], ['get', 'reach'], 10, ['literal', [0, 1.25]], 19, ['literal', [0, 2.15]]], // names keep clear of large planes
     'text-anchor': 'top',
     'text-max-width': 20,
     'text-optional': true,
@@ -3522,7 +3524,7 @@ function drawMine(t, ms) {
   ringed = Boolean(place);
   const properties = {
     name: SURE.includes(found?.how) ? 'Your plane' : 'Likely your plane',
-    icon: plane ? `${shape(plane)}-${plane.id === selectedId ? 'selected' : band(plane)}` : '', // the other planes may not be there yet, or be hidden
+    icon: plane ? planeIcon(map, lookOf(plane), plane.id === selectedId ? 'selected' : band(plane)) : '', // the other planes may not be there yet, or be hidden
     track: plane?.track ?? 0,
   };
   map.getSource('mine-now').setData(collection(place ? [{ type: 'Feature', properties, geometry: { type: 'Point', coordinates: place } }] : []));
@@ -3769,7 +3771,7 @@ function showNear() {
     const mark = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     const color = plane.id === selectedId ? SELECTED : BANDS.find(({ id }) => id === band(plane)).color;
     const [x, y] = onDome(spot);
-    mark.setAttribute('d', SHAPES[shape(plane)]);
+    mark.setAttribute('d', lookOf(plane).path);
     mark.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${plane.track ?? 0}) scale(.6)`);
     mark.setAttribute('fill', color);
     mark.addEventListener('click', () => goTo(plane));
@@ -3878,7 +3880,7 @@ function showUnits() {
     const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     swatch.setAttribute('viewBox', '-15 -16 30 32');
     swatch.setAttribute('aria-hidden', true);
-    shape.setAttribute('d', SHAPES.jet);
+    shape.setAttribute('d', PLAIN.jet.path);
     shape.setAttribute('fill', color);
     swatch.append(shape);
     item.append(swatch, label());
