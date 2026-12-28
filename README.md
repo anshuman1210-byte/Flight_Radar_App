@@ -21,7 +21,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Distances between places, airports and planes, with the direction and how long an airliner takes
 - Distance rings around an airport, a flight or the middle of the map
 - Airports with their local time, sunrise and sunset, weather, the forecast for the next day with visibility and cloud height, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
-- Gates, taxiways and runway names when zoomed in on an airport, and which of them a plane on the ground is at
+- Gates, taxiways and runway names when zoomed in on an airport, and the gate or taxiway of planes on the ground at any zoom
 - Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos
 - Graphs of a flight's height and speed, with the ground below it
@@ -203,6 +203,12 @@ one that was really broken off.
 Alerts for these landings and for circling planes look at what the page has seen itself, so they need the page open and do
 not come as notifications.
 
+## Gates of planes on the ground
+
+Gates and taxiways come from the free map, where volunteers draw them, so some airports have none. A plane is said to be by
+a gate when it stands close to it. The app gets the part of the map around each plane it lists, up to 250 kB each. Where the
+browser is set to save data, it only does so when you zoom in on the airport.
+
 ## Sunrise and sunset on board
 
 A flight's height, speed and usual route give the moment when the sun crosses the horizon as seen from the plane, which is
@@ -256,6 +262,7 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `worker/index.js`: the Cloudflare version, which keeps the shared data in one Durable Object
 - `public/myplane.js`: finds the plane for a flight and what it still has to fly
 - `public/goaround.js` and `public/circles.js`: find landings that were broken off and planes that circle
+- `public/tiles.js`: reads gates and taxiways out of the map
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be

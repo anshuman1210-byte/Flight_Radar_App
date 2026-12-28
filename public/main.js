@@ -50,6 +50,7 @@ import { comingWeather, forecastRow } from './forecast.js';
 import { KEYS, shortcutOf } from './keys.js';
 import { ringShapes, ringStep } from './rings.js';
 import { signLayers, spotText } from './apron.js';
+import { createAprons } from './tiles.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
 import { MOVES, keepMoves, readMoves, readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
@@ -1210,14 +1211,11 @@ $('s-bumps-ask').addEventListener('click', () => {
 
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
-let signs = { until: 0, features: [] }; // gates, taxiways and runways on the part of the map that is loaded
+// Close up, the map has the same tiles already. Further out they are extra, so not for people who save data.
+const aprons = createAprons(() => (map.getZoom() >= 13 || !navigator.connection?.saveData) && map.getSource('openmaptiles')?.tiles?.[0]);
 
-/** Where a plane is at its airport, once the map is close enough to know. */
-function groundSpot(plane) {
-  if (map.getZoom() < 13) return '';
-  if (Date.now() > signs.until) signs = { until: Date.now() + 3000, features: map.querySourceFeatures('openmaptiles', { sourceLayer: 'aeroway' }).map(({ properties, geometry }) => ({ properties, geometry })) };
-  return spotText(plane, signs.features);
-}
+/** Where a plane is at its airport, like "By gate A23", or '' while that is not known. */
+const groundSpot = (plane) => spotText(plane, aprons.around(plane) ?? []);
 
 /** How often a plane went round lately, as of the moment that the map shows. */
 const circling = (path) => circlesOf(until(path), moment());
@@ -1991,7 +1989,10 @@ const inTheAir = ({ plane, miles }) => `${distanceText(miles)}, ${altitudeText(p
 const BOARDS = {
   arriving: ['Landing soon', inTheAir],
   departed: ['Just left', inTheAir],
-  ground: ['On the ground', ({ plane }) => plane.type ?? ''],
+  ground: ['On the ground', ({ plane }) => {
+    const spot = embedded ? '' : groundSpot(plane);
+    return plane.type && spot ? `${plane.type} ${spot[0].toLowerCase()}${spot.slice(1)}` : spot || (plane.type ?? '');
+  }],
 };
 let boardsShown = '';
 

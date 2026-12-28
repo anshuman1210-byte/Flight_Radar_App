@@ -13,6 +13,7 @@ import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { ceilingOf, createWeather, toSky } from '../server/weather.js';
 import { circlesOf, roundsText } from '../public/circles.js';
 import { brokenLandings, brokenText } from '../public/goaround.js';
+import { apronOf, createAprons, tilesAround } from '../public/tiles.js';
 import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../public/daylight.js';
 import { ringShapes, ringStep } from '../public/rings.js';
 import { comingWeather, forecastRow, landingLevel } from '../public/forecast.js';
@@ -2034,4 +2035,56 @@ test('clouds are told with their height, and only where they cover most of the s
   assert.equal(sightText({ ceiling: 400 }), 'Clouds at 400 ft');
   assert.equal(sightText({ visibility: '6+', ceiling: null }), 'Visibility 10 km or more');
   assert.equal(sightText({ visibility: null, ceiling: null }), '');
+});
+
+test('gates and taxiways are read out of the tiles of the map', async () => {
+  // Writes a tile like the map's: numbers in as few bytes as they need, and parts that start with their length.
+  const number = (value) => (value < 128 ? [value] : [(value % 128) + 128, ...number(Math.floor(value / 128))]);
+  const part = (field, bytes) => [...number(field * 8 + 2), ...number(bytes.length), ...bytes];
+  const text = (field, value) => part(field, [...new TextEncoder().encode(value)]);
+  const zigzag = (n) => (n < 0 ? -n * 2 - 1 : n * 2);
+  const shape = (type, tags, commands) => part(2, [...part(2, tags.flatMap(number)), ...number(3 * 8), ...number(type), ...part(4, commands.flatMap(number))]);
+  const layer = (name, shapes) => part(3, [...text(1, name), ...shapes.flat(), ...text(3, 'class'), ...text(3, 'ref'), ...['gate', 'A72', 'taxiway', 'É'].flatMap((value) => part(4, text(1, value))), ...number(5 * 8), ...number(4096)]);
+  const gate = shape(1, [0, 0, 1, 1], [9, zigzag(2048), zigzag(1024)]);
+  const taxiway = shape(2, [0, 2, 1, 3], [9, zigzag(0), zigzag(4096), 10, zigzag(4096), zigzag(-4096)]);
+  const nameless = shape(1, [0, 0], [9, zigzag(5), zigzag(5)]);
+  const area = shape(3, [0, 2, 1, 3], [9, zigzag(0), zigzag(0), 10, zigzag(9), zigzag(9), 15]);
+  const bytes = new Uint8Array([...layer('water', [gate]), ...layer('aeroway', [gate, taxiway, nameless, area])]);
+
+  const place = { lat: 47.45388, lon: 8.5583 };
+  const [tile] = tilesAround(place, 0);
+  const [column, row] = tile.split('/').map(Number);
+  const features = apronOf(bytes, tile);
+  assert.deepEqual(features.map(({ properties, geometry }) => [properties.class, properties.ref, geometry.type]), [['gate', 'A72', 'MultiPoint'], ['taxiway', 'É', 'MultiLineString']]);
+  const [lon, lat] = features[0].geometry.coordinates[0];
+  assert.ok(Math.abs(lon - ((column + 0.5) / 2 ** 14 * 360 - 180)) < 1e-9);
+  assert.deepEqual(tilesAround({ lat, lon }, 0), [tile]);
+  assert.equal(features[1].geometry.coordinates[0].length, 2);
+  assert.deepEqual(apronOf(new Uint8Array(), tile), []);
+  assert.equal(spotText({ onGround: true, lat, lon, speed: 0 }, features), 'By gate A72');
+
+  // Close to the edge of a tile, the gate may be on the next one.
+  const edge = { lat, lon: column / 2 ** 14 * 360 - 180 + 1e-6 };
+  assert.deepEqual(tilesAround(edge).sort(), [`${column - 1}/${row}`, `${column}/${row}`]);
+
+  let clock = 0;
+  const asked = [];
+  let works = false;
+  const fetch = async (url) => (asked.push(url), works ? new Response(bytes) : new Response('', { status: 503 }));
+  let address;
+  const aprons = createAprons(() => address, { fetch, now: () => clock });
+  const settled = () => new Promise((done) => setTimeout(done, 5));
+  assert.equal(aprons.around({ lat, lon }), null); // the map is not ready
+  address = 'http://tiles/{z}/{x}/{y}.pbf';
+  aprons.around({ lat, lon });
+  aprons.around({ lat, lon });
+  await settled();
+  assert.deepEqual(asked, [`http://tiles/14/${column}/${row}.pbf`]); // once, although asked twice
+  works = true;
+  assert.equal(aprons.around({ lat, lon }), null);
+  clock = 61_000; // a minute after it failed
+  aprons.around({ lat, lon });
+  await settled();
+  assert.equal(aprons.around({ lat, lon }).length, 2);
+  assert.equal(asked.length, 2);
 });
