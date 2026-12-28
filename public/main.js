@@ -91,6 +91,9 @@ try {
 } catch {}
 
 $('theme').value = document.documentElement.dataset.theme ?? 'light';
+try {
+  if (!embedded && storage.getItem('theme') === 'auto') $('theme').value = 'auto';
+} catch {}
 
 let planes = new Map(); // id -> aircraft, plus the offset still being eased out
 const memory = createHistory();
@@ -134,7 +137,8 @@ function savedView() {
   return { center: [8.4, 47.2], zoom: 6.8 };
 }
 
-const isDark = () => $('theme').value === 'dark';
+const darkDevice = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => ($('theme').value === 'auto' ? darkDevice.matches : $('theme').value === 'dark');
 const shapeOfEarth = () => ($('show-globe').checked ? 'globe' : 'mercator');
 const lightPaint = new Map(); // layer id -> its colours on the light map
 let drawnMap = []; // the layers of the map as they come, before any changes
@@ -2399,7 +2403,7 @@ function copies(id, what) {
 }
 const address = location.origin + location.pathname;
 copies('m-link', () => address + viewLink(viewNow()));
-copies('m-embed', () => embedCode(address, viewNow(), { theme: $('theme').value, units: $('units').value, names: $('names').value }));
+copies('m-embed', () => embedCode(address, viewNow(), { theme: isDark() ? 'dark' : 'light', units: $('units').value, names: $('names').value }));
 
 /** The small map leads to the same place on the full one. */
 if (embedded) {
@@ -4122,14 +4126,18 @@ function showTheme() {
     }
   }
 }
+function changeTheme() {
+  showTheme();
+  showCharts();
+  showClouds(); // white clouds would not show on the light map
+}
 $('theme').addEventListener('change', () => {
   try {
     storage.setItem('theme', $('theme').value);
   } catch {}
-  showTheme();
-  showCharts();
-  showClouds(); // white clouds would not show on the light map
+  changeTheme();
 });
+darkDevice.addEventListener('change', () => $('theme').value === 'auto' && changeTheme()); // such as at sunset
 $('names').addEventListener('change', () => {
   try {
     storage.setItem('names', $('names').value);

@@ -8,7 +8,11 @@
     <script>
       const look = new URLSearchParams(location.search); // of the small map for other websites
       if (look.has('embed')) Object.assign(document.documentElement.dataset, { embed: '', theme: look.get('theme') === 'dark' ? 'dark' : 'light' });
-      else try { document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'; } catch {}
+      else try {
+        const colours = localStorage.getItem('theme');
+        const dark = colours === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches : colours === 'dark';
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch {}
     </script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-full-180.png" />
@@ -331,6 +335,7 @@
           <select id="theme">
             <option value="light">Light</option>
             <option value="dark">Dark</option>
+            <option value="auto">Same as this device</option>
           </select>
         </label>
         <button id="keys-open" type="button">Keyboard shortcuts</button>
