@@ -55,7 +55,7 @@ import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/pic
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
 import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
-import { readWatched, unwatch, watch, watchName, watchedPlanes } from '../public/watch.js';
+import { keepMoves, readMoves, readWatched, unwatch, watch, watchName, watchedPlanes } from '../public/watch.js';
 import { LISTS, cityNear, surpriseOf, surprises, worldRows } from '../public/world.js';
 import { airAt, airText, levelsAround, measuredAir, needsAir, pressureAt } from '../public/wind.js';
 import { BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, filterFrom, instrumentsText, minutesLeft, project, searchAircraft, speedText, summaryOf } from '../public/flight.js';
@@ -2008,4 +2008,17 @@ test('a landing that was broken off is told from landings, take-offs and errors'
   assert.equal(find(pathOf([...down, [400], [9400], [9500]], -13)).length, 0); // no plane climbs like that
   assert.equal(find(pathOf([...down, [450], [500], [450]], -13)).length, 0); // still flying low
   assert.equal(find(broken.map((p) => (p.time > 1100 ? { ...p, time: p.time + 300 } : p))).length, 0); // it may have landed unseen
+});
+
+test('the moves of planes that someone wants to hear about are kept', () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  assert.equal(readMoves(storage).size, 0);
+  keepMoves(storage, new Set(['circles', 'broken']));
+  assert.deepEqual([...readMoves(storage)], ['circles', 'broken']);
+  for (const wrong of ['["loops","toString"]', '{"circles":1}', 'x']) {
+    kept.set('moves', wrong);
+    assert.equal(readMoves(storage).size, 0);
+  }
+  keepMoves({ setItem() { throw new Error('private window'); } }, new Set());
 });

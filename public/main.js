@@ -51,7 +51,7 @@ import { KEYS, shortcutOf } from './keys.js';
 import { ringShapes, ringStep } from './rings.js';
 import { signLayers, spotText } from './apron.js';
 import { boardRows, flightTour, otherEnd, stopAt, tourOf } from './wall.js';
-import { readWatched, unwatch, watch, watchedPlanes } from './watch.js';
+import { MOVES, keepMoves, readMoves, readWatched, unwatch, watch, watchedPlanes } from './watch.js';
 import { HEIGHTS, createWinds, heightName, windGrid, windShapes } from './winds.js';
 import { airAt, airText, findAir, measuredAir, needsAir } from './wind.js';
 import { distanceText, heightText, typedFeet, typedKnots, unitsNow, useUnits } from './units.js';
@@ -2949,6 +2949,33 @@ function findAlerts() {
   };
 }
 
+const moves = readMoves(storage); // the ones to point out
+const NEWS = 15 * 60; // seconds for which a landing that was broken off is one
+let moving = { at: 0, found: [] };
+
+/** Planes around the map that circle or broke off a landing, nearest first. The page has to watch them do it. */
+function findMoves() {
+  if (Date.now() - moving.at < 5000) return moving.found; // going through all paths takes a moment
+  const found = [];
+  if (moves.has('circles')) {
+    for (const { plane: { id }, points } of memory.flights()) {
+      const plane = planes.get(id);
+      if (!plane || shape(plane) === 'light' || plane.category === 10 || isVehicle(plane)) continue; // gliders and balloons do little else
+      const circles = circlesOf(points, time());
+      if (circles && !circles.misled) found.push({ plane, text: `Circling, ${roundsText(circles)}` });
+    }
+  }
+  if (moves.has('broken')) {
+    for (const { plane: { id }, time: then, airport: { iata } } of brokenLately()) {
+      if (planes.has(id) && time() - then < NEWS) found.push({ plane: planes.get(id), text: `Broke off a landing at ${iata}, ${clockAt(then)}` });
+    }
+  }
+  const { lng: lon, lat } = map.getCenter();
+  const miles = new Map(found.map(({ plane }) => [plane, distanceNm({ lat, lon }, plane)]));
+  moving = { at: Date.now(), found: found.sort((a, b) => miles.get(a.plane) - miles.get(b.plane)) };
+  return moving.found;
+}
+
 function showAlerts() {
   const { found, waited } = findAlerts();
   showWatched(waited);
@@ -2958,6 +2985,7 @@ function showAlerts() {
     ...($('watch').open ? [] : waited).map(({ name, planes: found }) => ({ name, found, plane: found.find(({ id }) => id !== selectedId) })).filter(({ plane }) => plane).slice(0, 3)
       .map(({ name, found, plane }) => ({ name, plane, text: found.length > 1 ? `${found.length} in the air` : `${nameOf(plane)}, in the air` })),
   ];
+  if (moves.size) alerts.push(...findMoves().filter(({ plane }) => plane.id !== selectedId).slice(0, 3).map((alert) => ({ ...alert, name: nameOf(alert.plane) })));
   const now = JSON.stringify(alerts.map(({ plane, name, text }) => [plane.id, name, text]));
   if (now === alertsShown) return;
   alertsShown = now;
@@ -2979,11 +3007,12 @@ $('watch').addEventListener('toggle', showAlerts); // while it is open, its own 
 let watchedShown = '';
 
 function showWatched(waited) {
-  const now = JSON.stringify(waited.map(({ text, planes: [first, ...more] }) => [text, first?.id, more.length]));
+  const now = JSON.stringify([...waited.map(({ text, planes: [first, ...more] }) => [text, first?.id, more.length]), ...moves]);
   if (now === watchedShown) return;
   watchedShown = now;
-  $('watch').classList.toggle('on', waited.length > 0);
-  $('watch').firstElementChild.textContent = waited.length ? `Alerts are on for ${waited.length === 1 ? waited[0].name : waited.length}` : 'Alerts';
+  const names = [...waited.map(({ name }) => name), ...[...moves].map((move) => MOVES[move])];
+  $('watch').classList.toggle('on', names.length > 0);
+  $('watch').firstElementChild.textContent = names.length ? `Alerts are on for ${names.length === 1 ? names[0] : names.length}` : 'Alerts';
   const focused = document.activeElement?.dataset?.watch;
   $('x-list').replaceChildren(...waited.map(({ text, name, planes: found }) => {
     const item = document.createElement('li');
@@ -3005,6 +3034,16 @@ $('x-form').addEventListener('submit', (e) => {
   $('x-text').value = '';
   showAlerts();
 });
+
+for (const move of Object.keys(MOVES)) {
+  $(`x-${move}`).checked = moves.has(move);
+  $(`x-${move}`).addEventListener('change', ({ target }) => {
+    moves[target.checked ? 'add' : 'delete'](move);
+    keepMoves(storage, moves);
+    moving.at = 0;
+    showAlerts();
+  });
+}
 
 // The browser shows messages through sw.js, which also hears about clicks on them.
 const helper = () => navigator.serviceWorker?.getRegistration();

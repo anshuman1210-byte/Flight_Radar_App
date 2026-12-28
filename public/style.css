@@ -233,9 +233,9 @@ form.log input { width: 100%; min-width: 0; }
 #m-legs .yours span { font-weight: 400; }
 #m-buttons #m-forget { grid-column: 1 / -1; }
 .removable li { display: flex; }
-#x-messages { display: flex; align-items: start; gap: 8px; padding: 6px 8px; cursor: pointer; }
-#x-messages[hidden] { display: none; }
-#x-messages input { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+.choice { display: flex; align-items: start; gap: 8px; padding: 6px 8px; cursor: pointer; }
+.choice[hidden] { display: none; }
+.finder .choice input { flex: none; width: 15px; height: 15px; margin-top: 2px; }
 .summary .remove { flex: none; justify-content: center; align-items: center; width: 34px; padding: 0; font-size: 18px; color: var(--ink-soft); }
 
 /* Flights side by side */

@@ -39,6 +39,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
   after another from the ones you saved or compare
 - A small live map to put on another website
 - Alerts when a plane nearby sends an emergency code or a saved flight is in the air, and for any airline, type or registration you choose. They can also come as notifications
+- Alerts for planes that circle and landings that are broken off nearby, while the page is open
 - Summary of the busiest airlines and commonest aircraft in view, with the highest and fastest flights
 - Lists from around the world: emergency codes, military aircraft, and rare types like the Airbus A380
 - A surprise flight from anywhere in the world
@@ -198,6 +199,9 @@ works it out from positions and heights, so it can miss some or be wrong. It lea
 all day. In 640 recorded paths with 150 normal landings it found none that was not there. It was tried on recorded
 approaches that were changed to climb away, and found nearly all that came down to 1,200 feet or lower, but not yet on
 one that was really broken off.
+
+Alerts for these landings and for circling planes look at what the page has seen itself, so they need the page open and do
+not come as notifications.
 
 ## Sunrise and sunset on board
 
