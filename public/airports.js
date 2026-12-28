@@ -1,7 +1,7 @@
 // Airports: finding them, the traffic around them, and putting weather reports into words.
 import { feet, isVehicle } from './flight.js';
 import { bearing, compassPoint, distanceNm } from './geo.js';
-import { heightText, knotsText } from './units.js';
+import { feetText, heightText, knotsText } from './units.js';
 
 export const toAirport = ([iata, icao, name, city, country, lat, lon, elevation, large, zone]) => ({
   iata, icao, name, city, country, lat, lon, elevation, large: Boolean(large), zone,
@@ -243,6 +243,10 @@ export function conditionsText({ conditions, cloud }) {
   return text ? text[0].toUpperCase() + text.slice(1) : (CLOUD[cloud] ?? 'Not reported');
 }
 
+/** The same with how high the clouds are, like "Overcast at 400 ft" or "Light rain, clouds at 1,200 ft". */
+export const skyText = (report) =>
+  conditionsText(report) + (report.ceiling == null ? '' : `${report.conditions ? ', clouds' : ''} at ${feetText(report.ceiling)}`);
+
 export function windText({ windFrom, windSpeed, windGust }) {
   if (windSpeed == null) return 'Not reported';
   if (!windSpeed) return 'Calm';
@@ -255,6 +259,12 @@ export function visibilityText({ visibility }) {
   const km = parseFloat(visibility) * 1.609;
   if (visibility.endsWith('+') || km >= 9.6) return '10 km or more';
   return `${km < 5 ? Number(km.toFixed(1)) : Math.round(km)} km`;
+}
+
+/** Like "Visibility 3 km, clouds at 400 ft", as far as either is known. */
+export function sightText({ visibility, ceiling }) {
+  const text = [visibility != null && `visibility ${visibilityText({ visibility })}`, ceiling != null && `clouds at ${feetText(ceiling)}`].filter(Boolean).join(', ');
+  return text && text[0].toUpperCase() + text.slice(1);
 }
 
 export const temperatureText = ({ temperature }) => (temperature == null ? 'Not reported' : `${Math.round(temperature)} °C`);

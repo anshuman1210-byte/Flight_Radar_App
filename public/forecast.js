@@ -1,7 +1,6 @@
 // The weather to come at an airport, told in a few stretches.
-import { conditionsText, visibilityText, windText } from './airports.js';
+import { conditionsText, sightText, windText } from './airports.js';
 import { clockIn } from './clock.js';
-import { feetText } from './units.js';
 
 const HOURS = 24;
 const LEVELS = ['VFR', 'MVFR', 'IFR', 'LIFR']; // how pilots grade the weather for landing, best first
@@ -32,15 +31,15 @@ export function comingWeather({ parts }, now) {
   });
 }
 
-/** Like { when: '14:30', what: 'Light rain', more: '16 kt from W', level: 'MVFR' }. Times are on the clocks there. */
+/** Like { when: 'From 14:30', what: 'Light rain', sight: 'Visibility 5 km, clouds at 1,200 ft', more: '16 kt from W', level: 'MVFR' }. Times are on the clocks there. */
 export function forecastRow(part, now, zone) {
   const clock = (seconds) => clockIn(zone, seconds * 1000);
   const begun = part.from <= now;
   if (part.maybe) {
     const often = part.chance ? `${part.chance}% chance` : 'At times';
-    const { conditions, ceiling } = part.named;
-    const what = conditions ? conditionsText({ conditions }) : ceiling != null ? `Clouds at ${feetText(ceiling)}` : `Visibility ${visibilityText(part)}`;
-    return { when: `${begun ? 'Until' : `${clock(part.from)} to`} ${clock(part.until)}`, what, more: often, level: part.level };
+    const sight = sightText(part.named);
+    const what = part.named.conditions ? conditionsText(part.named) : sight;
+    return { when: `${begun ? 'Until' : `${clock(part.from)} to`} ${clock(part.until)}`, what, sight: what === sight ? '' : sight, more: often, level: part.level };
   }
-  return { when: begun ? 'Now' : `From ${clock(part.from)}`, what: conditionsText(part), more: part.windSpeed == null ? '' : windText(part), level: part.level };
+  return { when: begun ? 'Now' : `From ${clock(part.from)}`, what: conditionsText(part), sight: sightText(part), more: part.windSpeed == null ? '' : windText(part), level: part.level };
 }

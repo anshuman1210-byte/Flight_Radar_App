@@ -20,7 +20,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Flights in the air between two airports or cities
 - Distances between places, airports and planes, with the direction and how long an airliner takes
 - Distance rings around an airport, a flight or the middle of the map
-- Airports with their local time, sunrise and sunset, weather, the forecast for the next day, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
+- Airports with their local time, sunrise and sunset, weather, the forecast for the next day with visibility and cloud height, the runways in use, radio frequencies, and the planes landing, leaving and on the ground
 - Gates, taxiways and runway names when zoomed in on an airport, and which of them a plane on the ground is at
 - Airports coloured by how good their weather is for landing
 - 3D view from a plane, over real mountains and satellite photos

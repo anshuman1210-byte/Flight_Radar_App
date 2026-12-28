@@ -10,7 +10,7 @@ import { createOpenSky, creditCost, snapBbox } from '../server/opensky.js';
 import { createSource } from '../server/source.js';
 import { flightsFrom } from '../server/trace.js';
 import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
-import { createWeather, toSky } from '../server/weather.js';
+import { ceilingOf, createWeather, toSky } from '../server/weather.js';
 import { circlesOf, roundsText } from '../public/circles.js';
 import { brokenLandings, brokenText } from '../public/goaround.js';
 import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../public/daylight.js';
@@ -49,7 +49,7 @@ import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewL
 import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
-import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, toAirport, visibilityText, windText } from '../public/airports.js';
+import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, sightText, skyText, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
@@ -188,7 +188,7 @@ test('airport weather is shared for ten minutes, and airports without reports ar
   const [a, b] = await Promise.all([getWeather('VOMM'), getWeather('VOMM')]);
   assert.equal(calls, 1);
   assert.deepEqual(a, b);
-  assert.deepEqual(a.weather, { time: 5, temperature: 26, windFrom: null, windSpeed: 4, windGust: null, visibility: '3.11', conditions: 'BR', cloud: 'SCT' });
+  assert.deepEqual(a.weather, { time: 5, temperature: 26, windFrom: null, windSpeed: 4, windGust: null, visibility: '3.11', conditions: 'BR', cloud: 'SCT', ceiling: null });
   assert.deepEqual(await getWeather('ZZZZ'), { weather: null });
   clock = 11 * 60_000;
   await assert.rejects(getWeather('VOMM'), { status: 502, retryAfter: 15 }); // tried twice
@@ -2021,4 +2021,17 @@ test('the moves of planes that someone wants to hear about are kept', () => {
     assert.equal(readMoves(storage).size, 0);
   }
   keepMoves({ setItem() { throw new Error('private window'); } }, new Set());
+});
+
+test('clouds are told with their height, and only where they cover most of the sky', () => {
+  assert.equal(ceilingOf([{ cover: 'FEW', base: 800 }, { cover: 'OVC', base: 4000 }, { cover: 'BKN', base: 1200 }]), 1200);
+  assert.equal(ceilingOf([{ cover: 'SCT', base: 800 }]), null);
+  assert.equal(ceilingOf([], 200), 200); // fog, where only the view upwards is known
+  assert.equal(ceilingOf(undefined), null);
+  assert.equal(skyText({ conditions: null, cloud: 'OVC', ceiling: 400 }), 'Overcast at 400 ft');
+  assert.match(skyText({ conditions: '-RA', cloud: 'BKN', ceiling: 1200 }), /^Light rain, clouds at 1,200 ft$/);
+  assert.equal(sightText({ visibility: '1.86', ceiling: 400 }), 'Visibility 3 km, clouds at 400 ft');
+  assert.equal(sightText({ ceiling: 400 }), 'Clouds at 400 ft');
+  assert.equal(sightText({ visibility: '6+', ceiling: null }), 'Visibility 10 km or more');
+  assert.equal(sightText({ visibility: null, ceiling: null }), '');
 });

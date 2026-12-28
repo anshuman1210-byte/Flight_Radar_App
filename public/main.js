@@ -8,7 +8,7 @@ import {
 } from './flight.js';
 import { boundsOf, circleFor, distanceNm, facesReader, globeFit, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
-  LANDING, airportTraffic, conditionsText, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports,
+  LANDING, airportTraffic, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, skyText,
   temperatureText, visibilityText, windText,
 } from './airports.js';
 import { clockIn, clockThere, landingText, lengthText, localTimeText, momentAt, whenThere } from './clock.js';
@@ -1622,7 +1622,7 @@ async function showSky() {
 $('show-sky').addEventListener('change', showSky);
 showScale('sky-key', LANDING);
 
-const WEATHER = { conditions: conditionsText, temperature: temperatureText, wind: windText, visibility: visibilityText };
+const WEATHER = { conditions: skyText, temperature: temperatureText, wind: windText, visibility: visibilityText };
 
 let weather = null; // the open airport's report
 let runways = []; // and its runways
@@ -1666,16 +1666,14 @@ async function loadForecast(chosen) {
   if (airport !== chosen || !forecast) return;
   const rows = comingWeather(forecast, time()).slice(0, 12).map((part) => forecastRow(part, time(), chosen.zone));
   $('a-forecast').hidden = !rows.length;
-  $('a-forecast-list').replaceChildren(...rows.map(({ when, what, more, level }) => {
+  $('a-forecast-list').replaceChildren(...rows.map(({ when, what, sight, more, level }) => {
     const item = document.createElement('li');
     const dot = document.createElement('i');
     dot.style.background = LANDING[level].color;
     dot.title = `${LANDING[level].name} for landing`;
     const head = document.createElement('b');
     head.append(dot, when);
-    const wind = document.createElement('span');
-    wind.textContent = more;
-    item.append(head, what, wind);
+    item.append(head, what, ...[sight, more].filter(Boolean).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
     return item;
   }));
   $('a-forecast-list').scrollLeft = 0;
@@ -1799,7 +1797,7 @@ for (const id of ['s-more', 'a-more']) {
 
 // ---- Full-screen boards of airports and flights ----
 
-const WALL_WEATHER = [conditionsText, temperatureText, windText];
+const WALL_WEATHER = [skyText, temperatureText, windText];
 const ends = new Map(); // callsign -> its usual route, once looked up
 let awake = null; // keeps the screen from turning off
 
