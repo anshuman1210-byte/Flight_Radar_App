@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import http from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { createApp } from '../server/app.js';
 import { handleApi, parseBbox } from '../server/api.js';
@@ -1042,6 +1043,24 @@ test('inside another website, the page is always the small map', async () => {
   assert.deepEqual(lookOf('', { framed: true, saved: 'dark' }), { embed: '', theme: 'light' });
   assert.deepEqual(lookOf('?embed&theme=dark', { framed: true }), { embed: '', theme: 'dark' });
   assert.deepEqual(lookOf('?embed'), { embed: '', theme: 'light' });
+});
+
+test('the key never follows adsb.lol to another address', async (t) => {
+  const seen = [];
+  const start = async (answer) => {
+    const server = http.createServer(answer);
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    t.after(() => server.close());
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  const other = await start((req, res) => {
+    seen.push(req.headers['x-api-key']);
+    res.end('{"ac":[]}');
+  });
+  const moved = await start((req, res) => res.writeHead(302, { Location: other + req.url }).end());
+  const near = createAdsbLol({ apiKey: 'test-key', fetch: (url, options) => fetch(url.replace('https://api.adsb.lol', moved), options) });
+  await assert.rejects(near.getAircraft(swiss), { status: 502 });
+  assert.deepEqual(seen, []);
 });
 
 test('control areas say who guides planes at a place', async () => {

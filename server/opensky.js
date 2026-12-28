@@ -64,6 +64,7 @@ export function createOpenSky({ clientId, clientSecret, fetch = globalThis.fetch
     try {
       return await fetch(url, {
         ...options,
+        redirect: 'manual', // the client secret would go along to wherever that leads
         headers: { 'User-Agent': USER_AGENT, ...headers },
         signal: AbortSignal.timeout(20_000),
       });

@@ -86,6 +86,7 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
     try {
       res = await fetch(API + path, {
         headers: { 'User-Agent': USER_AGENT, ...(key && { 'x-api-key': key }) },
+        redirect: 'manual', // the key would go along to wherever that leads
         signal: AbortSignal.timeout(12_000),
       });
     } catch {

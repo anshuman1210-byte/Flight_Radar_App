@@ -27,7 +27,7 @@ export class FlightData extends DurableObject {
     this.source = sourceFromEnv(env, {
       openSky: false,
       sharedAddress: true,
-      fetch: (url, { headers }) => visit.getStore()(url, headers),
+      fetch: (url, { headers, redirect }) => visit.getStore()(url, headers, redirect),
     });
   }
 
@@ -47,7 +47,7 @@ export class FlightData extends DurableObject {
   }
 }
 
-const download = (url, headers) => fetch(url, { headers, signal: AbortSignal.timeout(12_000) });
+const download = (url, headers, redirect = 'follow') => fetch(url, { headers, redirect, signal: AbortSignal.timeout(12_000) });
 
 export default {
   // Static files are served before this runs, so only API calls and missing pages arrive here.
