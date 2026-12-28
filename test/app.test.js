@@ -15,6 +15,7 @@ import { flightsFrom } from '../server/trace.js';
 import { createForecasts, toForecast, toUsArea } from '../server/forecast.js';
 import { ceilingOf, createWeather, toSky } from '../server/weather.js';
 import { circlesOf, roundsText } from '../public/circles.js';
+import { findPhoto } from '../public/details.js';
 import { brokenLandings, brokenText } from '../public/goaround.js';
 import { apronOf, createAprons, tilesAround } from '../public/tiles.js';
 import { sunAhead, sunAheadText, sunFrom, sunTimes, sunTimesText } from '../public/daylight.js';
@@ -1073,6 +1074,22 @@ test('the local copy only answers to its own name', async (t) => {
   });
   for (const host of ['localhost', `localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]) assert.equal(await as(host), 200, host);
   for (const host of ['radar.example', `localhost.radar.example:${port}`, '127.0.0.1.radar.example']) assert.equal(await as(host), 403, host);
+});
+
+test('photos only come from Planespotters, and only lead there', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => (globalThis.fetch = real));
+  let id = 0;
+  const photo = (src, link) => {
+    globalThis.fetch = async () => reply({ photos: [{ thumbnail_large: { src }, link, photographer: 'Ann' }] });
+    return findPhoto((0xabc000 + id++).toString(16)); // answers are kept, so each needs a plane of its own
+  };
+  const [src, link] = ['https://t.plnspttrs.net/1/2_280.jpg', 'https://www.planespotters.net/photo/2'];
+  assert.deepEqual(await photo(src, link), { src, link, photographer: 'Ann' });
+  for (const bad of ['http://www.planespotters.net/photo/2', 'https://planespotters.net.example/2', 'https://example.com/planespotters.net/', 'https://x@example.com/', 'javascript:alert(1)', undefined]) {
+    assert.equal(await photo(src, bad), null, String(bad));
+  }
+  assert.equal(await photo('https://plnspttrs.net.example/a.jpg', link), null);
 });
 
 test('control areas say who guides planes at a place', async () => {
