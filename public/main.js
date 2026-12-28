@@ -6,7 +6,7 @@ import {
   BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf,
 } from './flight.js';
-import { boundsOf, circleFor, distanceNm, facesReader, globeFit, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
+import { boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
   LANDING, airportTraffic, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, skyText,
   temperatureText, visibilityText, windText,
@@ -31,7 +31,7 @@ import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRegistered, findRoute } from './details.js';
 import { csvOf, download, kmlOf, pathParts, tripText } from './path.js';
-import { creditText, cropFor, drawPicture, shapeFor } from './picture.js';
+import { FLOWN, creditText, cropFor, drawFlown, drawPicture, shapeFor } from './picture.js';
 import { LOOK_EVERY, LOOK_FOR, keepWish, messagesFor, wantsMessages } from './notify.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from './places.js';
 import { reportShapes, reportText, reportTitle } from './reports.js';
@@ -42,7 +42,7 @@ import {
   sureText, usualBringer, whereIsText,
 } from './myplane.js';
 import { stormShapes, stormText } from './storms.js';
-import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
+import { addFlown, flightCode, flownFile, flownFrom, flownLegs, flownTexts, flownWays, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
 import { circlesOf, roundsText } from './circles.js';
 import { brokenLandings, brokenText } from './goaround.js';
 import { sunAhead, sunAheadText, sunTimesText } from './daylight.js';
@@ -734,7 +734,7 @@ map.on('load', () => {
   });
   const drawn = ['==', ['geometry-type'], 'LineString'];
   map.addSource('flown', { type: 'geojson', data: collection([]) });
-  map.addLayer({ id: 'flown', type: 'line', source: 'flown', filter: drawn, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0f7b5f', 'line-width': 2, 'line-opacity': 0.8 } });
+  map.addLayer({ id: 'flown', type: 'line', source: 'flown', filter: drawn, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0f7b5f', 'line-width': 2.5, 'line-opacity': 0.85 } });
   map.addLayer({
     id: 'flown-dots', type: 'circle', source: 'flown', filter: ['!', drawn],
     paint: { 'circle-radius': 4, 'circle-color': '#0f7b5f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
@@ -992,8 +992,8 @@ function drawEarlier(flight) {
   if (earlierShown) fitTo(earlierShown.path.map((p) => [p.lon, p.lat]));
 }
 
-/** Moves the map until all of these places show, in the space that the panels leave free. */
-function fitTo(points) {
+/** Moves the map until all of these places show, in the space that the panels leave free, but no closer than a zoom of `closest`. */
+function fitTo(points, closest = 11) {
   follow(false);
   untouched = false; // the plane may well be out of sight now
   const boxOf = (element) => element.getBoundingClientRect();
@@ -1015,11 +1015,11 @@ function fitTo(points) {
   if (shapeOfEarth() === 'globe') {
     // Turning a small globe cannot move its places out from behind a panel, so the globe itself moves.
     const room = { width: innerWidth - padding.left - padding.right, height: innerHeight - padding.top - padding.bottom };
-    return map.easeTo({ ...globeFit(points, room, 11), padding, duration: 1500, animate: !calm.matches });
+    return map.easeTo({ ...globeFit(points, room, closest), padding, duration: 1500, animate: !calm.matches });
   }
   const bounds = boundsOf(points);
   if (bounds[0][0] < -180 || bounds[1][0] > 180) map.setRenderWorldCopies(true); // both sides of the date line at once
-  map.fitBounds(bounds, { padding, maxZoom: 11, animate: !calm.matches });
+  map.fitBounds(bounds, { padding, maxZoom: closest, animate: !calm.matches });
 }
 
 /** From where the flight started to where it is going, as far as either is known. */
@@ -2120,11 +2120,32 @@ async function pictureOf(id) {
   const shape = shapeFor({ width, height }, Boolean(flight.from));
   const sharp = photo.width / width; // pixels of the screen for each of the page
   const crop = cropFor(photo, shape, { x: at.x * sharp, y: at.y * sharp });
+  return drawnPicture((canvas, colors) => drawPicture(canvas, { photo, crop, shape, flight, colors }));
+}
+
+/** The picture as a file, in the colours of the page. */
+function drawnPicture(draw) {
   const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const colors = { paper: color('--paper'), ink: color('--ink'), soft: color('--ink-soft'), line: color('--line'), magenta: color('--magenta') };
   const canvas = document.createElement('canvas');
-  drawPicture(canvas, { photo, crop, shape, flight, colors });
+  draw(canvas, { paper: color('--paper'), ink: color('--ink'), soft: color('--ink-soft'), line: color('--line'), magenta: color('--magenta'), space: color('--space') });
   return new Promise((done) => canvas.toBlob(done, 'image/png'));
+}
+
+/** Makes a picture when a button is pressed, sends it, and says on the button how that went. */
+function pictures(id, make, name) {
+  const button = $(id);
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const title = name();
+      const blob = await make();
+      button.textContent = blob ? await sendPicture(blob, title) : 'Picture';
+    } catch {
+      button.textContent = 'No picture';
+    }
+    button.disabled = false;
+    setTimeout(() => (button.textContent = 'Picture'), 2000);
+  });
 }
 
 /** Phones and tablets offer the apps to send it with. Computers put it with the other downloads. */
@@ -2143,19 +2164,7 @@ async function sendPicture(blob, title) {
   return 'Downloaded';
 }
 
-$('picture').addEventListener('click', async () => {
-  const button = $('picture');
-  button.disabled = true;
-  try {
-    const title = $('s-callsign').textContent;
-    const blob = await pictureOf(selectedId);
-    button.textContent = blob ? await sendPicture(blob, title) : 'Picture';
-  } catch {
-    button.textContent = 'No picture';
-  }
-  button.disabled = false;
-  setTimeout(() => (button.textContent = 'Picture'), 2000);
-});
+pictures('picture', () => pictureOf(selectedId), () => $('s-callsign').textContent);
 
 /** Opens a saved or shared flight or airport. Flights are looked up worldwide if they are not nearby. */
 async function openItem({ kind, code }) {
@@ -2464,7 +2473,8 @@ try {
 $('air-layers').open = Boolean($('air-layers').querySelector('input:checked')); // the chart in the list is ":checked" too
 $('layers').addEventListener('change', () => {
   try {
-    storage.setItem('layers', JSON.stringify(Object.fromEntries(LAYERS.map((box) => [box.id, box.checked]))));
+    const kept = LAYERS.map((box) => [box.id, box.checked && !(rounded && box.id === 'show-globe')]); // the log's own globe is only for now
+    storage.setItem('layers', JSON.stringify(Object.fromEntries(kept)));
   } catch {}
 });
 
@@ -3565,12 +3575,12 @@ function showFlown() {
   const legs = open ? flownLegs(readFlown(storage), airports) : [];
   const ends = new Map(legs.flatMap(({ from, to }) => [from, to]).map((place) => [place.icao, place]));
   map.getSource('flown')?.setData(collection([
-    ...[...new Map(legs.map(({ from, to }) => [[from.icao, to.icao].sort().join(), [from, to]])).values()].flatMap(([from, to]) => lines(greatCircle(from, to)).features),
+    ...flownWays(legs).flatMap(([from, to]) => lines(greatCircle(from, to)).features),
     ...[...ends.values()].map(({ lon, lat, iata }) => ({ type: 'Feature', properties: { code: iata }, geometry: { type: 'Point', coordinates: [lon, lat] } })),
   ]));
   if (!open) return;
   $('l-totals').textContent = legs.length ? totalsText(legs, distanceText) : 'Keep a list of flights you have taken, on this device only.';
-  $('l-save').disabled = !legs.length;
+  for (const id of ['l-save', 'l-globe', 'l-picture']) $(id).disabled = !legs.length;
   $('l-list').replaceChildren(...legs.slice(0, LOG_ROWS).map(({ flight, from, to, miles }) => {
     const item = document.createElement('li');
     const name = `${from.iata} to ${to.iata}`;
@@ -3585,8 +3595,71 @@ function showFlown() {
   if (legs.length > LOG_ROWS) logNote(`The newest ${LOG_ROWS} are listed here. All ${legs.length} count and are on the map.`);
 }
 
+let rounded = false; // whether the log made the Earth round for now
+const GLOBE_CLOSEST = 3.4; // any closer, and it does not look like a globe any more
+
+/** On narrow screens the list covers the map, so it is away while the globe shows. */
+function lookAtGlobe(on) {
+  $('log').classList.toggle('viewing', on);
+  $('l-globe').textContent = !on ? 'See on the globe' : rounded ? 'Back to the flat map' : 'Back to the list';
+}
+
+/** All flights on a round Earth, which shows the ways as straight as they are flown. */
+function seeOnGlobe() {
+  if (shapeOfEarth() !== 'globe') {
+    $('show-globe').checked = true;
+    showGlobe();
+    rounded = true;
+  }
+  lookAtGlobe(rounded || innerWidth <= 1060);
+  fitTo(flownWays(flownLegs(readFlown(storage), airports)).flatMap(([from, to]) => greatCircle(from, to, 12)), GLOBE_CLOSEST);
+}
+
+function leaveGlobe() {
+  if (rounded) {
+    $('show-globe').checked = false;
+    showGlobe();
+  }
+  rounded = false;
+  lookAtGlobe(false);
+}
+$('l-globe').addEventListener('click', () => ($('log').classList.contains('viewing') ? leaveGlobe() : seeOnGlobe()));
+$('show-globe').addEventListener('change', () => {
+  rounded = false; // now it is the reader's own choice
+  lookAtGlobe(false);
+});
+
+const IN_PICTURE = ['openmaptiles', 'ne2_shaded', 'photos', 'night', 'flown']; // the map itself and the reader's flights on it
+
+async function pictureOfFlown() {
+  const legs = flownLegs(readFlown(storage), airports);
+  if (!legs.length) return null;
+  if (shapeOfEarth() !== 'globe' || map.getZoom() > GLOBE_CLOSEST + 0.5) seeOnGlobe(); // otherwise the reader may have turned it
+  const from = Date.now();
+  while ((map.isMoving() || !map.areTilesLoaded()) && Date.now() - from < 5000) await new Promise((done) => setTimeout(done, 100));
+  await Promise.all([400, 700].map((weight) => document.fonts.load(`${weight} 20px B612`)));
+  // The planes in the air now have nothing to do with it, so they are away for a moment.
+  const away = map.getStyle().layers.filter(({ source, layout }) => source && !IN_PICTURE.includes(source) && layout?.visibility !== 'none').map(({ id }) => id);
+  const show = (visibility) => away.forEach((id) => map.setLayoutProperty(id, 'visibility', visibility));
+  show('none');
+  let photo;
+  try {
+    photo = await photoOfMap();
+  } finally {
+    show('visible');
+  }
+  const middle = map.getCenter();
+  const { x, y } = map.project(middle);
+  const sharp = photo.width / map.getCanvas().clientWidth;
+  const crop = cropFor(photo, FLOWN, { x: x * sharp, y: y * sharp }, { down: 0.5, most: 2.2 * globeRadius(map.getZoom(), middle.lat) * sharp }); // the globe and a little around it
+  const credits = creditText([...document.querySelectorAll('.maplibregl-ctrl-attrib-inner a')].filter((a) => /openfreemap|openmaptiles|openstreetmap|eox/.test(a.href)).map((a) => a.textContent).join(', '));
+  return drawnPicture((canvas, colors) => drawFlown(canvas, { photo, crop, shape: FLOWN, flown: { ...flownTexts(legs, distanceText), credits: `Map: ${credits}` }, colors }));
+}
+pictures('l-picture', pictureOfFlown, () => 'my-flights');
+
 $('log').addEventListener('toggle', () => {
   logNote('');
+  if (!$('log').open) leaveGlobe();
   if ($('log').open) {
     $('l-day').max = dayNow();
     const plane = shown().get(selectedId);

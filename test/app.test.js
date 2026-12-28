@@ -31,7 +31,7 @@ import { landingText, lengthText, localTimeText, minutesAhead, momentAt, whenThe
 import { COLORS, apartText, freeColor, sharedGraph, valuesAt } from '../public/compare.js';
 import { darkPaint, darkened } from '../public/dark.js';
 import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '../public/graph.js';
-import { addFlown, flightCode, flownFile, flownFrom, flownLegs, readFlown, removeFlown, totals, totalsText, whichText } from '../public/logbook.js';
+import { addFlown, flightCode, flownFile, flownFrom, flownLegs, flownTexts, flownWays, readFlown, removeFlown, totals, totalsText, whichText } from '../public/logbook.js';
 import { KEYS, shortcutOf } from '../public/keys.js';
 import {
   callsignsFor, countText, findPlane, flightMinutes, flightName, flightsIn, flightsTo, flownOf, habitAt, keepMine, legOf, noneText, planFor, readFlight, readMine, readyText, returnOf,
@@ -52,7 +52,7 @@ import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, 
 import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, sightText, skyText, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
-import { creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
+import { FLOWN, creditText, cropFor, linesOf, shapeFor, shortened } from '../public/picture.js';
 import { distanceText, typedFeet, typedKnots, useUnits } from '../public/units.js';
 import { lookAt, onDome, planesInSky, whereText } from '../public/sky.js';
 import { keepWish, messagesFor, wantsMessages } from '../public/notify.js';
@@ -1504,6 +1504,11 @@ test('own flights are kept newest first, counted, and moved in a file', () => {
   assert.ok(sum.miles > 4300 && sum.miles < 4700, String(sum.miles));
   assert.deepEqual([sum.airports, sum.countries], [3, 3]);
   assert.match(totalsText(legs, (miles) => `${Math.round(miles)} nm`), /^2 flights, \d+ nm, about 1[01] hours in the air\. 3 airports in 3 countries\. That is 0\.2 times around the Earth\.$/);
+  assert.equal(flownWays([...legs, { from: legs[0].to, to: legs[0].from }]).length, 2); // there and back is one way
+  const { lines, facts } = flownTexts(legs, (miles) => `${Math.round(miles / 100) * 100} nm`);
+  assert.deepEqual(lines, ['2024 to 2025', '0.2 times around the Earth']);
+  assert.deepEqual(facts.filter(([name]) => name !== 'In the air'), [['Flights', '2'], ['Distance', '4600 nm'], ['Airports', '3'], ['Countries', '3'], ['Longest', 'DXB to LHR']]);
+  assert.deepEqual(flownTexts(legs.slice(0, 1), String).lines[0], '2025');
   const file = flownFile(readFlown(storage));
   assert.deepEqual(flownFrom(file, airports), { flights: [{ ...second, flight: '' }, first], skipped: 0 });
   assert.deepEqual(flownFrom('\uFEFFDate;From;To\n2024-05-01;"maa";dxb\nyesterday;MAA;DXB\n', airports), { flights: [{ ...first, flight: '' }], skipped: 1 });
@@ -2087,4 +2092,15 @@ test('gates and taxiways are read out of the tiles of the map', async () => {
   await settled();
   assert.equal(aprons.around({ lat, lon }).length, 2);
   assert.equal(asked.length, 2);
+});
+
+test('a globe turns to where the most places can be seen, when they are all around it', () => {
+  const at = (lon, lat = 0) => [lon, lat];
+  const asia = [at(75, 20), at(80, 13), at(100, 5), at(104, 1), at(114, 22)];
+  const { center } = globeFit([...asia, at(-75, 40), at(-60, -30)], { width: 800, height: 600 }, 3.4);
+  assert.ok(center[0] > 60 && center[0] < 125, String(center));
+  const radius = globeRadius(2, 0);
+  const crop = cropFor({ width: 3000, height: 1400 }, FLOWN, { x: 1500, y: 700 }, { down: 0.5, most: 2.2 * radius });
+  assert.ok(Math.abs(crop.height - 2.2 * radius) < 1);
+  assert.ok(Math.abs(crop.x + crop.width / 2 - 1500) < 1 && Math.abs(crop.y + crop.height / 2 - 700) < 1); // in the middle
 });

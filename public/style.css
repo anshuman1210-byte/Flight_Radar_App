@@ -460,6 +460,7 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   /* Leave room for the map: only the search box stays, and the replay while it runs. */
   body:has(.strip:not([hidden])) .finder :is(h1, #alerts, #status, details:not(.on), .tools:not(:has(> .on))) { display: none; }
   body:has(.strip:not([hidden])) .finder { padding-top: 8px; }
+  #log.viewing :is(#l-form, #l-note, #l-list, #l-save, #l-open) { display: none; }
   /* The map keeps its share of the screen: a long panel scrolls, with its buttons always in reach. */
   .strip { right: var(--edge); grid-template-columns: 132px 1fr; max-height: max(100dvh - 250px, 55dvh); overflow-y: auto; }
   .strip img { height: 88px; }

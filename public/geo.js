@@ -106,15 +106,33 @@ const TILE = 512; // pixels around the equator at zoom 0
 /** How far the globe reaches from its middle, in pixels. */
 export const globeRadius = (zoom, lat) => (TILE * 2 ** zoom) / (2 * Math.PI * Math.cos(lat * RAD));
 
+const alongside = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const FACING = 0.2; // less than this is close to the edge of the globe, or past it
+
+/** From where the most places can be seen, for ones too far apart to show at once. `middle` is kept where nothing is better. */
+function bestSide(spots, middle) {
+  const seen = (from) => spots.filter((spot) => alongside(spot, from) > FACING);
+  let best = { from: middle, count: seen(middle).length };
+  const step = Math.ceil(spots.length / 200); // plenty to choose from
+  for (let i = 0; i < spots.length; i += step) {
+    const sum = seen(spots[i]).reduce((all, spot) => all.map((v, k) => v + spot[k]), [0, 0, 0]);
+    const from = sum.map((v) => v / (Math.hypot(...sum) || 1)); // the middle of all that can be seen from there
+    const count = seen(from).length;
+    if (count > best.count) best = { from, count };
+  }
+  return best.from;
+}
+
 /** The middle and zoom at which a globe shows a path of [longitude, latitude] places in a space of this size. */
 export function globeFit(path, { width, height }, closest) {
   const spots = path.map(([lon, lat]) => onBall(lon, lat));
   const [x, y, z] = [0, 1, 2].map((i) => spots.reduce(([low, high], spot) => [Math.min(low, spot[i]), Math.max(high, spot[i])], [1, -1])).map(([low, high]) => low + high);
-  const middle = { lon: Math.atan2(y, x) / RAD, lat: Math.min(80, Math.max(-80, Math.atan2(z, Math.hypot(x, y)) / RAD)) };
+  const size = Math.hypot(x, y, z) || 1;
+  const [mx, my, mz] = bestSide(spots, [x / size, y / size, z / size]);
+  const middle = { lon: Math.atan2(my, mx) / RAD, lat: Math.min(80, Math.max(-80, Math.atan2(mz, Math.hypot(mx, my)) / RAD)) };
   const [east, north, up] = [onBall(middle.lon + 90, 0), onBall(middle.lon, middle.lat + 90), onBall(middle.lon, middle.lat)];
-  const along = (spot, axis) => spot[0] * axis[0] + spot[1] * axis[1] + spot[2] * axis[2];
-  const most = (axis) => Math.max(1e-6, ...spots.map((spot) => Math.abs(along(spot, axis))));
-  const behind = spots.some((spot) => along(spot, up) < 0.2); // close to the edge or past it, so show the whole ball
+  const most = (axis) => spots.reduce((far, spot) => Math.max(far, Math.abs(alongside(spot, axis))), 1e-6);
+  const behind = spots.some((spot) => alongside(spot, up) < FACING); // then show the whole ball
   const radius = Math.min(width / 2 / (behind ? 1 : most(east)), height / 2 / (behind ? 1 : most(north)));
   const zoom = Math.log2((radius * 2 * Math.PI * Math.cos(middle.lat * RAD)) / TILE);
   return { center: [middle.lon, middle.lat], zoom: Math.min(closest, zoom) };

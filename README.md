@@ -33,7 +33,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
 - Where is my plane? Enter a flight you will take to see which plane is likely to fly it, where that is now, and what it has to fly before
-- A logbook of the flights you have taken, with a map and totals. It stays in your browser, and a file moves it to another device
+- A logbook of the flights you have taken, with totals, a globe that shows them all, and a picture of it to send to others. It stays in your browser, and a file moves it to another device
 - Parts of the map kept as places, with a link to each
 - Full-screen boards for a screen on the wall: an airport's flights, touring the airports you saved, or one flight
   after another from the ones you saved or compare
@@ -215,11 +215,14 @@ A flight's height, speed and usual route give the moment when the sun crosses th
 later at sunset and earlier at sunrise than on the ground below. It assumes that the plane keeps its height until about 25
 minutes before landing, so it is off by some minutes when the flight takes another way.
 
-## Send a picture of a flight
+## Send a picture
 
 "Picture" in a flight's panel shows the map the way you have it, so move or zoom it first. Phones offer the apps to
 send it with, and computers put it with the downloads. The credits at the bottom are required by the sources, so leave
 them in. The photo of the plane is left out because it belongs to its photographer.
+
+"Picture" in "Your flights" shows all of them on a globe, with the totals. Turn the globe first to choose the side. When flights
+are all around the Earth, no side shows them all.
 
 ## Where the data comes from
 
