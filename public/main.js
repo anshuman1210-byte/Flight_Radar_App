@@ -855,7 +855,8 @@ function nearestAt(point) {
   const box = [[point.x - pad, point.y - pad], [point.x + pad, point.y + pad]];
   const distance = ({ geometry, properties }) => {
     const p = spotOf(geometry.coordinates);
-    return Math.hypot(p.x - point.x, p.y - (properties.icao && !properties.label ? BADGE : 0) - point.y);
+    const under = properties.small && map.getZoom() < 12 ? 10 : 0; // a flying plane or the airport's pin covers parked ones
+    return Math.hypot(p.x - point.x, p.y - (properties.icao && !properties.label ? BADGE : 0) - point.y) + under;
   };
   const found = map.queryRenderedFeatures(box, { layers: ['planes', 'selected', 'airports-small', 'airports-large', 'delays', 'reports'] });
   const over = found.filter(({ layer }) => layer.id === 'delays'); // these marks cover the planes below them
