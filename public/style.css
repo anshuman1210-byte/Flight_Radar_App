@@ -104,6 +104,9 @@ button { cursor: pointer; }
 #alerts { font-size: 13px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 #alerts .urgent, #alerts .urgent span { color: var(--magenta); font-weight: 700; }
 #results p { padding: 10px 14px 2px; }
+#results .title { display: flex; justify-content: space-between; align-items: center; padding: 6px 14px 2px; font-size: 12px; color: var(--ink-soft); }
+#results .title button { align-items: center; width: auto; min-height: 24px; padding: 0; text-decoration: underline; }
+#results .title button:hover { background: none; color: var(--ink); }
 #results .wide { color: var(--magenta); font-weight: 700; }
 
 .finder .tools { flex: 0 1 auto; display: grid; grid-template-columns: auto auto; min-height: 0; overflow-y: auto; font-size: 13px; }

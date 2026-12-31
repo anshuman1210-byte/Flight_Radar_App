@@ -28,7 +28,7 @@ import { groundAt, groundBelow } from './ground.js';
 import {
   CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
-import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from './saved.js';
+import { addRecent, forgetRecent, isSaved, itemFrom, linkTo, readRecent, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRegistered, findRoute } from './details.js';
 import { legOn, routesOf } from './legs.js';
@@ -2257,6 +2257,7 @@ function showOpened(item, save, share) {
     $(save).hidden = $(share).hidden = !opened;
     $(share).textContent = 'Copy link';
     if (opened) showSaved(save, isSaved(storage, opened));
+    if (opened && !wall) addRecent(storage, opened); // a board goes through flights by itself
   }
   history.replaceState(null, '', opened ? linkTo(opened) : location.pathname + location.search);
 }
@@ -2468,24 +2469,41 @@ if (embedded) {
   lead();
 }
 
-/** With nothing typed, the search box offers what was saved. */
+/** With nothing typed, the search box offers what was opened lately and what was saved. */
 function showSavedList() {
   const box = $('results');
-  const rows = readSaved(storage).flatMap((item) => {
+  const row = (icon, detail) => (item) => {
     const place = item.kind === 'airport' && airports.find((a) => a.icao === item.code);
     if (item.kind === 'airport' && !place) return [];
-    if (place) return [airportFind(place, () => openItem(item), 'Saved')];
+    if (place) return [airportFind(place, () => openItem(item), detail)];
     const plane = [...shown().values()].find(({ callsign }) => callsign === item.code);
-    return [plane ? planeFind(plane, () => openItem(item), 'Saved') : find(iconMark('star'), item.code, 'Saved', '', () => openItem(item))];
-  });
+    return [plane ? planeFind(plane, () => openItem(item), detail) : find(iconMark(icon), item.code, detail ?? '', '', () => openItem(item))];
+  };
+  const recent = readRecent(storage).flatMap(row('history'));
+  const rows = readSaved(storage).flatMap(row('star', 'Saved'));
+  if (recent.length) {
+    const title = Object.assign(document.createElement('p'), { className: 'title', textContent: 'Opened lately' });
+    const clear = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Clear' });
+    clear.addEventListener('click', () => {
+      forgetRecent(storage);
+      showSavedList();
+      $('query').focus();
+    });
+    title.append(clear);
+    rows.unshift(title, ...recent);
+  }
   rows.push(...places.map((place) => find(iconMark('pin'), place.name, 'Saved place', '', () => openView(place))));
   box.replaceChildren(...rows);
   box.hidden = !rows.length;
 }
-$('query').addEventListener('focus', () => $('query').value.trim() || showSavedList());
-document.addEventListener('pointerdown', (e) => {
-  if (!$('query').value.trim() && !e.target.closest('#search, #results')) $('results').hidden = true;
-});
+for (const event of ['focus', 'click']) $('query').addEventListener(event, () => $('query').value.trim() || !$('results').hidden || showSavedList());
+// The list goes away with a press elsewhere. In the same box it waits until the click is over, or the tools would move away from under the mouse.
+for (const event of ['pointerdown', 'click']) {
+  document.addEventListener(event, ({ target }) => {
+    if ($('query').value.trim() || target.closest('#search, #results')) return;
+    if (event === 'click' || !target.closest('.finder')) $('results').hidden = true;
+  }, { capture: true });
+}
 
 // ---- Search ----
 
@@ -2640,7 +2658,7 @@ for (const id of ['search', 'results']) {
     if ($('results').hidden || !(step || e.key === 'Escape')) return;
     e.preventDefault();
     e.stopPropagation(); // Esc would also close the open flight
-    const stops = [$('query'), ...$('results').querySelectorAll('button')];
+    const stops = [$('query'), ...$('results').querySelectorAll(':scope > button')];
     if (step) return void stops[stops.indexOf(document.activeElement) + step]?.focus();
     $('query').focus();
     clearSearch();

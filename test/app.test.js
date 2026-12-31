@@ -52,7 +52,7 @@ import {
   chartHint, CHARTS, chartSource, cloudTiles, nightRing, sunAt, toClouds, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from '../public/layers.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
-import { isSaved, itemFrom, linkTo, readSaved, toggleSaved } from '../public/saved.js';
+import { addRecent, forgetRecent, isSaved, itemFrom, linkTo, readRecent, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, sightText, skyText, toAirport, visibilityText, windText } from '../public/airports.js';
@@ -896,6 +896,30 @@ test('flights and airports can be saved, removed and linked to', () => {
   assert.equal(linkTo(flight), '#flight=IGO6174');
   assert.deepEqual(itemFrom('#airport=vomm'), airport);
   assert.deepEqual(['', '#flight=', '#flight=<b>', '#constructor=ABCD', '#airport=MAA'].map(itemFrom), [null, null, null, null, null]);
+});
+
+test('what was opened lately comes newest first, once each, and without what is saved', () => {
+  const kept = new Map();
+  const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
+  const flight = (code) => ({ kind: 'flight', code });
+  const codes = () => readRecent(storage).map(({ code }) => code);
+  assert.deepEqual(codes(), []);
+  for (const code of ['AAL1', 'BAW2', 'AAL1', 'DLH3', 'EZY4', 'SWR5']) addRecent(storage, flight(code));
+  assert.deepEqual(codes(), ['SWR5', 'EZY4', 'DLH3', 'AAL1']);
+  toggleSaved(storage, flight('EZY4'));
+  assert.deepEqual(codes(), ['SWR5', 'DLH3', 'AAL1', 'BAW2']);
+  for (let i = 0; i < 30; i++) addRecent(storage, flight(`UAE${i}`));
+  assert.equal(JSON.parse(kept.get('recent')).length, 12);
+  storage.setItem('recent', '[{"kind":"flight","code":"<b>"}]');
+  assert.deepEqual(codes(), []);
+  addRecent(storage, flight('AAL1'));
+  forgetRecent(storage);
+  assert.deepEqual([codes(), readSaved(storage)], [[], [flight('EZY4')]]);
+  for (const blocked of [null, { getItem: () => null, setItem: () => { throw new Error('full'); }, removeItem: () => {} }]) {
+    addRecent(blocked, flight('AAL1'));
+    forgetRecent(blocked);
+    assert.deepEqual(readRecent(blocked), []);
+  }
 });
 
 test('views grow to a grid, stay on the globe and are priced by area', () => {

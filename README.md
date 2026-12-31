@@ -37,6 +37,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Areas where ice and turbulence are forecast over the United States
 - Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
+- The flights and airports opened lately, in the search box before anything is typed. The list stays in your browser and can be cleared
 - Where is my plane? Enter a flight you will take to see which plane is likely to fly it, where that is now, and what it has to fly before
 - A logbook of the flights you have taken, with totals, a globe that shows them all, and a picture of it to send to others. It stays in your browser, and a file moves it to another device
 - Parts of the map kept as places, with a link to each
