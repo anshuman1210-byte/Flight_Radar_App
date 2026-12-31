@@ -205,6 +205,7 @@ button { cursor: pointer; }
 .warnings li + li { margin-top: 8px; }
 .warnings b { display: block; color: var(--ink); }
 
+.maplibregl-ctrl-attrib:not(.maplibregl-compact) { background-color: var(--glass); } /* or the names on the map show through */
 /* The map library's own buttons, scale, credits and notes are always light. */
 [data-theme='dark'] :is(.maplibregl-ctrl-group, .maplibregl-popup-content, .maplibregl-ctrl-attrib.maplibregl-compact) { background: var(--paper); }
 [data-theme='dark'] .maplibregl-ctrl-group button + button { border-top-color: var(--line); }

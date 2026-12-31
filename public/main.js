@@ -479,6 +479,7 @@ function draw() {
         name: chosen ? nameOf(plane) : label(plane),
         chosen,
         ground: Boolean(plane.onGround),
+        small: Boolean(plane.onGround) && color !== 'alert' && !compared.some(({ id }) => id === plane.id),
       },
     });
   }
@@ -741,9 +742,16 @@ map.on('load', () => {
     'text-optional': true,
   };
   const paint = { 'text-color': '#14264f', 'text-halo-color': '#fff', 'text-halo-width': 1.5 };
+  // Planes on the ground are small marks without a name until there is room for them. Else they pile up on every airport.
+  const parked = (small, full) => ['case', ['get', 'small'], small, full];
   map.addLayer({
     id: 'planes', type: 'symbol', source: 'planes', filter: ['!', ['get', 'chosen']], paint,
-    layout: { ...looks, 'symbol-sort-key': ['case', ['get', 'ground'], 0, 1] },
+    layout: {
+      ...looks,
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 2, parked(0.2, 0.35), 5, parked(0.3, 0.65), 8, parked(0.4, 1), 11, parked(0.6, 1.25), 13, 1.25],
+      'text-field': ['step', ['zoom'], '', 7, parked('', ['get', 'name']), 11.5, ['get', 'name']],
+      'symbol-sort-key': ['case', ['get', 'ground'], 0, 1],
+    },
   });
   // The selected plane gets its own layer, so it and its name are never hidden by others.
   map.addLayer({
