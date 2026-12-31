@@ -8,6 +8,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Altitude, speed, heading, squawk, registration and aircraft model
 - Usual route with progress, the landing time on the clocks there, the whole path flown so far coloured by height, and a photo
 - A card that says what a plane or an airport is when the mouse points at it
+- Lists that show where things are: point at a flight, an airline, an aircraft type or an airport in one, and it gets a ring on the map
 - One button that fits a flight's whole route on the map
 - A picture of a flight to send to others, with the map, route, height, speed and time
 - On phones, panels that fold to one bar with a tap or a swipe, so that the map shows
@@ -36,6 +37,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Areas where ice and turbulence are forecast over the United States
 - Winds at six heights where airliners climb and cruise, and tropical storms with their forecast path
 - Save flights and airports, and copy a link that opens one
+- The flights and airports opened lately, in the search box before anything is typed. The list stays in your browser and can be cleared
 - Where is my plane? Enter a flight you will take to see which plane is likely to fly it, where that is now, and what it has to fly before
 - A logbook of the flights you have taken, with totals, a globe that shows them all, and a picture of it to send to others. It stays in your browser, and a file moves it to another device
 - Parts of the map kept as places, with a link to each
@@ -56,6 +58,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Place names on the map in 24 languages. The rest of the page is in English
 - Light or dark colours, or the same as the device
 - Filters for airline, aircraft type, registration, kind, altitude and speed
+- A key of the heights that counts the planes at each, and takes them off the map with a tap
 - Feet and knots, or metres and km/h
 - Keyboard shortcuts: press ? for the list
 - Can be installed as an app on phones and computers
@@ -63,7 +66,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 ## Where things are
 
 - The box at the top left has the search and the tools. A tool opens in place of the list, and its name leads back. On
-  phones, the tools are one row to swipe through.
+  phones, the tools are one row to swipe through, and "All tools" shows them together.
 - "Map layers" at the bottom right switches airports, weather, airspace and more on or off. "Settings" has the labels,
   place names, units and colours.
 - The shape of a plane on the map shows its type. `public/planes.js` works it out from the length, wingspan, engines and tail

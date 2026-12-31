@@ -34,6 +34,8 @@ const OWN = {
   rings: { 'line-color': '#9fb4d6' },
   'rings-middle': { 'circle-color': '#9fb4d6', 'circle-stroke-color': SEA },
   'rings-text': { 'text-color': '#c9d6ec', 'text-halo-color': SEA },
+  'led-ring': { 'circle-color': '#f06bb0', 'circle-stroke-color': '#f06bb0' },
+  'led-place': { 'circle-color': '#f06bb0', 'circle-stroke-color': '#f06bb0' },
   'measured-edge': { 'line-color': SEA },
   measured: { 'line-color': NAMES },
   'measured-dots': { 'circle-color': NAMES, 'circle-stroke-color': SEA },

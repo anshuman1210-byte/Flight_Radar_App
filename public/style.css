@@ -72,6 +72,7 @@ button { cursor: pointer; }
 [data-icon='camera'] { --tile: 20; }
 [data-icon='sign'] { --tile: 21; }
 [data-icon='more'] { --tile: 22; }
+[data-icon='grid'] { --tile: 24; }
 
 .finder { z-index: 1; position: absolute; top: var(--edge); left: var(--edge); width: 344px; max-height: calc(100dvh - var(--edge) - 44px - var(--credits)); overflow: hidden; background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
 /* The tools sit in two columns. One that is open or in use takes a whole row. */
@@ -104,6 +105,9 @@ button { cursor: pointer; }
 #alerts { font-size: 13px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 #alerts .urgent, #alerts .urgent span { color: var(--magenta); font-weight: 700; }
 #results p { padding: 10px 14px 2px; }
+#results .title { display: flex; justify-content: space-between; align-items: center; padding: 6px 14px 2px; font-size: 12px; color: var(--ink-soft); }
+#results .title button { align-items: center; width: auto; min-height: 24px; padding: 0; text-decoration: underline; }
+#results .title button:hover { background: none; color: var(--ink); }
 #results .wide { color: var(--magenta); font-weight: 700; }
 
 .finder .tools { flex: 0 1 auto; display: grid; grid-template-columns: auto auto; min-height: 0; overflow-y: auto; font-size: 13px; }
@@ -118,6 +122,7 @@ button { cursor: pointer; }
 .tools:has(> [open]) > :not([open], .on) { display: none; }
 .tools > [open] > summary { --tile: 23; position: sticky; top: 0; z-index: 1; margin: 0 0 4px; padding: 4px 14px; font-size: 14px; font-weight: 700; background: var(--paper); border-block: 1px solid var(--line); border-radius: 0; }
 .tools > [open] > summary:hover { background: var(--field); }
+#all-tools { display: none; } /* small screens only */
 #filter-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 4px 14px 10px; }
 #filter-form .wide { grid-column: 1 / -1; }
 #filter-form label { color: var(--ink-soft); font-size: 12px; }
@@ -177,9 +182,17 @@ button { cursor: pointer; }
 #settings > button { display: block; width: calc(100% - 24px); margin: 6px 12px 10px; }
 .legend fieldset button { margin: 2px 0 4px; }
 .legend button:hover { background: var(--field); }
-.heights { flex: none; padding: 8px 12px 9px; font-size: 12px; }
-.heights li { min-height: 21px; }
-.heights svg { width: 17px; height: 17px; }
+.heights { flex: none; padding: 8px 6px 6px; font-size: 12px; }
+.heights p { display: flex; justify-content: space-between; padding: 0 6px 2px; }
+.heights li { min-height: 0; }
+.legend .heights button { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 6px; text-align: left; border: 0; }
+.legend #bands-all { width: auto; min-height: 0; padding: 0; text-decoration: underline; }
+.heights svg { flex: none; width: 17px; height: 17px; }
+.heights b { font-weight: 400; }
+.heights span { margin-left: auto; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.heights [aria-pressed='false'] b { color: var(--ink-soft); text-decoration: line-through; }
+.heights [aria-pressed='false'] svg { opacity: .35; }
+.heights button:focus-visible { outline-offset: -3px; }
 [data-theme='dark'] svg.plane path { stroke: #fff; stroke-width: 2.4; paint-order: stroke; }
 @media (max-height: 860px) { .legend:has(> [open]) .heights { display: none; } } /* room for the list */
 .legend .scale { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 0 0 4px 22px; font-size: 12px; }
@@ -205,6 +218,7 @@ button { cursor: pointer; }
 .warnings li + li { margin-top: 8px; }
 .warnings b { display: block; color: var(--ink); }
 
+.maplibregl-ctrl-attrib:not(.maplibregl-compact) { background-color: var(--glass); } /* or the names on the map show through */
 /* The map library's own buttons, scale, credits and notes are always light. */
 [data-theme='dark'] :is(.maplibregl-ctrl-group, .maplibregl-popup-content, .maplibregl-ctrl-attrib.maplibregl-compact) { background: var(--paper); }
 [data-theme='dark'] .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
@@ -527,11 +541,17 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   #status { padding: 0 12px 9px; }
   #results:not([hidden]) ~ #status { padding-top: 8px; }
   /* The tools are one row to swipe through, so that most of the map shows. */
-  .finder .tools:not(:has(> [open])) { display: flex; gap: 6px; padding: 0 28px 9px 10px; overflow-x: auto; scrollbar-width: none; -webkit-mask: linear-gradient(to left, transparent, #000 34px); mask: linear-gradient(to left, transparent, #000 34px); }
+  .finder .tools:not(.all, :has(> [open])) { display: flex; gap: 6px; padding: 0 28px 9px 10px; overflow-x: auto; scrollbar-width: none; -webkit-mask: linear-gradient(to left, transparent, #000 34px); mask: linear-gradient(to left, transparent, #000 34px); }
   .finder:has(#results:not([hidden])) .tools { display: none !important; } /* the finds come first */
-  .tools:not(:has(> [open])) > details { flex: none; }
-  .tools:not(:has(> [open])) > .on { order: -1; }
-  .tools:not(:has(> [open])) summary { min-height: 38px; margin: 0; padding: 0 11px 0 9px; border: 1px solid var(--line); }
+  .tools:not(.all, :has(> [open])) > * { flex: none; }
+  .tools:not(.all, :has(> [open])) > .on { order: -1; }
+  .tools:not(.all, :has(> [open])) :is(summary, #all-tools) { min-height: 38px; margin: 0; padding: 0 11px 0 9px; border: 1px solid var(--line); }
+  .tools:not(:has(> [open])) > #all-tools { order: -2; display: flex; align-items: center; gap: 8px; color: var(--ink); background: var(--paper); border-radius: 3px; }
+  /* With all of them in view, its name leads back to the row, like the name of an open tool. */
+  .tools.all > #all-tools { --tile: 23; position: sticky; top: 0; z-index: 1; grid-column: 1 / -1; min-height: 40px; margin-bottom: 4px; padding: 4px 14px; font-size: 14px; font-weight: 700; text-align: left; border: solid var(--line); border-width: 1px 0; border-radius: 0; }
+  .tools.all > #all-tools:focus-visible { outline-offset: -3px; }
+  .tools.all summary { min-height: 38px; }
+  .tools.all ~ #status { padding-top: 6px; }
   .legend { left: 10px; bottom: max(76px, var(--unfolded, 0px)); width: auto; max-height: calc(100dvh - 240px - max(76px, var(--unfolded, 0px))); } /* between the search box and the credits */
   .legend:not(:has(> [open])) { flex-direction: row; left: auto; }
   .legend:not(:has(> [open])) > details { border: 0; }
@@ -571,6 +591,6 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
 @media (pointer: coarse) {
   .finder input:not([type=checkbox], [type=range]), .finder select, #filter-form :is(input, select), form.add input, .legend select { font-size: 16px; }
   .tools summary { min-height: 40px; }
-  .legend label, .legend summary { min-height: 36px; }
+  .legend label, .legend summary, .legend .heights li button { min-height: 36px; }
   .legend input { width: 18px; height: 18px; }
 }
