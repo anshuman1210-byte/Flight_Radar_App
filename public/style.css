@@ -177,9 +177,17 @@ button { cursor: pointer; }
 #settings > button { display: block; width: calc(100% - 24px); margin: 6px 12px 10px; }
 .legend fieldset button { margin: 2px 0 4px; }
 .legend button:hover { background: var(--field); }
-.heights { flex: none; padding: 8px 12px 9px; font-size: 12px; }
-.heights li { min-height: 21px; }
-.heights svg { width: 17px; height: 17px; }
+.heights { flex: none; padding: 8px 6px 6px; font-size: 12px; }
+.heights p { display: flex; justify-content: space-between; padding: 0 6px 2px; }
+.heights li { min-height: 0; }
+.legend .heights button { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 6px; text-align: left; border: 0; }
+.legend #bands-all { width: auto; min-height: 0; padding: 0; text-decoration: underline; }
+.heights svg { flex: none; width: 17px; height: 17px; }
+.heights b { font-weight: 400; }
+.heights span { margin-left: auto; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.heights [aria-pressed='false'] b { color: var(--ink-soft); text-decoration: line-through; }
+.heights [aria-pressed='false'] svg { opacity: .35; }
+.heights button:focus-visible { outline-offset: -3px; }
 [data-theme='dark'] svg.plane path { stroke: #fff; stroke-width: 2.4; paint-order: stroke; }
 @media (max-height: 860px) { .legend:has(> [open]) .heights { display: none; } } /* room for the list */
 .legend .scale { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 0 0 4px 22px; font-size: 12px; }
@@ -572,6 +580,6 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
 @media (pointer: coarse) {
   .finder input:not([type=checkbox], [type=range]), .finder select, #filter-form :is(input, select), form.add input, .legend select { font-size: 16px; }
   .tools summary { min-height: 40px; }
-  .legend label, .legend summary { min-height: 36px; }
+  .legend label, .legend summary, .legend .heights li button { min-height: 36px; }
   .legend input { width: 18px; height: 18px; }
 }

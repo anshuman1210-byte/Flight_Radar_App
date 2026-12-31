@@ -56,6 +56,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Place names on the map in 24 languages. The rest of the page is in English
 - Light or dark colours, or the same as the device
 - Filters for airline, aircraft type, registration, kind, altitude and speed
+- A key of the heights that counts the planes at each, and takes them off the map with a tap
 - Feet and knots, or metres and km/h
 - Keyboard shortcuts: press ? for the list
 - Can be installed as an app on phones and computers

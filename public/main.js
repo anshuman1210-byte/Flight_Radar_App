@@ -117,6 +117,7 @@ const compared = []; // flights side by side, as { id, color, path, routes }
 let airports = [];
 let airport = null; // the one whose panel is open
 let passes = null; // the filter, when one is set
+const hiddenHeights = new Set(); // ids of the heights whose planes the reader took off the map
 let problem = null;
 let wall = null; // the full-screen board while it is up, as { tour, since, stop }
 let pollTimer = null;
@@ -394,8 +395,10 @@ function showLayers(source, on) {
 }
 
 const collection = (features) => ({ type: 'FeatureCollection', features });
+/** Whether planes at a height are on the map. The layers have a switch of their own for those on the ground. */
+const showsHeight = (id) => (id === 'ground' ? $('ground').checked : !hiddenHeights.has(id));
 const visible = (plane) =>
-  plane.id === selectedId || compared.some(({ id }) => id === plane.id) || ((!plane.onGround || $('ground').checked) && (!passes || passes(plane)));
+  plane.id === selectedId || compared.some(({ id }) => id === plane.id) || (showsHeight(band(plane)) && (!passes || passes(plane)));
 
 /** A line, split where it crosses the date line so it does not streak across the map. */
 function lines(points, properties = {}) {
@@ -2624,6 +2627,7 @@ function applyFilters() {
   $('filters').firstElementChild.textContent = passes ? 'Filters are on' : 'Filters';
   draw();
   showStatus();
+  showHeights();
 }
 $('filter-form').addEventListener('input', applyFilters);
 $('filter-form').addEventListener('reset', () => setTimeout(applyFilters)); // once the fields are empty
@@ -4084,19 +4088,51 @@ function showStatus() {
   if (!text && updatedAt) {
     const all = inView();
     const count = all.filter(visible).length;
-    const total = passes ? ` of ${all.length.toLocaleString('en-US')}` : '';
+    const total = passes || hiddenHeights.size ? ` of ${all.length.toLocaleString('en-US')}` : '';
     text = `${count.toLocaleString('en-US')}${total} aircraft in view, ${replayAt === null ? `updated ${Math.round((Date.now() - updatedAt) / 1000)} sec ago` : 'replayed'}`;
     if (loadedArea?.partial) text += '. Zoom in to see planes across the whole map.';
   }
   if (text && $('status').textContent !== text) $('status').textContent = text;
 }
 
+/** The key of the heights says how many planes in view fly at each, and which ones are off the map. */
+function showHeights() {
+  const seen = passes ? inView().filter(passes) : inView();
+  for (const button of $('bands').querySelectorAll('button')) {
+    const on = showsHeight(button.dataset.band);
+    const text = on ? seen.filter((plane) => band(plane) === button.dataset.band).length.toLocaleString('en-US') : 'Hidden';
+    if (button.lastChild.textContent !== text) button.lastChild.textContent = text;
+    button.setAttribute('aria-pressed', on);
+    button.title = on ? 'Hide these planes' : 'Show these planes';
+  }
+  $('bands-all').hidden = BANDS.every(({ id }) => showsHeight(id));
+}
+
+/** Puts the planes at some heights on the map, or takes them off. */
+function showPlanesAt(ids, on) {
+  for (const id of ids) {
+    if (id !== 'ground') hiddenHeights[on ? 'delete' : 'add'](id);
+    else if ($('ground').checked !== on) $('ground').click();
+  }
+  draw();
+  showStatus();
+  showHeights();
+}
+$('bands-all').addEventListener('click', () => {
+  showPlanesAt(BANDS.map(({ id }) => id), true);
+  $('bands').querySelector('button').focus(); // the button that was clicked is gone now
+});
+
 function showUnits() {
-  $('bands').replaceChildren(...BANDS.map(({ label, color }) => {
+  $('bands').replaceChildren(...BANDS.map(({ id, label, color }) => {
     const item = document.createElement('li');
-    item.append(planeMark(PLAIN.jet, color), label());
+    const button = resultButton(label(), '', () => showPlanesAt([id], !showsHeight(id)));
+    button.prepend(planeMark(PLAIN.jet, color));
+    button.dataset.band = id;
+    item.append(button);
     return item;
   }));
+  showHeights();
   for (const mark of $('filter-form').querySelectorAll('[data-unit]')) mark.textContent = unitsNow()[mark.dataset.unit];
 }
 showUnits();
@@ -4161,9 +4197,11 @@ $('labels').addEventListener('change', () => {
 $('ground').addEventListener('change', () => {
   draw();
   showStatus();
+  showHeights();
 });
 function showAll() {
   showStatus();
+  showHeights();
   showSummary();
   showNear();
   showCompared();
