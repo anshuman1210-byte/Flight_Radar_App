@@ -1075,6 +1075,7 @@ function select(id) {
 function foldLists() {
   const panel = document.querySelector('.strip:not([hidden])');
   if (!panel) return;
+  if (!document.querySelector('.tools > [open]')) showAllTools(false); // else the way back to the open one stays as it was
   const { left, top } = panel.getBoundingClientRect();
   const { right, bottom } = document.querySelector('.finder').getBoundingClientRect();
   if (left > right || bottom < top - 120) return; // beside it, or above it with room to grow
@@ -4075,6 +4076,18 @@ function showNear() {
 $('near').addEventListener('toggle', showNear);
 const TOOLS = [...document.querySelectorAll('.tools > details')];
 const SIDE = [$('key'), $('settings')];
+
+/** On small screens the tools are one row to swipe through. A button in front shows them all. */
+function showAllTools(on) {
+  const row = document.querySelector('.tools');
+  if (row.classList.contains('all') === on) return;
+  row.classList.toggle('all', on);
+  row.scrollTo(0, 0);
+  $('all-tools').setAttribute('aria-expanded', on);
+  if (on && smallMap()) for (const other of SIDE) other.open = false; // there is no room for both
+}
+$('all-tools').addEventListener('click', () => showAllTools($('all-tools').getAttribute('aria-expanded') === 'false'));
+document.addEventListener('pointerdown', ({ target }) => target.closest('.finder') || showAllTools(false)); // the map is what they want to see
 for (const box of [...TOOLS, ...SIDE]) {
   box.addEventListener('toggle', () => {
     if (!box.open) return;

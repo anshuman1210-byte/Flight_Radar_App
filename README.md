@@ -66,7 +66,7 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 ## Where things are
 
 - The box at the top left has the search and the tools. A tool opens in place of the list, and its name leads back. On
-  phones, the tools are one row to swipe through.
+  phones, the tools are one row to swipe through, and "All tools" shows them together.
 - "Map layers" at the bottom right switches airports, weather, airspace and more on or off. "Settings" has the labels,
   place names, units and colours.
 - The shape of a plane on the map shows its type. `public/planes.js` works it out from the length, wingspan, engines and tail
