@@ -67,6 +67,7 @@ addProtocol('charts', chartTile);
 
 const $ = (id) => document.getElementById(id);
 const MOST = 40; // planes to list at once
+const BADGE = 18; // pixels from an airport up to the middle of its badge, roughly
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const smallMap = () => Math.min(innerWidth, innerHeight) <= 560; // the map layers would hide much of it
@@ -494,6 +495,7 @@ function draw() {
   if (here || pathDrawn) drawPath(selected, here);
   drawCompared(t, ms);
   drawMine(t, ms);
+  drawLed(t, ms);
   if (following && here && !map.isMoving()) map.easeTo({ center: here, offset: clearOfPanel(), duration: 0 });
 }
 
@@ -718,6 +720,18 @@ map.on('load', () => {
     id: 'mine-ring', type: 'circle', source: 'mine-now',
     paint: { 'circle-radius': 17, 'circle-color': '#fff', 'circle-opacity': 0.35, 'circle-stroke-color': '#1d63c4', 'circle-stroke-width': 3 },
   });
+  map.addSource('led', { type: 'geojson', data: collection([]) }); // what a list points at
+  map.addLayer({
+    id: 'led-ring', type: 'circle', source: 'led', filter: ['!', ['get', 'place']],
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['case', ['get', 'small'], 7, 20], 13, 20], 'circle-stroke-width': ['case', ['get', 'small'], 2, 3],
+      'circle-color': SELECTED, 'circle-opacity': 0.15, 'circle-stroke-color': SELECTED,
+    },
+  });
+  map.addLayer({
+    id: 'led-place', type: 'circle', source: 'led', filter: ['get', 'place'],
+    paint: { 'circle-radius': 24, 'circle-color': SELECTED, 'circle-opacity': 0.15, 'circle-stroke-color': SELECTED, 'circle-stroke-width': 3, 'circle-translate': [0, -BADGE] },
+  });
   map.addSource('earlier', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'earlier-edge', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': '#fff', 'line-width': 6 } });
   map.addLayer({ id: 'earlier', type: 'line', source: 'earlier', layout, filter: seen, paint: { 'line-color': EARLIER, 'line-width': 3 } });
@@ -833,7 +847,6 @@ function spotOf([lon, lat]) {
 }
 
 const placeText = ({ iata, icao, city }) => [`${iata} / ${icao}`, city].filter(Boolean).join(', ');
-const BADGE = 18; // pixels from an airport up to the middle of its badge, roughly
 
 /** The plane (with an id) or airport (with an icao code) closest to a place on the screen. Neither where a pilot's report is closer. */
 function nearestAt(point) {
@@ -908,6 +921,37 @@ function showHint(id, icao) {
 function hintAgain() {
   const { id, icao } = pointed ? nearestAt(pointed) : {};
   showHint(id, icao);
+}
+
+// ---- What a list points at ----
+
+const leads = new WeakMap(); // row of a list -> what it is about: the id of a plane, a test for planes, or an airport
+let led = null; // the last one pointed at, and when that was seen
+const among = (list) => (plane) => list.some(({ id }) => id === plane.id);
+
+function leading(row, about) {
+  leads.set(row, about);
+  row.dataset.leads = '';
+  return row;
+}
+
+/** While someone points at a row of a list, its planes or its airport have a ring on the map. */
+function drawLed(t = time(), ms = performance.now()) {
+  const row = (mouse.matches && document.querySelector('[data-leads]:hover')) || document.querySelector('[data-leads]:focus-visible');
+  if (row) led = { about: leads.get(row), ms };
+  else if (!led || ms - led.ms < 300) return; // a list that has just changed is under the mouse again in a moment
+  else led = null;
+  const about = led?.about;
+  const place = about?.icao;
+  const test = typeof about === 'function' ? about : ({ id }) => id === about;
+  const ring = (coordinates, properties) => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates } });
+  const rings = !about || place ? [] : [...shown().values()].filter((plane) => plane.id !== selectedId && visible(plane) && test(plane))
+    .map((plane) => ring(displayed(plane, t, ms), { place: false, small: Boolean(plane.onGround) && test === about })); // a whole fleet may be parked at one airport
+  if (place && $('show-airports').checked) rings.push(ring([about.lon, about.lat], { place: true }));
+  map.getSource('led')?.setData(collection(rings));
+}
+for (const event of ['pointerover', 'focusin']) {
+  document.addEventListener(event, ({ target }) => target.closest?.('[data-leads]') && drawLed());
 }
 
 // ---- Selected flight ----
@@ -1874,7 +1918,7 @@ function showBroken() {
   brokenShown = now;
   $('a-broken').hidden = !landings.length;
   $('a-broken').replaceChildren(landings.length > 1 ? 'Landings broken off' : 'Landing broken off', ...landings.map(({ plane, time, runway }) => {
-    const button = resultButton(nameOf(plane), `runway ${runway} at ${clockIn(airport.zone, onThisClock(time))}`, () => shown().has(plane.id) && goTo(shown().get(plane.id)));
+    const button = resultButton(nameOf(plane), `runway ${runway} at ${clockIn(airport.zone, onThisClock(time))}`, () => shown().has(plane.id) && goTo(shown().get(plane.id)), plane.id);
     button.title = 'Climbed away again before it touched the runway';
     return button;
   }));
@@ -2180,7 +2224,7 @@ function showTraffic() {
     $(`a-${board}-title`).textContent = title;
     $(`a-${board}`).replaceChildren(...list.map(([id, name, detail]) => {
       const item = document.createElement('li');
-      item.append(resultButton(name, detail, () => shown().has(id) && goTo(shown().get(id))));
+      item.append(resultButton(name, detail, () => shown().has(id) && goTo(shown().get(id)), id));
       item.firstChild.dataset.plane = id;
       return item;
     }));
@@ -2445,7 +2489,8 @@ document.addEventListener('pointerdown', (e) => {
 
 // ---- Search ----
 
-function resultButton(name, detail, go) {
+/** `about` is what the row is about, if that can be on the map. Pointing at the row then rings it there. */
+function resultButton(name, detail, go, about) {
   const button = document.createElement('button');
   button.type = 'button';
   const title = document.createElement('b');
@@ -2454,7 +2499,7 @@ function resultButton(name, detail, go) {
   more.textContent = detail;
   button.append(title, more);
   button.addEventListener('click', go);
-  return button;
+  return about ? leading(button, about) : button;
 }
 
 function removeButton(label, go) {
@@ -2495,15 +2540,15 @@ function iconMark(name) {
 }
 
 /** One find of a search: what it is called, what it is, and a mark like the one on the map. */
-function find(mark, name, detail, about, go) {
-  const button = resultButton(name, detail, go);
+function find(mark, name, detail, more, go, about) {
+  const button = resultButton(name, detail, go, about);
   button.prepend(mark);
-  if (about) button.append(Object.assign(document.createElement('small'), { textContent: about }));
+  if (more) button.append(Object.assign(document.createElement('small'), { textContent: more }));
   return button;
 }
 const planeFind = (plane, go, detail = altitudeText(plane)) =>
-  find(planeMark(lookOf(plane), BANDS.find(({ id }) => id === band(plane)).color), nameOf(plane), detail, whatText(plane), go);
-const airportFind = (place, go, detail = '') => find(airportMark(), `${place.iata} ${place.city || place.name}`, detail, place.city ? place.name : '', go);
+  find(planeMark(lookOf(plane), BANDS.find(({ id }) => id === band(plane)).color), nameOf(plane), detail, whatText(plane), go, plane.id);
+const airportFind = (place, go, detail = '') => find(airportMark(), `${place.iata} ${place.city || place.name}`, detail, place.city ? place.name : '', go, place);
 
 function clearSearch() {
   $('query').value = '';
@@ -3223,8 +3268,8 @@ function showAlerts() {
   if (now === alertsShown) return;
   alertsShown = now;
   $('alerts').hidden = !alerts.length;
-  $('alerts').replaceChildren(...alerts.map(({ plane, name, text, urgent }) => {
-    const button = resultButton(name, text, () => goToNow(plane));
+  $('alerts').replaceChildren(...alerts.map(({ plane, found, name, text, urgent }) => {
+    const button = resultButton(name, text, () => goToNow(plane), found ? among(found) : plane.id);
     button.classList.toggle('urgent', Boolean(urgent));
     return button;
   }));
@@ -3249,7 +3294,7 @@ function showWatched(waited) {
   const focused = document.activeElement?.dataset?.watch;
   $('x-list').replaceChildren(...waited.map(({ text, name, planes: found }) => {
     const item = document.createElement('li');
-    const open = resultButton(name, found.length ? `${found.length} in the air` : 'none here now', () => found.length && goToNow(found[0]));
+    const open = resultButton(name, found.length ? `${found.length} in the air` : 'none here now', () => found.length && goToNow(found[0]), among(found));
     open.dataset.watch = `open ${text}`;
     const remove = removeButton(`No more alerts for ${name}`, () => {
       watched = unwatch(storage, text);
@@ -3338,9 +3383,9 @@ $('x-notify').addEventListener('change', async () => {
 for (const [list, { name }] of Object.entries(LISTS)) $('w-list').append(new Option(name[0].toUpperCase() + name.slice(1), list));
 $('w-list').append(new Option('Delays at US airports', 'delays'));
 
-const worldRow = (name, text, go) => {
+const worldRow = (name, text, go, about) => {
   const item = document.createElement('li');
-  item.append(resultButton(name, text, go));
+  item.append(resultButton(name, text, go, about));
   item.firstChild.title = text;
   return item;
 };
@@ -3355,7 +3400,7 @@ async function showWorld() {
       const late = await lateAirports();
       if ($('w-list').value !== list) return;
       $('w-note').textContent = late.length ? 'As announced by the FAA. Open an airport to see why.' : 'The FAA reports no delays right now.';
-      $('w-planes').replaceChildren(...late.map(({ place, label }) => worldRow(`${place.iata} ${place.city || place.name}`, label, () => goToAirport(place))));
+      $('w-planes').replaceChildren(...late.map(({ place, label }) => worldRow(`${place.iata} ${place.city || place.name}`, label, () => goToAirport(place), place)));
       return;
     }
     const { time: checked, aircraft } = await api('/api/world', { list });
@@ -3364,7 +3409,7 @@ async function showWorld() {
     $('w-note').textContent = rows.length
       ? `${rows.length} in the air at ${clockAt(checked)}, nearest to the map first${rows.length > MOST ? `. These are the first ${MOST}` : ''}.`
       : LISTS[list].none;
-    $('w-planes').replaceChildren(...rows.slice(0, MOST).map(({ plane, text }) => worldRow(nameOf(plane), text, () => goTo(plane))));
+    $('w-planes').replaceChildren(...rows.slice(0, MOST).map(({ plane, text }) => worldRow(nameOf(plane), text, () => goTo(plane), plane.id)));
   } catch (error) {
     if ($('w-list').value === list) $('w-note').textContent = `${error.message}${error.retryAfter ? ` Try again in ${waitText(error.retryAfter)}.` : ''}`;
   }
@@ -3490,7 +3535,7 @@ async function showBetween(ends) {
       const list = document.createElement('ul');
       list.append(...rows.map(({ plane, leg, left, landed }) => {
         const text = landed ? 'landed' : plane.onGround ? 'about to leave' : `${distanceText(left)} to go`;
-        return worldRow(nameOf(plane), several ? `${leg.from.iata} to ${leg.to.iata}, ${text}` : text[0].toUpperCase() + text.slice(1), () => goTo(plane));
+        return worldRow(nameOf(plane), several ? `${leg.from.iata} to ${leg.to.iata}, ${text}` : text[0].toUpperCase() + text.slice(1), () => goTo(plane), plane.id);
       }));
       return [title, list];
     }));
@@ -3663,7 +3708,7 @@ async function findMine({ fit = false } = {}) {
     } else {
       mineAnswer = { flight, found, plan: null, live: null, codes, at: Date.now() };
       notes.push(noneText(flight, airline, usualBringer(flights, flight), byCode, codes, now));
-      const rows = found.others.slice(0, 6).map(({ plane, leg }) => worldRow(nameOf(plane), `${leg.from.iata} to ${leg.to.iata}, ${leg.state === 'landed' ? 'landed' : `lands ${whenThere(leg.to.zone, leg.lands, now)}`}`, () => goTo(plane)));
+      const rows = found.others.slice(0, 6).map(({ plane, leg }) => worldRow(nameOf(plane), `${leg.from.iata} to ${leg.to.iata}, ${leg.state === 'landed' ? 'landed' : `lands ${whenThere(leg.to.zone, leg.lands, now)}`}`, () => goTo(plane), plane.id));
       $('m-others').replaceChildren(...rows);
       $('m-more').hidden = !rows.length;
     }
@@ -3992,7 +4037,7 @@ function showNear() {
     mark.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${plane.track ?? 0}) scale(.6)`);
     mark.setAttribute('fill', color);
     mark.addEventListener('click', () => goTo(plane));
-    return mark;
+    return leading(mark, plane.id);
   }));
 
   const rows = seen.slice(0, 8).map((spot) => [spot.plane.id, nameOf(spot.plane), `${whereText(spot)}, ${distanceText(spot.miles)}`]);
@@ -4003,7 +4048,7 @@ function showNear() {
   const focused = document.activeElement?.dataset?.near;
   $('n-planes').replaceChildren(...rows.map(([id, name, text]) => {
     const item = document.createElement('li');
-    item.append(resultButton(name, text, () => shown().has(id) && goTo(shown().get(id))));
+    item.append(resultButton(name, text, () => shown().has(id) && goTo(shown().get(id)), id));
     item.firstChild.dataset.near = id;
     return item;
   }));
@@ -4053,13 +4098,13 @@ function showSummary() {
   };
   const flyTo = ({ id }) => () => shown().has(id) && goTo(shown().get(id));
   const lists = {
-    airlines: airlines.map(([code, count]) => [code, AIRLINES[code], count.toLocaleString('en-US'), filterTo(code), picked === code]),
-    types: types.map(([code, count]) => [code, TYPES[code] ?? code, count.toLocaleString('en-US'), filterTo(code), picked === code]),
+    airlines: airlines.map(([code, count]) => [code, AIRLINES[code], count.toLocaleString('en-US'), filterTo(code), ({ callsign }) => callsign?.startsWith(code), picked === code]),
+    types: types.map(([code, count]) => [code, TYPES[code] ?? code, count.toLocaleString('en-US'), filterTo(code), ({ type }) => type === code, picked === code]),
     records: [
-      highest && ['highest', `Highest: ${nameOf(highest)}`, altitudeText(highest), flyTo(highest)],
-      fastest && ['fastest', `Fastest: ${nameOf(fastest)}`, speedText(fastest), flyTo(fastest)],
+      highest && ['highest', `Highest: ${nameOf(highest)}`, altitudeText(highest), flyTo(highest), highest.id],
+      fastest && ['fastest', `Fastest: ${nameOf(fastest)}`, speedText(fastest), flyTo(fastest), fastest.id],
     ].filter(Boolean),
-    circles: rounds.map(({ plane, circles }) => [plane.id, nameOf(plane), roundsText(circles), flyTo(plane)]),
+    circles: rounds.map(({ plane, circles }) => [plane.id, nameOf(plane), roundsText(circles), flyTo(plane), plane.id]),
   };
   // Rebuilding the lists would take the focus away from a button, so only do it when something changed.
   const now = JSON.stringify([lists, highest?.id, fastest?.id, !seen.length]);
@@ -4068,9 +4113,9 @@ function showSummary() {
   $('v-none').hidden = Object.values(lists).some((rows) => rows.length);
   const focused = document.activeElement?.dataset?.row;
   for (const [list, rows] of Object.entries(lists)) {
-    $(`v-${list}`).replaceChildren(...rows.map(([row, name, detail, go, pressed]) => {
+    $(`v-${list}`).replaceChildren(...rows.map(([row, name, detail, go, about, pressed]) => {
       const item = document.createElement('li');
-      item.append(resultButton(name, detail, go));
+      item.append(resultButton(name, detail, go, about));
       item.firstChild.dataset.row = row;
       if (pressed !== undefined) item.firstChild.setAttribute('aria-pressed', pressed);
       return item;
