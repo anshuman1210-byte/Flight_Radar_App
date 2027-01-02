@@ -47,9 +47,9 @@
         <details id="mine" name="tools">
           <summary data-icon="ticket">Where is my plane?</summary>
           <div class="summary">
-            <p>Enter a flight you will take. This finds the plane for it, where that is now, and what it has to fly before.</p>
+            <p>Enter the flight number or callsign of a flight you will take. This finds the plane for it, where that is now, and what it has to fly before.</p>
             <form id="m-ask" class="add log">
-              <label>Flight or callsign
+              <label>Flight number
                 <input id="m-flight" placeholder="Like EK544" maxlength="10" autocomplete="off" spellcheck="false" required />
               </label>
               <label>Registration, if known
@@ -116,7 +116,7 @@
         <details id="filters" name="tools">
           <summary data-icon="funnel">Filters</summary>
           <form id="filter-form">
-            <label class="wide">Airline, aircraft type or registration
+            <label class="wide">Airline, flight, aircraft type or registration
               <input name="text" list="airlines" placeholder="Like IndiGo, A320 or VT-" autocomplete="off" spellcheck="false" />
             </label>
             <datalist id="airlines"></datalist>
@@ -140,7 +140,7 @@
           <div class="summary">
             <p>Points out planes in the air around the map from any of these.</p>
             <form id="x-form" class="add">
-              <input id="x-text" list="airlines" aria-label="Airline, aircraft type or registration" placeholder="Like Emirates or A380" maxlength="80" autocomplete="off" spellcheck="false" />
+              <input id="x-text" list="airlines" aria-label="Airline, flight, aircraft type or registration" placeholder="Like Emirates or A380" maxlength="80" autocomplete="off" spellcheck="false" />
               <button>Add</button>
             </form>
             <ul id="x-list" class="removable"></ul>

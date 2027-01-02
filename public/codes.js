@@ -1,4 +1,5 @@
-{
+// The two letters that airlines have on tickets, and the three in their callsigns, busiest airline first. Made by scripts/update-routes.js.
+export const CODES = {
  "0B": "BMS BLA",
  "0D": "DWT",
  "0E": "NWC",
@@ -863,4 +864,4 @@
  "ZT": "AWC",
  "ZW": "AWI",
  "ZY": "SHY CHY"
-}
+};

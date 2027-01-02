@@ -21,7 +21,8 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - Sunrise and sunset for the people on board, and the side to look out of
 - What a plane's instruments say: the height the pilots have set, airspeed and Mach number
 - Wind and temperature around a flight, measured by the plane where it sends them, and how much the wind helps or slows it
-- Search by callsign or airport, with the airline and aircraft of each find and arrow keys to pick one, and a follow mode
+- Flight numbers as on tickets, like LH573, on the map and in every list. The callsign DLH573 is in the flight's panel, and can be searched for or shown on the map too
+- Search by flight number, callsign or airport, with the airline and aircraft of each find and arrow keys to pick one, and a follow mode
 - Flights in the air between two airports or cities
 - Distances between places, airports and planes, with the direction and how long an airliner takes
 - Distance rings around an airport, a flight or the middle of the map
@@ -133,7 +134,7 @@ visitors are only counted in memory, never saved.
 
 The online version cannot use OpenSky, which does not answer requests from Cloudflare. So online, views
 wider than 250 nautical miles only show planes near the middle, and worldwide search needs the full
-callsign.
+flight number or callsign.
 
 Selecting a plane takes one or two of the day's requests for its path, and a worldwide list takes one or two
 more. Compared flights that are outside the map take up to one request a minute together. Answers are shared between visitors for a few minutes. When fewer than 100 requests are left for the
@@ -289,6 +290,8 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/guard.js`: how much one visitor can make the site download, and who may ask at all
 - `server/headers.js`: what browsers may do on the pages. Only the app's own files may run, and only the servers on its
   list can be reached, so a new map layer needs its server added there
+- `public/flightnumbers.js`: turns the callsigns that planes send into flight numbers, and back. `public/codes.js` has the
+  letters of the airlines
 - `public/myplane.js`: finds the plane for a flight and what it still has to fly
 - `public/legs.js`: finds which leg of its route a plane is on, for flights with stops
 - `public/goaround.js` and `public/circles.js`: find landings that were broken off and planes that circle
@@ -296,7 +299,8 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
-wrong. The control areas come from a flight simulator and only roughly follow the real ones. Radio frequencies come
+wrong. Planes send only their callsign. Where that does not tell the flight number, like BAW4MJ, or the small airlines
+Republic and SkyWest that fly for several big ones, the app shows the callsign. The control areas come from a flight simulator and only roughly follow the real ones. Radio frequencies come
 from a list that volunteers keep, so some are out of date or missing, and in some countries it is not allowed to listen
 to them. The turbulence estimate is worked out from a wind forecast. In a small comparison with pilot reports it was higher where
 they reported bumps, but it misses some and warns of others that do not come. Storm forecasts can be hours old, so follow your local weather service for warnings. Do not use this app for

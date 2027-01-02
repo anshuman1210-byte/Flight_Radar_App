@@ -1,4 +1,6 @@
 // Flights and airports kept for later, on this device only, and links that open one directly.
+import { flightName } from './flightnumbers.js';
+
 const KEY = 'saved';
 const RECENT = 'recent';
 const KINDS = { flight: /^[A-Z0-9]{2,8}$/, airport: /^[A-Z][A-Z0-9]{3}$/ };
@@ -14,7 +16,7 @@ function read(storage, key) {
   }
 }
 
-/** Items look like { kind: 'flight', code: 'SWR123' } or { kind: 'airport', code: 'LSZH' }. */
+/** Items look like { kind: 'flight', code: 'SWR123' }, with the callsign, or { kind: 'airport', code: 'LSZH' }. */
 export const readSaved = (storage) => read(storage, KEY);
 
 const same = (a) => (b) => a.kind === b.kind && a.code === b.code;
@@ -52,9 +54,10 @@ export function forgetRecent(storage) {
   } catch {}
 }
 
-export const linkTo = (item) => `#${item.kind}=${item.code}`;
+/** Links have the flight number, where the callsign tells it: #flight=LX123. */
+export const linkTo = ({ kind, code }) => `#${kind}=${kind === 'flight' ? flightName(code) : code}`;
 
-/** The item a link points to, from the part of the address after the #. */
+/** The item a link points to, from the part of the address after the #. For a flight it may have the flight number or the callsign. */
 export function itemFrom(hash) {
   const [, kind, code] = /^#(\w+)=(\w+)$/.exec(hash) ?? [];
   const item = { kind, code: code?.toUpperCase() };

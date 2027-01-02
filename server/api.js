@@ -58,7 +58,7 @@ async function route(source, { pathname, searchParams }) {
     const query = (searchParams.get('q') ?? '').replace(/\s+/g, '').toUpperCase();
     return /^[A-Z0-9]{2,8}$/.test(query)
       ? { status: 200, body: await source.search(query) }
-      : bad('Enter 2 to 8 letters or numbers from the callsign.');
+      : bad('Enter a flight number like LH573, or a callsign like DLH573.');
   }
   return { status: 404, body: { error: 'Not found' } };
 }

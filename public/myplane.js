@@ -3,8 +3,8 @@
 // by the callsigns planes send, and by what the plane did in the past day. It always says how sure that is.
 import { airportAt } from './airports.js';
 import { minutesLeft } from './flight.js';
+import { flightName } from './flightnumbers.js';
 import { distanceNm, routeProgress } from './geo.js';
-import { flightCode } from './logbook.js';
 import { AT_ONCE, placeName } from './routes.js';
 import { lengthText, whenThere } from './clock.js';
 
@@ -35,7 +35,6 @@ function load(name) {
   }
   return files.get(name);
 }
-export const loadCodes = () => load('codes');
 
 const KEY = 'mine';
 const OVER = 24 * 60 * MINUTE;
@@ -80,22 +79,6 @@ export function spellings(typed) {
   if (typed.includes('-') || /^(N\d|HL\d|JA\d|UK\d)/.test(typed) || typed.length < 4) return [typed];
   const country = /^([BDFGIM][A-Z]{3,4}|B\d{4,5}|C[FGI][A-Z]{3})$/.test(typed) ? 1 : 2;
   return [`${typed.slice(0, country)}-${typed.slice(country)}`, typed];
-}
-
-/** Reads "EK 544", "ek0544" or "UAE544" as { airlines: ['UAE'], number: '544' }. Null for anything else. */
-export function readFlight(text, codes) {
-  const code = flightCode(text);
-  const [, letters, call] = /^([A-Z]{3})(\d[A-Z0-9]{0,4})$/.exec(code) ?? [];
-  if (letters) return { airlines: [letters], number: call.replace(/^0+(?=\d+$)/, '') };
-  const [, two, number] = /^([A-Z0-9]{2})0*([1-9]\d{0,3}[A-Z]?)$/.exec(code) ?? [];
-  return codes[two] ? { airlines: codes[two].split(' '), number } : null;
-}
-
-/** What a ticket would call a flight: "EK544" for UAE544. Callsigns with letters at the end stay as they are. */
-export function flightName(callsign, codes) {
-  const [, airline, number] = /^([A-Z]{3})(\d{1,4})$/.exec(callsign ?? '') ?? [];
-  const two = airline && Object.keys(codes).find((code) => codes[code].split(' ').includes(airline));
-  return two ? two + number : callsign;
 }
 
 /** The parts of a flight that calls at several airports. */
@@ -376,7 +359,7 @@ export function readyText({ ready, own, here, next }, { from, leaves }, now) {
 }
 
 /** Why there is no plane to show, and what to do. */
-export function noneText({ name, airline: letters, from, leaves }, airline, bringer, byCode, codes, now) {
+export function noneText({ name, airline: letters, from, leaves }, airline, bringer, byCode, now) {
   if (leaves !== null && now > leaves) {
     return `${name} should have left at ${whenThere(from.zone, leaves, now)}. No plane is seen flying it now. It may be late, out of reach of the receivers, or have landed already.`;
   }
@@ -384,7 +367,7 @@ export function noneText({ name, airline: letters, from, leaves }, airline, brin
     return `It is not known yet which plane ${name} gets. Planes of ${airline} come to ${cityOf(from)} from different places, and airlines do not publish their plans. If the airline's app shows the registration, enter it above. Otherwise look again shortly before you leave: planes send their flight number from about when they leave the gate.`;
   }
   const start = byCode.get(bringer.from);
-  const flight = bringer.number ? `as ${flightName(letters + bringer.number, codes)} from ${cityOf(start)}` : `from ${cityOf(start)}`;
+  const flight = bringer.number ? `as ${flightName(letters + bringer.number)} from ${cityOf(start)}` : `from ${cityOf(start)}`;
   const coming = `The plane most likely comes ${flight}, but none is seen on its way now.`;
   if (leaves === null) return `${coming} Enter when you leave to see when it should start.`;
   const by = leaves - (turnOf(null) + flightMinutes(start, from)) * MINUTE; // no plane yet, so no type
