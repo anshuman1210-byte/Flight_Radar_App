@@ -301,7 +301,7 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
-wrong. Planes send only their callsign, and many callsigns do not tell the flight number. The app knows the numbers of
+wrong. When a plane flies back or elsewhere, the app says so once it is 100 nautical miles further from its destination than before. Planes send only their callsign, and many callsigns do not tell the flight number. The app knows the numbers of
 about 490 of those, mostly flights from and to Norway and Israel, until airlines hand out new callsigns on 28 March 2027.
 For others, like BAW4MJ, it shows the callsign. The control areas come from a flight simulator and only roughly follow the real ones. Radio frequencies come
 from a list that volunteers keep, so some are out of date or missing, and in some countries it is not allowed to listen
