@@ -226,3 +226,25 @@ export function turnedRoute(route, start, plane) {
   const backwards = away < 40 && distanceNm(route.origin, start) > 80 && distanceNm(route.destination, plane) > away + 30;
   return backwards ? { ...route, origin: route.destination, destination: route.origin } : route;
 }
+
+const ASTRAY = 100; // nautical miles; before landing, normal flights go up to 80 the wrong way, around weather and in queues
+
+/**
+ * Whether a plane turned back or goes elsewhere: it was closer to its destination before, and heads away from it. Some
+ * flights begin with a long way round closed airspace, so it must have come closer first, or be on its way back.
+ */
+export function isAstray({ origin, destination }, path, plane) {
+  if (plane.onGround || plane.track == null) return false;
+  const turn = Math.abs(((plane.track - bearing(plane, destination) + 540) % 360) - 180);
+  const left = distanceNm(plane, destination);
+  if (turn < 90 || left < ASTRAY) return false;
+  let [first, least, furthest] = [null, left, 0];
+  for (const point of path) {
+    if (point.onGround) continue;
+    const there = distanceNm(point, destination);
+    first ??= there;
+    least = Math.min(least, there);
+    furthest = Math.max(furthest, distanceNm(origin, point));
+  }
+  return left - least > ASTRAY && (first - least > ASTRAY / 2 || furthest - distanceNm(origin, plane) > ASTRAY);
+}

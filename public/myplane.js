@@ -4,7 +4,7 @@
 import { airportAt } from './airports.js';
 import { minutesLeft } from './flight.js';
 import { callsignsWith, flightName, knownOf, numberIn, sameFlight } from './flightnumbers.js';
-import { distanceNm, routeProgress } from './geo.js';
+import { distanceNm, isAstray, routeProgress } from './geo.js';
 import { AT_ONCE, placeName } from './routes.js';
 import { lengthText, whenThere } from './clock.js';
 
@@ -289,7 +289,8 @@ export function flownOf(track, airports, flying, stopsOf = () => []) {
  * Everything about the plane at one moment: where it is, and the flights it did and still has to do.
  * `live` is the plane as it is on air now, or null, and `leg` the leg it is on, where known.
  * `over` says that it flew the reader's flight already, `missed` that the time for that is over and it did not, and
- * `moved` that it left the airport where it was remembered to be parked.
+ * `moved` that it left the airport where it was remembered to be parked. `astray` is the airport it should fly to, when it
+ * flies away from there.
  */
 export function planFor({ flight, flights, live, leg, how, track, airports, now }) {
   const flying = Boolean(live && !live.onGround);
@@ -302,7 +303,8 @@ export function planFor({ flight, flights, live, leg, how, track, airports, now 
   const here = flying || !spot ? null : airportAt(airports, spot);
   const own = over || how === 'own' || how === 'renamed';
   const missed = !own && isPast(flight, now);
-  const current = flying || leg?.state === 'leaving' ? leg : null;
+  const astray = flying && leg && isAstray({ origin: leg.from, destination: leg.to }, track?.path ?? [], live) ? leg.to : null;
+  const current = !astray && (flying || leg?.state === 'leaving') ? leg : null;
   // A plane remembered from an earlier look may have flown on since.
   const moved = !live && leg?.state === 'landed' && Boolean(last) && !last.onGround && last.time * 1000 > leg.lands + 30 * MINUTE;
   const parked = here ?? (leg?.state === 'landed' && !moved ? leg.to : null);
@@ -314,16 +316,17 @@ export function planFor({ flight, flights, live, leg, how, track, airports, now 
   const byCode = new Map(airports.map((airport) => [airport.icao, airport]));
   if (!next || own || missed) ready = null;
   else for (const { from, to } of next) ready += (flightMinutes(byCode.get(from), byCode.get(to)) + turn) * MINUTE;
-  return { done, current, flying, here: parked, onGround: Boolean(live?.onGround), seen: live ? now : last && last.time * 1000, next, ready, own, over, missed, moved: moved || Boolean(!live && leg?.state === 'landed' && here && here !== leg.to) };
+  return { done, current, astray, flying, here: parked, onGround: Boolean(live?.onGround), seen: live ? now : last && last.time * 1000, next, ready, own, over, missed, moved: moved || Boolean(!live && leg?.state === 'landed' && here && here !== leg.to) };
 }
 
 const cityOf = (airport) => placeName([airport]);
 const roundly = (minutes) => Math.max(5, Math.round(minutes / 5) * 5);
 
 /** Where the plane is, in a sentence. */
-export function whereIsText(name, { current, flying, here, onGround, done, seen }, callsign, now) {
+export function whereIsText(name, { current, astray, flying, here, onGround, done, seen }, callsign, now) {
   if (current?.state === 'leaving') return `${name} is on the ground at ${cityOf(current.from)}, about to leave for ${cityOf(current.to)}.`;
   if (current) return `${name} is flying from ${cityOf(current.from)} to ${cityOf(current.to)} as ${callsign}. It lands about ${whenThere(current.to.zone, Math.round(current.lands / 5 / MINUTE) * 5 * MINUTE, now)} there.`;
+  if (astray) return `${name} is in the air${callsign ? ` as ${callsign}` : ''}, flying away from ${cityOf(astray)}. It may have turned back.`;
   if (flying) return `${name} is in the air${callsign ? ` as ${callsign}` : ''}. Where it is going is not known.`;
   if (here) {
     const landed = done.at(-1);
@@ -346,9 +349,9 @@ export function sureText({ how, sure, over }, { name, from }, airline, habit) {
 const ROOM = 5 * 60 * MINUTE; // enough time for the plane to do another flight or two
 
 /** How many flights the plane has to finish before the reader's. */
-export function countText({ current, flying, here, next, ready, own, over, missed }, { name, leaves }) {
+export function countText({ current, astray, flying, here, next, ready, own, over, missed }, { name, leaves }) {
   if (missed) return `${name} should have left already`;
-  if (own) return current && !over ? 'No flights left before yours' : 'Your flight has landed';
+  if (own) return (current || astray) && !over ? 'No flights left before yours' : 'Your flight has landed';
   if (!next || (flying && !current)) return 'Which flights come before yours is not known';
   const left = (current ? 1 : 0) + next.length;
   const more = leaves !== null && leaves - ready > ROOM;

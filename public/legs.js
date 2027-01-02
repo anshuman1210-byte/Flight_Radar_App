@@ -2,6 +2,7 @@
 // is often just one part of the way. The app's own lists, in public/flights/, have all the stops.
 import { AIRLINES } from './airlines.js';
 import { findRoute } from './details.js';
+import { numberIn } from './flightnumbers.js';
 import { bearing, distanceNm, routeProgress } from './geo.js';
 import { legsIn, loadFlights } from './myplane.js';
 
@@ -12,10 +13,10 @@ const TURNED = 120; // nautical miles of detour that count as much as flying the
 const end = ({ iata, icao, city, name, lat, lon }) => ({ code: iata || icao, city: city || name, lat, lon });
 
 async function listed(callsign, airports) {
-  const [, airline, number] = /^([A-Z]{3})(\d\w*)$/.exec(callsign) ?? [];
+  const [, airline] = /^([A-Z]{3})\d\w*$/.exec(callsign) ?? [];
   if (!airline) return [];
   const flights = await loadFlights(airline).catch(() => new Map()); // adsbdb may still know it
-  const stops = (flights.get(number) ?? []).map((icao) => airports.find((place) => place.icao === icao));
+  const stops = (flights.get(numberIn(callsign)) ?? []).map((icao) => airports.find((place) => place.icao === icao));
   return stops.every(Boolean) ? stops.map(end) : [];
 }
 

@@ -56,7 +56,7 @@ import { airlinesOf, callsignsOf, callsignsWith, flightCode, flightName, flightN
 import { NUMBERS, SEASON_END, WAYS } from '../public/numbers.js';
 import { addRecent, forgetRecent, isSaved, itemFrom, linkTo, readRecent, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
-import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
+import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, isAstray, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
 import { airportTraffic, conditionsText, intoWind, radioOf, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, sightText, skyText, toAirport, visibilityText, windText } from '../public/airports.js';
 import { csvOf, kmlOf, pathParts, tripText } from '../public/path.js';
 import { PLAIN, PLANES, lookOf } from '../public/planes.js';
@@ -344,6 +344,38 @@ test('a route listed backwards is turned round', () => {
   assert.deepEqual(['origin', 'destination'].map((end) => turnedRoute(route, kualaLumpur, arabia)[end].code), ['KUL', 'LHR']);
   assert.equal(turnedRoute(route, london, arabia), route);
   assert.equal(turnedRoute(route, kualaLumpur, nearKualaLumpur), route); // seen only as it lands
+});
+
+test('a plane that turns back is noticed, and one that goes a long way round is not', () => {
+  const [zurich, athens, telAviv] = [[47.46, 8.55], [37.94, 23.95], [32.01, 34.89]].map(([lat, lon]) => ({ lat, lon }));
+  const route = { origin: zurich, destination: telAviv };
+  /** Points on the way between places, and the plane at the last one. */
+  const fly = (...places) => {
+    const path = places.slice(1).flatMap((to, i) => Array.from({ length: 21 }, (_, n) => ({ lat: places[i].lat + ((to.lat - places[i].lat) * n) / 20, lon: places[i].lon + ((to.lon - places[i].lon) * n) / 20 })));
+    return [path, { ...path.at(-1), track: bearing(path.at(-2), path.at(-1)) }];
+  };
+  const halfBack = { lat: 43, lon: 16 };
+  assert.equal(isAstray(route, ...fly(zurich, athens)), false);
+  assert.equal(isAstray(route, ...fly(zurich, telAviv)), false);
+  assert.equal(isAstray(route, ...fly(zurich, athens, halfBack)), true);
+  assert.equal(isAstray(route, ...fly(athens, halfBack)), true); // after a landing on the way, the path starts there
+  assert.equal(isAstray(route, ...fly(zurich, telAviv, { lat: 34.8, lon: 38 })), true); // on to another airport
+  const [path, plane] = fly(zurich, athens, halfBack);
+  assert.equal(isAstray(route, path, { ...plane, onGround: true }), false);
+  assert.equal(isAstray(route, path, { ...plane, track: null }), false);
+  assert.equal(isAstray(route, ...fly(zurich, athens, { lat: 38.8, lon: 23 })), false); // just a turn, or a queue
+
+  // From Amritsar to Birmingham, planes first fly south around closed airspace, away from both.
+  const [amritsar, birmingham] = [{ lat: 31.71, lon: 74.8 }, { lat: 52.45, lon: -1.75 }];
+  for (const places of [[{ lat: 24, lon: 71 }], [{ lat: 24, lon: 71 }, { lat: 23, lon: 62 }]]) assert.equal(isAstray({ origin: amritsar, destination: birmingham }, ...fly(amritsar, ...places)), false);
+});
+
+test('the stops of a flight are found by its number where the callsign does not tell it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(SEASON_END) - 1 });
+  t.mock.method(globalThis, 'fetch', async (url) => (url === '/flights/ETD.json' ? Response.json({ 'OMAA-EGCC': '21', 'OMAA-EGLL-CYYZ': '7MF' }) : new Response('', { status: 404 })));
+  const ports = [['AUH', 'OMAA'], ['MAN', 'EGCC'], ['LHR', 'EGLL'], ['YYZ', 'CYYZ']].map(([iata, icao]) => ({ iata, icao, city: iata, name: iata, lat: 0, lon: 0 }));
+  const { routes } = await routesOf('ETD7MF', ports);
+  assert.deepEqual(routes.flat().map(({ origin, destination }) => [origin.code, destination.code]), [['AUH', 'LHR'], ['LHR', 'YYZ']]);
 });
 
 test('a flight with stops shows the leg the plane is on', async (t) => {
@@ -1975,6 +2007,15 @@ test('a plane\'s day is told from its paths: done, now, still to do, and ready w
 
   // Far away, with two flights to go.
   const away = between('UAE201', DXB, PORTS[3], 0.9);
+  // A plane that flies away from where it should land has no landing time there.
+  const back = between('UAE543', MAA, DXB, 0.3, { track: bearing(DXB, MAA) });
+  const wayBack = { path: [0, 0.3, 0.6, 0.45].map((share) => between('UAE543', MAA, DXB, share)) };
+  const lost = planFor({ flight: homeward, flights: NET, live: back, leg: legOf(back, NET.get('543'), BY, NOW), how: 'own', track: wayBack, airports: PORTS, now: NOW });
+  assert.deepEqual([lost.current, lost.astray], [null, DXB]);
+  assert.equal(whereIsText('A6-EPA', lost, 'EK543', NOW), 'A6-EPA is in the air as EK543, flying away from Dubai. It may have turned back.');
+  assert.equal(countText(lost, homeward), 'No flights left before yours');
+  assert.equal(readyText(lost, homeward, NOW), '');
+
   const far = planFor({ flight: homeward, flights: NET, live: away, leg: legOf(away, NET.get('201'), BY, NOW), how: 'typed', track: null, airports: PORTS, now: NOW });
   assert.deepEqual(far.next.map(({ number }) => number), ['202', '542']);
   assert.equal(countText(far, homeward), '3 flights to finish before yours');

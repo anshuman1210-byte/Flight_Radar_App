@@ -7,7 +7,7 @@ import {
   BANDS, LABELS, alertsFor, altitudeText, band, categoryText, climbText, doesText, emergencyText, filterFrom, headingText, instrumentsText, isVehicle, nameOf, project,
   minutesLeft, searchAircraft, shape, speedText, summaryOf, whatText,
 } from './flight.js';
-import { bearing, boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, needsLoad, routeProgress, turnedRoute } from './geo.js';
+import { bearing, boundsOf, circleFor, distanceNm, facesReader, globeFit, globeRadius, greatCircle, grow, hasRoom, isAstray, needsLoad, routeProgress, turnedRoute } from './geo.js';
 import {
   LANDING, airportTraffic, isCode, loadAirports, loadRadio, loadRunways, runwayUse, runwayUseText, runwayWindText, runwaysText, searchAirports, skyText,
   temperatureText, visibilityText, windText,
@@ -461,7 +461,7 @@ function drawPath(selected, here) {
   const last = path.at(-1);
   const tip = last ? [last, { ...selected, time: moment(), lon: here[0], lat: here[1] }] : [];
   map.getSource('tip').setData(pathLines(tip));
-  const ahead = here && route && !selected.onGround && routeProgress(route, { lon: here[0], lat: here[1] });
+  const ahead = here && route && !selected.onGround && !$('s-line').hidden && routeProgress(route, { lon: here[0], lat: here[1] });
   map.getSource('ahead').setData(lines(ahead ? greatCircle({ lon: here[0], lat: here[1] }, route.destination) : []));
 }
 
@@ -1307,10 +1307,12 @@ function showRoute(plane) {
   if (!route) return;
   const [lon, lat] = displayed(plane);
   const progress = routeProgress(route, { lon, lat });
-  if (!progress && aim()) return;
-  $('s-line').hidden = !progress;
-  if (!progress) {
-    $('s-route').textContent = 'This flight has left its usual route';
+  const astray = progress && isAstray(route, flown(), { ...plane, lon, lat });
+  if ((!progress || astray) && aim()) return;
+  $('s-line').hidden = !progress || astray;
+  if ($('s-line').hidden) {
+    $('s-route').textContent = astray ? `Flying away from ${route.destination.city}, so it may have turned back` : 'This flight has left its usual route';
+    $('s-lands').textContent = '';
     return;
   }
   $('s-line').style.setProperty('--done', `${(progress.fraction * 100).toFixed(1)}%`);
@@ -1651,10 +1653,11 @@ function aboutCompared(plane, flight) {
   const [lon, lat] = displayed(plane);
   const leg = legOn(flight.routes, { ...plane, lon, lat }, flight.path[0]);
   const progress = leg && routeProgress(leg, { lon, lat });
+  const astray = progress && isAstray(leg, until(flight.path), { ...plane, lon, lat });
   return [
     plane.type,
     progress && `${leg.origin.code} to ${leg.destination.code}`,
-    silent > 90 ? `last seen ${waitText(silent)} ago` : progress && !plane.onGround && `${distanceText(progress.left)} to go`,
+    silent > 90 ? `last seen ${waitText(silent)} ago` : astray ? `flying away from ${leg.destination.code}` : progress && !plane.onGround && `${distanceText(progress.left)} to go`,
   ].filter(Boolean).join(', ');
 }
 
@@ -3788,15 +3791,15 @@ function showMineLegs(now) {
     return item;
   };
   const byCode = new Map(airports.map((place) => [place.icao, place]));
-  const { current, next, own, over, done } = plan;
+  const { current, next, own, over, done, astray } = plan;
   const landing = current && (current.state === 'leaving' ? 'about to leave' : `lands about ${whenThere(current.to.zone, Math.round(current.lands / 300_000) * 300_000, now)}`);
   const before = own || !current ? [] : [row('now', flightName(mineAnswer.live?.callsign), [current.from, current.to], landing)];
   const coming = (next ?? []).map(({ from, to, number }) => row('next', number && flightName(flight.airline + number), [byCode.get(from), byCode.get(to)], 'still to fly'));
   const landed = (one) => (one.unseen ? 'landed out of sight' : `landed ${whenThere(one.to.zone, one.landed, now)}`);
-  const leaves = over ? landed(done.at(-1)) : own ? landing ?? 'landed' : flight.leaves === null ? 'your flight'
+  const leaves = over ? landed(done.at(-1)) : own ? landing ?? (astray ? 'may have turned back' : 'landed') : flight.leaves === null ? 'your flight'
     : `${flight.leaves < now ? 'should have left' : 'leaves'} ${whenThere(flight.from.zone, flight.leaves, now)}`;
   // An own flight that has landed is the last of the ones done.
-  const earlierOnes = (over || (own && !current) ? done.slice(0, -1) : done).slice(-3);
+  const earlierOnes = (over || (own && !current && !astray) ? done.slice(0, -1) : done).slice(-3);
   $('m-legs').replaceChildren(
     ...earlierOnes.map((one) => row('done', flightName(one.callsign), [one.from, one.to], landed(one))),
     ...before, ...coming, row('yours', flight.name, [flight.from, flight.to], leaves),
