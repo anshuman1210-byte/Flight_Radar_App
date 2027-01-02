@@ -138,9 +138,9 @@ export function createAdsbLol({ apiKey, sharedAddress = false, fetch = globalThi
       const data = await cached(path, () => (pollSeconds() - 1) * 1000, () => request(path));
       return { ...data, area, source: 'adsb.lol', nextPoll: pollSeconds() };
     },
-    /** Exact callsigns only: adsb.lol has no partial search. */
-    async findCallsign(callsign) {
-      const path = `/callsign/${callsign}`;
+    /** Exact callsigns only: adsb.lol has no partial search. Several together cost one request. */
+    async findCallsigns(callsigns) {
+      const path = `/callsign/${callsigns.join(',')}`;
       return (await cached(path, 15_000, () => request(path))).aircraft;
     },
     /** Planes picked one by one, wherever they are. Together they cost one request. */

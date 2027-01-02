@@ -4,7 +4,7 @@
 //   { "EGLL": { "OMDB": "BAW105,107 UAE2,4|BAW104,106 UAE1,3" } }
 // The part before the bar flies from the first airport to the second, and the part after it flies back.
 // Also rebuilds public/flights/, with a file for each airline that tells the numbers it uses on a way: { "OMDB-EGLL": "1,3,5" }.
-// Its codes.json turns the two-letter codes on tickets into the three letters of callsigns, busiest first: { "BA": "BAW SHT" }.
+// And public/codes.js, which turns the two-letter codes on tickets into the three letters of callsigns, busiest first: { "BA": "BAW SHT" }.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 
@@ -99,6 +99,7 @@ for (const [iata, icao] of tickets.sort(([, a], [, b]) => flightsOf(b) - flights
   if (flightsOf(icao) && !codes.get(iata)?.includes(icao)) codes.set(iata, [...(codes.get(iata) ?? []), icao]);
 }
 const rows = [...codes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([iata, icaos]) => [iata, icaos.slice(0, 3).join(' ')]);
-await writeFile(new URL('codes.json', byAirline), `${JSON.stringify(Object.fromEntries(rows), null, 1)}\n`);
+const about = '// The two letters that airlines have on tickets, and the three in their callsigns, busiest airline first. Made by scripts/update-routes.js.';
+await writeFile(new URL('../public/codes.js', import.meta.url), `${about}\nexport const CODES = ${JSON.stringify(Object.fromEntries(rows), null, 1)};\n`);
 console.log(`Saved the flights of ${airlines.size} airlines, with ${codes.size} codes for tickets.`);
 console.log(`Saved ${pairs.size} pairs of airports in ${files.size} files.`);

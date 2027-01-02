@@ -1,4 +1,5 @@
 // The reader's own flights, kept on this device only, with a file to move them to another one.
+import { flightCode } from './flightnumbers.js';
 import { distanceNm } from './geo.js';
 
 const KEY = 'flown';
@@ -32,8 +33,6 @@ function keep(storage, list) {
 /** Adds flights as { day: '2026-03-12', from: 'VOMM', to: 'OMDB', flight: 'EK543' }. Returns the whole list, newest first. */
 export const addFlown = (storage, ...flights) => keep(storage, [...flights.filter(isFlown).map(tidy), ...readFlown(storage)]);
 export const removeFlown = (storage, flight) => keep(storage, readFlown(storage).filter((other) => idOf(other) !== idOf(flight)));
-
-export const flightCode = (text) => text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 
 /** The flights with their airports and length. Ones from airports that are not in the list are left out. */
 export function flownLegs(flights, airports) {

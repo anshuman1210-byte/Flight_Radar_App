@@ -1,6 +1,7 @@
 // Combines the free providers. adsb.lol answers views up to 250 nm around the centre; OpenSky,
 // when it is switched on, answers wider views and steps in when adsb.lol is unavailable.
 import { searchAircraft } from '../public/flight.js';
+import { callsignsOf } from '../public/flightnumbers.js';
 import { circleFor } from '../public/geo.js';
 import { createAdsbLol } from './adsblol.js';
 import { createFaa } from './faa.js';
@@ -46,11 +47,11 @@ export function createSource({ near, wide }) {
     getRegistered: (registration) => near.getRegistered(registration),
     getFlights: (callsigns) => near.getFlights(callsigns),
 
-    /** Look for the exact callsign first, then for partial matches where OpenSky is available. */
+    /** Look for the exact flight number or callsign first, then for partial matches where OpenSky is available. */
     async search(query) {
       const errors = [];
       try {
-        const aircraft = await near.findCallsign(query);
+        const aircraft = await near.findCallsigns(callsignsOf(query));
         if (aircraft.length) return { aircraft };
       } catch (error) {
         if (!error.status) throw error;

@@ -28,7 +28,8 @@ import { groundAt, groundBelow } from './ground.js';
 import {
   CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
-import { addRecent, forgetRecent, isSaved, itemFrom, linkTo, readRecent, readSaved, toggleSaved } from './saved.js';
+import { flightCode, flightName, readFlight, sameFlight } from './flightnumbers.js';
+import { addRecent, forgetRecent, isItem, isSaved, itemFrom, linkTo, readRecent, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRegistered, findRoute } from './details.js';
 import { legOn, routesOf } from './legs.js';
@@ -40,11 +41,11 @@ import { reportShapes, reportText, reportTitle } from './reports.js';
 import { legText, legsOf, measuredLines, wholeText } from './measure.js';
 import { areApart, inParts, onTheWay, placeName, placesFor, routeIn, usualFlights } from './routes.js';
 import {
-  callsignsFor, countText, findPlane, flightName, habitAt, keepMine, legOf, legsIn, loadCodes, loadFlights, noneText, planFor, readFlight, readMine, readyText, spellings,
+  callsignsFor, countText, findPlane, habitAt, keepMine, legOf, legsIn, loadFlights, noneText, planFor, readMine, readyText, spellings,
   sureText, usualBringer, whereIsText,
 } from './myplane.js';
 import { stormShapes, stormText } from './storms.js';
-import { addFlown, flightCode, flownFile, flownFrom, flownLegs, flownTexts, flownWays, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
+import { addFlown, flownFile, flownFrom, flownLegs, flownTexts, flownWays, readFlown, removeFlown, totalsText, whichText } from './logbook.js';
 import { circlesOf, roundsText } from './circles.js';
 import { brokenLandings, brokenText } from './goaround.js';
 import { sunAhead, sunAheadText, sunTimesText } from './daylight.js';
@@ -1147,7 +1148,7 @@ function showEarlier() {
   $('s-earlier').hidden = $('s-earlier-title').hidden = !earlier.length;
   $('s-earlier').replaceChildren(...earlier.map((flight) => {
     const item = document.createElement('li');
-    const button = resultButton(flight.callsign || 'No callsign', tripText(flight.path, airports, today), () => drawEarlier(flight));
+    const button = resultButton(flightName(flight.callsign) || 'No callsign', tripText(flight.path, airports, today), () => drawEarlier(flight));
     button.setAttribute('aria-pressed', false);
     item.append(button);
     return item;
@@ -1224,12 +1225,22 @@ async function loadRoute({ id, callsign }) {
   const found = await routesOf(callsign, airports.length ? airports : await loadAirports().catch(() => []));
   if (selectedId !== id || usual.callsign !== callsign) return;
   usual = { callsign, ...found };
-  $('s-airline').textContent = found.airline;
+  showAirline(shown().get(id));
   route = null;
   if (aim()) return;
-  $('s-route').textContent = 'No known route for this callsign';
+  $('s-route').textContent = 'No known route for this flight';
   $('s-line').hidden = true;
   showEnds();
+}
+
+/** The airline, and the callsign where that is not what the flight is called already. */
+function showAirline(plane) {
+  const { callsign } = plane ?? {};
+  const isNumber = callsign && flightName(callsign) !== callsign;
+  const call = isNumber ? `callsign ${callsign}` : /^[A-Z]{3}\d/.test(callsign ?? '') && 'flight number not known';
+  const text = [usual?.airline, call].filter(Boolean).join(', ');
+  const line = text && text[0].toUpperCase() + text.slice(1);
+  if ($('s-airline').textContent !== line) $('s-airline').textContent = line;
 }
 
 /**
@@ -1442,6 +1453,7 @@ function showStrip() {
     showOpened(flightItem(plane), 'save', 'share');
   }
   set('s-callsign', nameOf(plane));
+  showAirline(plane);
   const kind = models.get(plane.id) ?? TYPES[plane.type] ?? facts.model ?? plane.type ?? categoryText(plane);
   set('s-about', [kind, plane.registration, facts.built && `built in ${facts.built}`].filter(Boolean).join(', ') || 'Aircraft type unknown');
   set('s-altitude', altitudeText(plane));
@@ -2064,7 +2076,7 @@ function openAirportWall() {
 /** Starts with the open flight, and goes on with the ones being compared and the saved ones. */
 function openFlightWall() {
   const close = [selectedId, ...compared.map(({ id }) => id)].map((id) => shown().get(id)).filter(Boolean);
-  const saved = readSaved(storage).filter(({ kind }) => kind === 'flight').map(({ code }) => ({ callsign: code, name: code }));
+  const saved = readSaved(storage).filter(({ kind }) => kind === 'flight').map(({ code }) => ({ callsign: code, name: flightName(code) }));
   openWall(flightTour([...close.map((plane) => ({ id: plane.id, callsign: plane.callsign, name: nameOf(plane) })), ...saved]), true);
 }
 
@@ -2267,7 +2279,7 @@ let opened = null; // what the open panel shows, in a form that can be saved and
 
 /** Puts what is open into the page's address, and sets the panel's buttons to match. */
 function showOpened(item, save, share) {
-  opened = item && itemFrom(linkTo(item)); // planes without a callsign cannot be found again later
+  opened = isItem(item) ? item : null; // planes without a callsign cannot be found again later
   if (item) {
     $(save).hidden = $(share).hidden = !opened;
     $(share).textContent = 'Copy link';
@@ -2399,12 +2411,13 @@ async function openItem({ kind, code }) {
     if (found) goToAirport(found);
     return;
   }
-  const nearby = [...shown().values()].find((p) => p.callsign === code);
+  const isIt = (plane) => sameFlight(plane.callsign, code);
+  const nearby = [...shown().values()].find(isIt);
   if (nearby) return goTo(nearby);
-  $('query').value = code;
-  const found = await searchWorld();
-  const exact = found?.find((p) => p.callsign === code);
-  if (exact && $('query').value === code) goTo(exact);
+  const name = flightName(code);
+  $('query').value = name;
+  const exact = (await searchWorld())?.find(isIt);
+  if (exact && $('query').value === name) goTo(exact);
 }
 
 function openLink() {
@@ -2492,7 +2505,7 @@ function showSavedList() {
     if (item.kind === 'airport' && !place) return [];
     if (place) return [airportFind(place, () => openItem(item), detail)];
     const plane = [...shown().values()].find(({ callsign }) => callsign === item.code);
-    return [plane ? planeFind(plane, () => openItem(item), detail) : find(iconMark(icon), item.code, detail ?? '', '', () => openItem(item))];
+    return [plane ? planeFind(plane, () => openItem(item), detail) : find(iconMark(icon), flightName(item.code), detail ?? '', '', () => openItem(item))];
   };
   const recent = readRecent(storage).flatMap(row('history'));
   const rows = readSaved(storage).flatMap(row('star', 'Saved'));
@@ -2579,8 +2592,10 @@ function find(mark, name, detail, more, go, about) {
   if (more) button.append(Object.assign(document.createElement('small'), { textContent: more }));
   return button;
 }
-const planeFind = (plane, go, detail = altitudeText(plane)) =>
-  find(planeMark(lookOf(plane), BANDS.find(({ id }) => id === band(plane)).color), nameOf(plane), detail, whatText(plane), go, plane.id);
+const planeFind = (plane, go, detail = altitudeText(plane), other = '') =>
+  find(planeMark(lookOf(plane), BANDS.find(({ id }) => id === band(plane)).color), nameOf(plane), detail, [other, whatText(plane)].filter(Boolean).join(', '), go, plane.id);
+/** The callsign, for those who searched by it. */
+const calledBy = ({ callsign }, query) => (callsign !== flightName(callsign) && callsign.startsWith(flightCode(query)) ? callsign : '');
 const airportFind = (place, go, detail = '') => find(airportMark(), `${place.iata} ${place.city || place.name}`, detail, place.city ? place.name : '', go, place);
 
 function clearSearch() {
@@ -2602,7 +2617,7 @@ function showResults(list, wide = false, exactOnly = false) {
   if (route) box.append(find(iconMark('hop'), route.map(placeName).join(' to '), 'Flights', '', () => openBetween(route)));
   box.append(
     ...places.filter((a) => isCode(a, query)).map(airportButton),
-    ...list.slice(0, FINDS).map((plane) => planeFind(plane, () => goTo(plane))),
+    ...list.slice(0, FINDS).map((plane) => planeFind(plane, () => goTo(plane), undefined, calledBy(plane, query))),
     ...places.filter((a) => !isCode(a, query)).map(airportButton),
   );
   if (list.length > FINDS) box.append(Object.assign(document.createElement('p'), { textContent: `The first ${FINDS} of ${list.length}. Type more to see fewer.` }));
@@ -2611,8 +2626,8 @@ function showResults(list, wide = false, exactOnly = false) {
     note.textContent = !wide
       ? 'No flight in this area matches.'
       : exactOnly
-        ? 'No aircraft found. Enter the full callsign to search worldwide.'
-        : 'No aircraft in the air matches that callsign.';
+        ? 'No flight found. Enter the full flight number, like LH573, to search worldwide.'
+        : 'No flight in the air matches that.';
     box.append(note);
   }
   if (!wide) {
@@ -3629,14 +3644,14 @@ async function stopsOf(callsign) {
 }
 
 /** Reads the boxes. Gives the flight, or null after saying what is missing. */
-async function readWish(wish, codes) {
-  const read = readFlight(wish.text, codes);
-  if (!read) return void mineSay('That is not a flight number this app knows. Try the callsign, like UAE544.');
+async function readWish(wish) {
+  const read = readFlight(wish.text);
+  if (!read) return void mineSay('That is not a flight number this app knows. Enter one like EK544, or a callsign like UAE544.');
   const lists = await Promise.all(read.airlines.map(loadFlights));
   const at = Math.max(0, lists.findIndex((list) => list.has(read.number)));
   const [airline, flights] = [read.airlines[at], lists[at]];
   const { number } = read;
-  const name = flightName(airline + number, codes);
+  const name = flightName(airline + number);
   let ends = [wish.from, wish.to].map((text) => (text ? placesFor(airports, text) : []));
   const typed = ends.every((places) => places.length === 1) && ends[0][0] !== ends[1][0];
   const stops = typed ? null : await stopsOf(airline + number);
@@ -3690,8 +3705,7 @@ async function findMine({ fit = false } = {}) {
   mineSay('Looking for your plane');
   try {
     airports = airports.length ? airports : await loadAirports();
-    const codes = await loadCodes();
-    const flight = await readWish(wish, codes);
+    const flight = await readWish(wish);
     if (!flight || passed()) return;
     const typed = wish.registration ? await planeCalled(wish.registration) : null;
     if (passed()) return;
@@ -3722,16 +3736,16 @@ async function findMine({ fit = false } = {}) {
       [track, about] = await Promise.all([patiently('/api/track', { id }).catch(() => null), typed?.id === id ? typed : findAircraft(id)]);
       if (passed()) return;
       plan = planFor({ flight, flights, live, leg: found.leg, how: found.how, track, airports, now });
-      if (plan.missed && found.how === 'typed') notes.push(noneText(flight, airline, null, byCode, codes, now));
+      if (plan.missed && found.how === 'typed') notes.push(noneText(flight, airline, null, byCode, now));
     }
     if (found.plane && !(found.how === 'inbound' && !plan.over && (plan.missed || plan.moved))) {
       const { id } = found.plane;
       const registration = about?.registration ?? found.plane.registration ?? track?.registration ?? null; // not every source of live planes gives it
       if (found.how === 'inbound') mine = keepMine(storage, { ...wish, seen: { id, registration, callsign: found.plane.callsign, from: found.leg.from.icao, lands: Math.round(found.leg.lands) } });
-      mineAnswer = { flight, found, plan, live, codes, at: Date.now() };
+      mineAnswer = { flight, found, plan, live, at: Date.now() };
       const name = registration ?? id.toUpperCase();
       const model = about?.model ?? TYPES[live?.type ?? track?.type] ?? track?.model;
-      $('m-where').textContent = whereIsText(model ? `${name}, ${/^[AEFHILMNORSX]\d|^[AEIOU]/i.test(model) ? 'an' : 'a'} ${model},` : name, plan, flightName(live?.callsign, codes), now);
+      $('m-where').textContent = whereIsText(model ? `${name}, ${/^[AEFHILMNORSX]\d|^[AEIOU]/i.test(model) ? 'an' : 'a'} ${model},` : name, plan, flightName(live?.callsign), now);
       $('m-sure').textContent = sureText({ ...found, over: plan.over }, flight, airline, habitAt(flights, flight.from.icao));
       $('m-ready').textContent = readyText(plan, flight, now);
       $('m-ready').hidden = !$('m-ready').textContent;
@@ -3739,8 +3753,8 @@ async function findMine({ fit = false } = {}) {
       $('m-answer').hidden = false;
       $('m-show').hidden = !live;
     } else {
-      mineAnswer = { flight, found, plan: null, live: null, codes, at: Date.now() };
-      notes.push(noneText(flight, airline, usualBringer(flights, flight), byCode, codes, now));
+      mineAnswer = { flight, found, plan: null, live: null, at: Date.now() };
+      notes.push(noneText(flight, airline, usualBringer(flights, flight), byCode, now));
       const rows = found.others.slice(0, 6).map(({ plane, leg }) => worldRow(nameOf(plane), `${leg.from.iata} to ${leg.to.iata}, ${leg.state === 'landed' ? 'landed' : `lands ${whenThere(leg.to.zone, leg.lands, now)}`}`, () => goTo(plane), plane.id));
       $('m-others').replaceChildren(...rows);
       $('m-more').hidden = !rows.length;
@@ -3759,7 +3773,7 @@ async function findMine({ fit = false } = {}) {
 
 /** The plane's flights in order, from the last ones it did to the reader's own. */
 function showMineLegs(now) {
-  const { flight, plan, codes } = mineAnswer;
+  const { flight, plan } = mineAnswer;
   const row = (kind, name, [from, to], text) => {
     const item = document.createElement('li');
     item.className = kind;
@@ -3773,15 +3787,15 @@ function showMineLegs(now) {
   const byCode = new Map(airports.map((place) => [place.icao, place]));
   const { current, next, own, over, done } = plan;
   const landing = current && (current.state === 'leaving' ? 'about to leave' : `lands about ${whenThere(current.to.zone, Math.round(current.lands / 300_000) * 300_000, now)}`);
-  const before = own || !current ? [] : [row('now', flightName(mineAnswer.live?.callsign, codes), [current.from, current.to], landing)];
-  const coming = (next ?? []).map(({ from, to, number }) => row('next', number && flightName(flight.airline + number, codes), [byCode.get(from), byCode.get(to)], 'still to fly'));
+  const before = own || !current ? [] : [row('now', flightName(mineAnswer.live?.callsign), [current.from, current.to], landing)];
+  const coming = (next ?? []).map(({ from, to, number }) => row('next', number && flightName(flight.airline + number), [byCode.get(from), byCode.get(to)], 'still to fly'));
   const landed = (one) => (one.unseen ? 'landed out of sight' : `landed ${whenThere(one.to.zone, one.landed, now)}`);
   const leaves = over ? landed(done.at(-1)) : own ? landing ?? 'landed' : flight.leaves === null ? 'your flight'
     : `${flight.leaves < now ? 'should have left' : 'leaves'} ${whenThere(flight.from.zone, flight.leaves, now)}`;
   // An own flight that has landed is the last of the ones done.
   const earlierOnes = (over || (own && !current) ? done.slice(0, -1) : done).slice(-3);
   $('m-legs').replaceChildren(
-    ...earlierOnes.map((one) => row('done', flightName(one.callsign, codes), [one.from, one.to], landed(one))),
+    ...earlierOnes.map((one) => row('done', flightName(one.callsign), [one.from, one.to], landed(one))),
     ...before, ...coming, row('yours', flight.name, [flight.from, flight.to], leaves),
   );
   $('m-count').textContent = countText(plan, flight);
@@ -3967,7 +3981,7 @@ $('log').addEventListener('toggle', () => {
     const plane = shown().get(selectedId);
     if (plane && route && !$('l-from').value) { // the open flight may be the one to add
       [$('l-from').value, $('l-to').value, $('l-day').value] = [route.origin.code, route.destination.code, dayNow()];
-      $('l-flight').value = plane.callsign ?? '';
+      $('l-flight').value = flightName(plane.callsign) ?? '';
     }
   }
   showFlown();

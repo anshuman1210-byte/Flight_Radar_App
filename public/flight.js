@@ -1,5 +1,6 @@
 // Pure flight maths and formatting, shared by the page and the tests.
 import { AIRLINES, airlineCodes } from './airlines.js';
+import { airlinesOf, flightName, flightNumber } from './flightnumbers.js';
 import { TYPES, typeCodes } from './types.js';
 import { feetText, heightText, pace, rateText, unitsNow } from './units.js';
 
@@ -72,7 +73,8 @@ export function instrumentsText({ instruments, onGround }) {
   ].filter(Boolean).join(', ').replace(/^a/, 'A');
 }
 
-export const nameOf = (plane) => plane.callsign || plane.registration || plane.id.toUpperCase();
+/** What to call a plane: by its flight number if its callsign tells it, like LH573, or else by the callsign or registration. */
+export const nameOf = (plane) => flightName(plane.callsign) || plane.registration || plane.id.toUpperCase();
 
 const airlineOf = (plane) => {
   const code = /^([A-Z]{3})\d/.exec(plane.callsign)?.[1] ?? '';
@@ -95,8 +97,9 @@ export function doesText(plane) {
 
 /** What can be written next to each plane on the map. */
 export const LABELS = {
-  flight: { name: 'Flight', text: nameOf },
-  type: { name: 'Flight and type', text: (a) => [nameOf(a), a.type].filter(Boolean).join('\n') },
+  flight: { name: 'Flight number', text: nameOf },
+  type: { name: 'Flight number and type', text: (a) => [nameOf(a), a.type].filter(Boolean).join('\n') },
+  callsign: { name: 'Callsign', text: (a) => a.callsign || nameOf(a) },
   registration: { name: 'Registration', text: (a) => a.registration || nameOf(a) },
   numbers: {
     name: 'Height and speed',
@@ -153,44 +156,52 @@ export function alertsFor(planes, savedCallsigns) {
   return [...urgent, ...saved];
 }
 
-/** Best matches first: callsigns that start with the query, then callsigns that contain it. */
+/** Best matches first: flight numbers that start with the query, then callsigns that do, then any that contain it. */
 export function searchAircraft(list, query) {
   const q = query.replace(/\s+/g, '').toUpperCase();
   if (!q) return [];
+  const number = flightNumber(q) ?? q; // tickets may say LH0573
   const rank = (a) => {
     const c = a.callsign.toUpperCase();
-    if (c.startsWith(q) || a.id.toUpperCase() === q || a.registration?.replace('-', '') === q.replace('-', '')) return 0;
-    return c.includes(q) ? 1 : 2;
+    const name = flightName(c);
+    if (name.startsWith(number) || a.id.toUpperCase() === q || a.registration?.replace('-', '') === q.replace('-', '')) return 0;
+    return c.startsWith(q) ? 1 : name.includes(q) || c.includes(q) ? 2 : 3;
   };
   return list
     .map((a) => [rank(a), a])
-    .filter(([r]) => r < 2)
-    .sort((x, y) => x[0] - y[0] || x[1].callsign.localeCompare(y[1].callsign))
+    .filter(([r]) => r < 3)
+    .sort((x, y) => x[0] - y[0] || nameOf(x[1]).localeCompare(nameOf(y[1])))
     .map(([, a]) => a);
 }
 
 const within = (value, from, to) =>
   (from == null && to == null) || (value != null && value >= (from ?? -Infinity) && value <= (to ?? Infinity));
 
+const startsType = (word) => Object.keys(TYPES).some((type) => type.startsWith(word));
+/** "A3" and "B7" are airlines too, but in a filter they mean planes of Airbus and Boeing. */
+const meansType = (word) => startsType(word) && /\d/.test(word);
+
 /** What callsigns, types or registrations can start with to fit a word, which may be a code or a name. */
 function startsFor(word) {
-  if (word.length < 3) return [word];
+  if (word.length < 3) return [word, ...(meansType(word) ? [] : airlinesOf(word))];
   // "A320" is a code of its own, so it leaves out the A320neo. "A380" is only a name.
   const types = !Object.hasOwn(TYPES, word) && (word.length > 3 || /\d/.test(word));
   return [word, ...airlineCodes(word), ...(types ? typeCodes(word) : [])];
 }
 
 /**
- * A test for which planes to show. `text` takes airlines, aircraft types and registrations, separated
+ * A test for which planes to show. `text` takes airlines, flights, aircraft types and registrations, separated
  * by commas. Altitudes are in feet and speeds in knots. Returns null when nothing is filtered.
  */
 export function filterFrom({ text = '', kind = '', lowest, highest, slowest, fastest }) {
   const words = text.toUpperCase().split(',').map((w) => w.trim()).filter(Boolean);
   const starts = words.flatMap(startsFor);
+  const flights = words.filter((word) => !meansType(word) && !meansType(word.slice(0, 2))).map(flightNumber).filter(Boolean);
   if (!starts.length && !kind && [lowest, highest, slowest, fastest].every((v) => v == null)) return null;
   return (a) =>
     (!kind || shape(a) === kind) &&
     within(a.onGround ? 0 : a.altitude == null ? null : feet(a.altitude), lowest, highest) &&
     within(a.speed == null ? null : knots(a.speed), slowest, fastest) &&
-    (!starts.length || starts.some((w) => [a.callsign, a.type, a.registration].some((v) => v?.toUpperCase().startsWith(w))));
+    (!starts.length || starts.some((w) => [a.callsign, a.type, a.registration].some((v) => v?.toUpperCase().startsWith(w))) ||
+      flights.some((number) => flightName(a.callsign)?.startsWith(number)));
 }

@@ -1,6 +1,7 @@
 // Alerts for airlines, aircraft types and registrations, kept on this device only.
 import { AIRLINES, airlineCodes } from './airlines.js';
 import { filterFrom, isVehicle } from './flight.js';
+import { airlinesOf } from './flightnumbers.js';
 import { TYPES, typeCodes } from './types.js';
 
 const KEY = 'watched';
@@ -35,11 +36,13 @@ export function watch(storage, text) {
 
 export const unwatch = (storage, text) => keep(storage, readWatched(storage).filter((item) => !same(text)(item)));
 
-/** What people call it: "Emirates" for UAE, "Airbus A380" for a380, or "Boeing 777" for boeing 777. */
+/** What people call it: "Emirates" for UAE or EK, "Airbus A380" for a380, or "Boeing 777" for boeing 777. */
 export function watchName(text) {
   const code = text.toUpperCase();
   for (const [names, codes] of [[AIRLINES, airlineCodes(text)], [TYPES, typeCodes(text)]]) {
     if (Object.hasOwn(names, code)) return names[code];
+    const [airline] = names === AIRLINES ? airlinesOf(code) : [];
+    if (Object.hasOwn(names, airline ?? '')) return names[airline];
     const exact = codes.find((c) => names[c].toUpperCase() === code) ?? (codes.length === 1 && codes[0]);
     if (exact) return names[exact];
     const start = codes.length ? ` ${names[codes[0]]}`.toUpperCase().indexOf(` ${code}`) : -1;
