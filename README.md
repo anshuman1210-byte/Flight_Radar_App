@@ -1,4 +1,4 @@
-# Flight radar
+# Planes Aloft
 
 A live flight map that costs nothing to run. It needs no accounts, API keys or paid services.
 
@@ -102,6 +102,10 @@ instead of charging. Try it locally first with `npm run dev:cloud`. To publish i
 npx wrangler login
 npm run deploy
 ```
+
+The address is made of the `name` in `wrangler.jsonc` and the name of your Cloudflare account, like
+`map.planesaloft.workers.dev`. To change the second part, open "Workers & Pages" in Cloudflare and use "Change" next to
+"Your subdomain".
 
 The online version works without a key, but adsb.lol then counts requests by address. Cloudflare's outgoing
 addresses are shared with other projects, so the allowance can run out, often later in the day (it resets

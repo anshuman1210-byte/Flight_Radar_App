@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Flight radar",
-  "short_name": "Flight radar",
+  "name": "Planes Aloft",
+  "short_name": "Planes Aloft",
   "description": "Live flights on a map, from free and open data",
   "start_url": "/",
   "scope": "/",
