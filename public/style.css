@@ -606,8 +606,6 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .legend { right: var(--buttons); bottom: max(40px, var(--unfolded, 0px)); width: 300px; max-height: calc(100dvh - var(--edge) - max(40px, var(--unfolded, 0px))); }
   .legend:not(:has(> [open])) { width: auto; }
   :root:not([data-embed]) .strip { left: auto; right: var(--buttons); bottom: max(var(--edge), var(--unfolded, 0px)); width: var(--column); max-height: calc(100dvh - var(--edge) - max(var(--edge), var(--unfolded, 0px))); }
-  .route { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .strip:not(.folded) .progress { grid-area: 1 / 2; }
   .strip .actions { position: static; } /* the facts come first */
   .strip .actions button { flex-basis: 30%; }
   #back { left: calc((100vw + var(--left) - var(--buttons) - var(--column)) / 2); bottom: max(50px, var(--unfolded, 0px)); }
