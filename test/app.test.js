@@ -1052,6 +1052,25 @@ test('browsers may only run the files of the app, and only ask servers it needs'
   assert.ok(headersFile().split('\n').every((line) => line.length < 2000), 'Cloudflare skips longer lines');
 });
 
+test('the information page names every service that browsers ask, and every link in it leads somewhere', async () => {
+  const folder = new URL('../public/', import.meta.url);
+  const [page, app, licences] = await Promise.all(['about.html', 'index.html', 'licences.txt'].map((name) => readFile(new URL(name, folder), 'utf8')));
+  assert.ok(!/<script(?![^>]*\bsrc="\/)|\son\w+="|\sstyle="|<style/.test(page));
+  const hosts = [...HEADERS['Content-Security-Policy'].matchAll(/https:\/\/([a-z0-9.-]+)/g)].map(([, host]) => host);
+  assert.ok(hosts.length > 8);
+  for (const host of hosts.filter((name) => name !== 'plnspttrs.net')) {
+    const name = host.split('.').at(-2).replace('amazonaws', 'amazon').replace('plnspttrs', 'planespotters');
+    assert.ok(page.toLowerCase().includes(name), host);
+  }
+  const files = await readdir(folder);
+  for (const [, file] of page.matchAll(/(?:href|src)="\/([^"#]*)/g)) assert.ok(!file || files.includes(file), file);
+  assert.ok(app.includes('href="/about.html"') && page.includes('id="care"'), 'the app links to it');
+  // The licences have to come with the letters and the map, as they are in the versions in use.
+  for (const from of ['@fontsource/b612/LICENSE', 'maplibre-gl/LICENSE.txt']) {
+    assert.ok(licences.includes((await readFile(new URL(`../node_modules/${from}`, import.meta.url), 'utf8')).trim()), from);
+  }
+});
+
 test('inside another website, the page is always the small map', async () => {
   const code = await readFile(new URL('../public/look.js', import.meta.url), 'utf8');
   const lookOf = (search, { framed = false, saved = null, night = false } = {}) => {

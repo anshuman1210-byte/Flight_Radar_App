@@ -169,6 +169,7 @@ const map = new MapView({
   pitchWithRotate: false,
   attributionControl: {
     customAttribution: [
+      '<a href="/about.html#care" target="_blank" rel="noopener">Not for navigation</a>',
       'Flights: <a href="https://www.adsb.lol">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>), <a href="https://opensky-network.org">The OpenSky Network</a>',
       'Routes: <a href="https://www.adsbdb.com">adsbdb</a>',
       ...(embedded ? [] : ['Ground heights: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>']),

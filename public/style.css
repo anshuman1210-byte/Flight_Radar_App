@@ -178,10 +178,11 @@ button { cursor: pointer; }
 .legend fieldset .units { padding: 0; }
 #settings > summary { margin-bottom: 4px; }
 .legend select { flex: none; width: 138px; height: 28px; padding: 0 4px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
-.legend button { width: 100%; min-height: 30px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
-#settings > button { display: block; width: calc(100% - 24px); margin: 6px 12px 10px; }
+.legend :is(button, .button) { width: 100%; min-height: 30px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
+#settings > :is(button, .button) { display: block; width: calc(100% - 24px); margin: 6px 12px 10px; }
 .legend fieldset button { margin: 2px 0 4px; }
-.legend button:hover { background: var(--field); }
+.legend :is(button, .button):hover { background: var(--field); }
+.legend .button { padding: 4px 0; text-align: center; color: inherit; text-decoration: none; }
 .heights { flex: none; padding: 8px 6px 6px; font-size: 12px; }
 .heights p { display: flex; justify-content: space-between; padding: 0 6px 2px; }
 .heights li { min-height: 0; }
