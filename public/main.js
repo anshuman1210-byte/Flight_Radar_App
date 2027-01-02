@@ -70,6 +70,8 @@ const MOST = 40; // planes to list at once
 const BADGE = 18; // pixels from an airport up to the middle of its badge, roughly
 const SETTLE = 2000; // ms to ease a plane onto a corrected position
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const lowScreen = matchMedia('(min-width: 561px) and (max-width: 1060px) and (max-height: 480px)');
+const panelBeside = () => lowScreen.matches && !embedded; // phones on their side have the panel beside the map, not below it
 const smallMap = () => Math.min(innerWidth, innerHeight) <= 560; // the map layers would hide much of it
 
 const embedded = 'embed' in document.documentElement.dataset; // the small map on another website, which keeps nothing
@@ -168,6 +170,7 @@ const map = new MapView({
   cooperativeGestures: embedded, // so that scrolling moves the website around it
   pitchWithRotate: false,
   attributionControl: {
+    compact: (!embedded && smallMap()) || undefined, // in a box that folds away. Otherwise the width decides
     customAttribution: [
       '<a href="/about.html#care" target="_blank" rel="noopener">Not for navigation</a>',
       'Flights: <a href="https://www.adsb.lol">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>), <a href="https://opensky-network.org">The OpenSky Network</a>',
@@ -201,6 +204,10 @@ function clearOfCredits() {
 const creditsWatch = new ResizeObserver(clearOfCredits);
 creditsWatch.observe(document.querySelector('.maplibregl-ctrl-attrib'));
 creditsWatch.observe($('map'));
+// On small maps they fold away once the map is moved, or after a few seconds, because they cover the buttons of a panel.
+map.once('load', () => setTimeout(() => {
+  if (!embedded && smallMap()) document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show');
+}, 5000));
 
 // ---- Loading ----
 
@@ -964,9 +971,11 @@ const NO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
 function clearOfPanel() {
   if (wall) return [0, 0]; // boards have a place of their own
   const panel = $('strip').hidden ? $('airport') : $('strip');
-  const { right, height } = panel.getBoundingClientRect();
+  const { left: edge, right, height } = panel.getBoundingClientRect();
   const { top, bottom, left, right: end } = map.getPadding(); // a globe that was moved aside stays there
-  return [(end - left) / 2, (right > innerWidth / 2 ? -height / 2 : 0) + (bottom - top) / 2];
+  const covers = right > innerWidth / 2 && !(panelBeside() && panel.classList.contains('folded'));
+  const [x, y] = !covers ? [0, 0] : panelBeside() ? [(edge - innerWidth) / 2, 0] : [0, -height / 2];
+  return [x + (end - left) / 2, y + (bottom - top) / 2];
 }
 
 let untouched = false; // whether the reader has left the map alone since opening a flight or airport
@@ -974,17 +983,23 @@ map.on('movestart', (e) => {
   if (e.originalEvent) untouched = false;
 });
 
-/** Moves the map when a panel covers the plane or airport it is about, because the panel grew or the plane flew there. */
-function keepClear() {
+/** Moves the map when a panel covers the plane or airport it is about, because the panel grew, the plane flew there or the phone was turned. */
+function keepClear(turned = false) {
   const plane = shown().get(selectedId);
   const here = airport ? [airport.lon, airport.lat] : plane && displayed(plane);
   if (wall || !untouched || !here) return;
-  if (map.isMoving()) return void map.once('moveend', keepClear);
+  if (map.isMoving()) return void map.once('moveend', () => keepClear(turned));
   const { left, right, top, bottom } = $(airport ? 'airport' : 'strip').getBoundingClientRect();
   const { x, y } = spotOf(here);
-  if (x < left || x > right || y < top - 24 || y > bottom) return;
+  if (!turned && (x < left || x > right || y < top - 24 || y > bottom)) return;
   map.easeTo({ center: here, offset: clearOfPanel(), animate: !calm.matches });
 }
+let wasBeside = panelBeside();
+map.on('resize', () => {
+  if (wasBeside === panelBeside()) return;
+  wasBeside = !wasBeside;
+  keepClear(true);
+});
 const panelWatch = new ResizeObserver(() => {
   const height = Math.max($('strip').offsetHeight, $('airport').offsetHeight);
   document.documentElement.style.setProperty('--panel', `${height}px`); // the search box ends above it
@@ -1160,11 +1175,12 @@ function fitTo(points, closest = 11) {
   const open = document.querySelector('.strip:not([hidden])');
   const panel = open && boxOf(open);
   const wide = innerWidth > 1060; // narrower maps have the search box above and the panel below
+  const beside = panel && panelBeside();
   const padding = {
     top: wide ? 50 : finder.bottom + 24,
     left: wide ? finder.right + 30 : 40,
-    right: wide && key.width ? innerWidth - key.left + 30 : 60,
-    bottom: panel ? (wide && panel.right < innerWidth / 2 ? 50 : innerHeight - panel.top + 24) : wide ? 50 : innerHeight - key.top + 24,
+    right: beside ? innerWidth - panel.left + 30 : wide && key.width ? innerWidth - key.left + 30 : 60,
+    bottom: beside ? 50 : panel ? (wide && panel.right < innerWidth / 2 ? 50 : innerHeight - panel.top + 24) : wide ? 50 : innerHeight - key.top + 24,
   };
   // On the smallest screens, some of it may end up behind a panel.
   const fits = (one, two, room) => Math.min(1, room / (padding[one] + padding[two]));

@@ -2373,3 +2373,10 @@ test('planes look like their type, or like their kind when it is not a common on
   const names = [{ type: 'C172', category: null }, { type: 'EC35', category: 8 }, { type: 'ZZZZ', category: 2 }, { type: null, category: 4 }, { category: 0 }, { type: 'constructor', category: 4 }].map((plane) => lookOf(plane).name);
   assert.deepEqual(names, ['C172', 'rotor', 'light', 'jet', 'jet', 'jet']);
 });
+
+test('on a phone held sideways, the script and the styles agree that the panel stands beside the map', async () => {
+  const [script, style] = await Promise.all(['main.js', 'style.css'].map((name) => readFile(new URL(`../public/${name}`, import.meta.url), 'utf8')));
+  const [, low] = script.match(/const lowScreen = matchMedia\('(.+?)'\)/);
+  const rules = style.split(`@media ${low} {`)[1]?.split('\n}')[0];
+  assert.match(rules ?? '', /\.strip \{[^}]*width: var\(--column\)/);
+});
