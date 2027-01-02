@@ -204,10 +204,7 @@ function clearOfCredits() {
 const creditsWatch = new ResizeObserver(clearOfCredits);
 creditsWatch.observe(document.querySelector('.maplibregl-ctrl-attrib'));
 creditsWatch.observe($('map'));
-// On small maps they fold away once the map is moved, or after a few seconds, because they cover the buttons of a panel.
-map.once('load', () => setTimeout(() => {
-  if (!embedded && smallMap()) document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show');
-}, 5000));
+map.once('load', () => setTimeout(foldCredits, 5000)); // where they are in a box, which covers the buttons of a panel
 
 // ---- Loading ----
 
@@ -1101,8 +1098,7 @@ function foldLists() {
 
 /** On small screens the open map credits would cover the panel. They stay one tap away. */
 function foldCredits() {
-  if (innerWidth > 640) return; // wider maps show them along the bottom
-  const credits = document.querySelector('.maplibregl-ctrl-attrib');
+  const credits = document.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact'); // wider maps show them along the bottom
   credits?.classList.remove('maplibregl-compact-show');
   credits?.removeAttribute('open');
 }
