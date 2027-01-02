@@ -2207,6 +2207,8 @@ test('every icon of a button is drawn, and at the place where the style looks fo
   const places = new Map([...style.matchAll(/\[data-icon='([^']+)'\] \{ --tile: (\d+); \}/g)].map(([, name, tile]) => [name, Number(tile)]));
   assert.deepEqual(tiles.map(([, tile]) => tile), [...tiles.keys()]);
   assert.match(drawn, new RegExp(`viewBox="0 0 ${tiles.length * 24} 24"`));
+  assert.equal(style.split(`/ calc(${tiles.length} * var(--size)) var(--size)`).length, 3, 'the style knows how wide all of them are');
+  assert.ok(!/mask-size|mask-position/.test(style), 'icons of other sizes only change --size');
   for (const name of new Set([...page.matchAll(/data-icon="([^"]+)"/g)].map((found) => found[1]))) {
     assert.equal(places.get(name), new Map(tiles).get(name), name);
     assert.ok(places.has(name), name);

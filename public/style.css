@@ -47,8 +47,9 @@ button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--magenta); outline-offset: 2px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-/* The icon of a button is one tile of ui.svg, in the colour of its text. */
-[data-icon]::before { content: ''; flex: none; width: 18px; height: 18px; background: currentColor; -webkit-mask: url(/ui.svg) calc(var(--tile) * -18px) 0 / auto 18px no-repeat; mask: url(/ui.svg) calc(var(--tile) * -18px) 0 / auto 18px no-repeat; }
+/* The icon of a button is one tile of ui.svg, in the colour of its text. Safari puts the tiles in the wrong place unless it
+   is told the width of all 25 together. */
+[data-icon]::before { --size: 18px; content: ''; flex: none; width: var(--size); height: var(--size); background: currentColor; -webkit-mask: url(/ui.svg) calc(var(--tile) * -1 * var(--size)) 0 / calc(25 * var(--size)) var(--size) no-repeat; mask: url(/ui.svg) calc(var(--tile) * -1 * var(--size)) 0 / calc(25 * var(--size)) var(--size) no-repeat; }
 [data-icon='ticket'] { --tile: 0; }
 [data-icon='book'] { --tile: 1; }
 [data-icon='funnel'] { --tile: 2; }
@@ -326,7 +327,7 @@ form.log input { width: 100%; min-width: 0; }
 .strip dt { font-size: 12px; color: var(--ink-soft); }
 .strip dd { font-size: 15px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .x { grid-area: 1 / 1 / auto / -1; place-self: start end; position: sticky; z-index: 2; top: 9px; margin: 9px 9px 0 0; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--paper); border: 0; border-radius: 3px; }
-.x::before { width: 22px; height: 22px; -webkit-mask-size: auto 22px; mask-size: auto 22px; -webkit-mask-position: calc(var(--tile) * -22px) 0; mask-position: calc(var(--tile) * -22px) 0; }
+.x::before { --size: 22px; }
 .x:hover { background: var(--field); }
 .fold { display: none; } /* small screens only */
 .actions { grid-column: 1 / -1; display: flex; border-top: 1px solid var(--line); }
@@ -570,7 +571,7 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .strip dd { font-size: 13px; white-space: normal; }
   :root:not([data-embed]) body:not(.flying) #strip:not(.more) dl div:nth-child(n + 4) { display: none; }
   .strip .actions button { flex: 1 0 23%; min-width: 0; padding: 0 4px; gap: 5px; font-size: 12px; }
-  .strip .actions button::before { width: 16px; height: 16px; -webkit-mask-size: auto 16px; mask-size: auto 16px; -webkit-mask-position: calc(var(--tile) * -16px) 0; mask-position: calc(var(--tile) * -16px) 0; }
+  .strip .actions button::before { --size: 16px; }
   #s-wall { display: none; } /* a board needs a larger screen */
   .graph { padding: 5px 8px 7px; }
   .air { font-size: 12px; }
