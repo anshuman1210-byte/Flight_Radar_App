@@ -106,7 +106,8 @@ npm run deploy
 
 The address is made of the `name` in `wrangler.jsonc` and the name of your Cloudflare account, like
 `map.planesaloft.workers.dev`. To change the second part, open "Workers & Pages" in Cloudflare and use "Change" next to
-"Your subdomain".
+"Your subdomain". A shared link shows a title and a picture, and chats need the whole address for those, so change it in
+`public/index.html` too.
 
 The online version works without a key, but adsb.lol then counts requests by address. Cloudflare's outgoing
 addresses are shared with other projects, so the allowance can run out, often later in the day (it resets

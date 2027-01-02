@@ -1071,6 +1071,14 @@ test('the information page names every service that browsers ask, and every link
   }
 });
 
+test('a shared link shows a picture that is there, at the address the app is published to', async () => {
+  const [page, settings, picture] = await Promise.all(['public/index.html', 'wrangler.jsonc', 'public/preview.png'].map((name) => readFile(new URL(`../${name}`, import.meta.url))));
+  const shown = Object.fromEntries([...page.toString().matchAll(/property="og:([a-z:]+)" content="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+  const { name } = JSON.parse(settings);
+  assert.ok(shown.url.startsWith(`https://${name}.`) && shown.image === `${shown.url}preview.png`);
+  assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], [Number(shown['image:width']), Number(shown['image:height'])]);
+});
+
 test('inside another website, the page is always the small map', async () => {
   const code = await readFile(new URL('../public/look.js', import.meta.url), 'utf8');
   const lookOf = (search, { framed = false, saved = null, night = false } = {}) => {
