@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "flight-radar",
+  "name": "map",
   "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_als"],

@@ -1,4 +1,4 @@
-# Flight radar
+# Planes Aloft
 
 A live flight map that costs nothing to run. It needs no accounts, API keys or paid services.
 
@@ -68,7 +68,8 @@ A live flight map that costs nothing to run. It needs no accounts, API keys or p
 - The box at the top left has the search and the tools. A tool opens in place of the list, and its name leads back. On
   phones, the tools are one row to swipe through, and "All tools" shows them together.
 - "Map layers" at the bottom right switches airports, weather, airspace and more on or off. "Settings" has the labels,
-  place names, units and colours.
+  place names, units and colours, and leads to "About, privacy and problems". That page says what the app is not for, what
+  it knows about its visitors, which services their browsers ask, and how to report a problem.
 - The shape of a plane on the map shows its type. `public/planes.js` works it out from the length, wingspan, engines and tail
   of the real plane. Small planes are drawn larger than they are. Planes of an unknown or rare type get a plain airliner,
   light aircraft or helicopter.
@@ -102,6 +103,11 @@ instead of charging. Try it locally first with `npm run dev:cloud`. To publish i
 npx wrangler login
 npm run deploy
 ```
+
+The address is made of the `name` in `wrangler.jsonc` and the name of your Cloudflare account, like
+`map.planesaloft.workers.dev`. To change the second part, open "Workers & Pages" in Cloudflare and use "Change" next to
+"Your subdomain". A shared link shows a title and a picture, and chats need the whole address for those, so change it in
+`public/index.html` too.
 
 The online version works without a key, but adsb.lol then counts requests by address. Cloudflare's outgoing
 addresses are shared with other projects, so the allowance can run out, often later in the day (it resets
@@ -295,3 +301,10 @@ from a list that volunteers keep, so some are out of date or missing, and in som
 to them. The turbulence estimate is worked out from a wind forecast. In a small comparison with pilot reports it was higher where
 they reported bumps, but it misses some and warns of others that do not come. Storm forecasts can be hours old, so follow your local weather service for warnings. Do not use this app for
 navigation.
+
+## Licence
+
+The code is public to read, but has no licence, so all rights stay with its author. The data keep the conditions in the
+table above: `public/areas.json`, for example, may be used by everyone under CC BY-SA 4.0. The licences of the letters and
+of the library that draws the map are in `public/licences.txt`. After an update of either, copy them there again. A test
+checks that.

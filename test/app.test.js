@@ -1052,6 +1052,33 @@ test('browsers may only run the files of the app, and only ask servers it needs'
   assert.ok(headersFile().split('\n').every((line) => line.length < 2000), 'Cloudflare skips longer lines');
 });
 
+test('the information page names every service that browsers ask, and every link in it leads somewhere', async () => {
+  const folder = new URL('../public/', import.meta.url);
+  const [page, app, licences] = await Promise.all(['about.html', 'index.html', 'licences.txt'].map((name) => readFile(new URL(name, folder), 'utf8')));
+  assert.ok(!/<script(?![^>]*\bsrc="\/)|\son\w+="|\sstyle="|<style/.test(page));
+  const hosts = [...HEADERS['Content-Security-Policy'].matchAll(/https:\/\/([a-z0-9.-]+)/g)].map(([, host]) => host);
+  assert.ok(hosts.length > 8);
+  for (const host of hosts.filter((name) => name !== 'plnspttrs.net')) {
+    const name = host.split('.').at(-2).replace('amazonaws', 'amazon').replace('plnspttrs', 'planespotters');
+    assert.ok(page.toLowerCase().includes(name), host);
+  }
+  const files = await readdir(folder);
+  for (const [, file] of page.matchAll(/(?:href|src)="\/([^"#]*)/g)) assert.ok(!file || files.includes(file), file);
+  assert.ok(app.includes('href="/about.html"') && page.includes('id="care"'), 'the app links to it');
+  // The licences have to come with the letters and the map, as they are in the versions in use.
+  for (const from of ['@fontsource/b612/LICENSE', 'maplibre-gl/LICENSE.txt']) {
+    assert.ok(licences.includes((await readFile(new URL(`../node_modules/${from}`, import.meta.url), 'utf8')).trim()), from);
+  }
+});
+
+test('a shared link shows a picture that is there, at the address the app is published to', async () => {
+  const [page, settings, picture] = await Promise.all(['public/index.html', 'wrangler.jsonc', 'public/preview.png'].map((name) => readFile(new URL(`../${name}`, import.meta.url))));
+  const shown = Object.fromEntries([...page.toString().matchAll(/property="og:([a-z:]+)" content="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+  const { name } = JSON.parse(settings);
+  assert.ok(shown.url.startsWith(`https://${name}.`) && shown.image === `${shown.url}preview.png`);
+  assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], [Number(shown['image:width']), Number(shown['image:height'])]);
+});
+
 test('inside another website, the page is always the small map', async () => {
   const code = await readFile(new URL('../public/look.js', import.meta.url), 'utf8');
   const lookOf = (search, { framed = false, saved = null, night = false } = {}) => {
@@ -2180,6 +2207,8 @@ test('every icon of a button is drawn, and at the place where the style looks fo
   const places = new Map([...style.matchAll(/\[data-icon='([^']+)'\] \{ --tile: (\d+); \}/g)].map(([, name, tile]) => [name, Number(tile)]));
   assert.deepEqual(tiles.map(([, tile]) => tile), [...tiles.keys()]);
   assert.match(drawn, new RegExp(`viewBox="0 0 ${tiles.length * 24} 24"`));
+  assert.equal(style.split(`/ calc(${tiles.length} * var(--size)) var(--size)`).length, 3, 'the style knows how wide all of them are');
+  assert.ok(!/mask-size|mask-position/.test(style), 'icons of other sizes only change --size');
   for (const name of new Set([...page.matchAll(/data-icon="([^"]+)"/g)].map((found) => found[1]))) {
     assert.equal(places.get(name), new Map(tiles).get(name), name);
     assert.ok(places.has(name), name);
@@ -2343,4 +2372,11 @@ test('planes look like their type, or like their kind when it is not a common on
   assert.deepEqual(lookOf({ type: 'B738', category: 4 }), { name: 'B738', ...PLANES.B738 });
   const names = [{ type: 'C172', category: null }, { type: 'EC35', category: 8 }, { type: 'ZZZZ', category: 2 }, { type: null, category: 4 }, { category: 0 }, { type: 'constructor', category: 4 }].map((plane) => lookOf(plane).name);
   assert.deepEqual(names, ['C172', 'rotor', 'light', 'jet', 'jet', 'jet']);
+});
+
+test('on a phone held sideways, the script and the styles agree that the panel stands beside the map', async () => {
+  const [script, style] = await Promise.all(['main.js', 'style.css'].map((name) => readFile(new URL(`../public/${name}`, import.meta.url), 'utf8')));
+  const [, low] = script.match(/const lowScreen = matchMedia\('(.+?)'\)/);
+  const rules = style.split(`@media ${low} {`)[1]?.split('\n}')[0];
+  assert.match(rules ?? '', /\.strip \{[^}]*width: var\(--column\)/);
 });

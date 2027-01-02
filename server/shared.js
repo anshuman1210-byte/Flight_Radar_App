@@ -1,5 +1,5 @@
 // Pieces every data source needs: errors, caching and backing off.
-export const USER_AGENT = 'flight-radar-app/0.2';
+export const USER_AGENT = 'planes-aloft/1.0';
 
 /** Aircraft that send no callsign fill the space with @ signs or blanks. */
 export const cleanCallsign = (text) => (text ?? '').replaceAll('@', '').trim();

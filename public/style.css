@@ -2,6 +2,7 @@
 @font-face { font-family: B612; font-weight: 700; font-display: swap; src: url(/vendor/b612/b612-latin-700-normal.woff2) format('woff2'); }
 
 :root {
+  color-scheme: only light; /* browsers that darken websites by themselves leave this one alone */
   --ink: #14264f;
   --ink-soft: #52607f;
   --line: #b9c6d6;
@@ -16,11 +17,13 @@
   --earlier: #6a4c93;
   --mine: #1d63c4; /* the way of the reader's own plane */
   --edge: 16px;
+  --left: max(var(--edge), env(safe-area-inset-left)); /* more where a phone on its side has its camera */
+  --right: max(var(--edge), env(safe-area-inset-right));
   --credits: 0px; /* height of the credits when they reach across to the scale */
 }
 
 [data-theme='dark'] {
-  color-scheme: dark;
+  color-scheme: only dark;
   --ink: #e3eaf5;
   --ink-soft: #a3b1c9;
   --line: #3c4b69;
@@ -38,6 +41,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } /* iPhones on their side would enlarge some of it */
 body { font: 14px/1.4 B612, 'Trebuchet MS', sans-serif; color: var(--ink); background: var(--sea); overflow: hidden; }
 #map { position: absolute; inset: 0; }
 [data-earth='globe'] #map { background: var(--space); }
@@ -47,8 +51,9 @@ button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--magenta); outline-offset: 2px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-/* The icon of a button is one tile of ui.svg, in the colour of its text. */
-[data-icon]::before { content: ''; flex: none; width: 18px; height: 18px; background: currentColor; -webkit-mask: url(/ui.svg) calc(var(--tile) * -18px) 0 / auto 18px no-repeat; mask: url(/ui.svg) calc(var(--tile) * -18px) 0 / auto 18px no-repeat; }
+/* The icon of a button is one tile of ui.svg, in the colour of its text. Safari puts the tiles in the wrong place unless it
+   is told the width of all 25 together. */
+[data-icon]::before { --size: 18px; content: ''; flex: none; width: var(--size); height: var(--size); background: currentColor; -webkit-mask: url(/ui.svg) calc(var(--tile) * -1 * var(--size)) 0 / calc(25 * var(--size)) var(--size) no-repeat; mask: url(/ui.svg) calc(var(--tile) * -1 * var(--size)) 0 / calc(25 * var(--size)) var(--size) no-repeat; }
 [data-icon='ticket'] { --tile: 0; }
 [data-icon='book'] { --tile: 1; }
 [data-icon='funnel'] { --tile: 2; }
@@ -74,7 +79,7 @@ button { cursor: pointer; }
 [data-icon='more'] { --tile: 22; }
 [data-icon='grid'] { --tile: 24; }
 
-.finder { z-index: 1; position: absolute; top: var(--edge); left: var(--edge); width: 344px; max-height: calc(100dvh - var(--edge) - 44px - var(--credits)); overflow: hidden; background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
+.finder { z-index: 1; position: absolute; top: var(--edge); left: var(--left); width: 344px; max-height: calc(100dvh - var(--edge) - 44px - var(--credits)); overflow: hidden; background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
 /* The tools sit in two columns. One that is open or in use takes a whole row. */
 .finder { display: flex; flex-direction: column; }
 .finder > * { flex: none; }
@@ -154,8 +159,9 @@ button { cursor: pointer; }
 #n-dots path { stroke: #fff; stroke-width: 2; paint-order: stroke; cursor: pointer; }
 .summary button:focus-visible { outline-offset: -3px; }
 
-.maplibregl-ctrl-bottom-left { bottom: var(--credits); }
-.legend { position: absolute; right: var(--edge); bottom: calc(40px + var(--credits)); display: flex; flex-direction: column; width: 236px; max-height: calc(100dvh - 164px - var(--credits)); overflow: hidden; font-size: 13px; background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
+.maplibregl-ctrl-bottom-left { bottom: var(--credits); left: env(safe-area-inset-left); }
+:is(.maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right) { right: env(safe-area-inset-right); }
+.legend { position: absolute; right: var(--right); bottom: calc(40px + var(--credits)); display: flex; flex-direction: column; width: 236px; max-height: calc(100dvh - 164px - var(--credits)); overflow: hidden; font-size: 13px; background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
 .legend > details { flex: none; border-bottom: 1px solid var(--line); }
 .legend > [open] { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 .legend summary { display: flex; align-items: center; gap: 8px; min-height: 28px; list-style: none; cursor: pointer; }
@@ -178,10 +184,11 @@ button { cursor: pointer; }
 .legend fieldset .units { padding: 0; }
 #settings > summary { margin-bottom: 4px; }
 .legend select { flex: none; width: 138px; height: 28px; padding: 0 4px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
-.legend button { width: 100%; min-height: 30px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
-#settings > button { display: block; width: calc(100% - 24px); margin: 6px 12px 10px; }
+.legend :is(button, .button) { width: 100%; min-height: 30px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
+#settings > :is(button, .button) { display: block; width: calc(100% - 24px); margin: 6px 12px 10px; }
 .legend fieldset button { margin: 2px 0 4px; }
-.legend button:hover { background: var(--field); }
+.legend :is(button, .button):hover { background: var(--field); }
+.legend .button { padding: 4px 0; text-align: center; color: inherit; text-decoration: none; }
 .heights { flex: none; padding: 8px 6px 6px; font-size: 12px; }
 .heights p { display: flex; justify-content: space-between; padding: 0 6px 2px; }
 .heights li { min-height: 0; }
@@ -243,7 +250,7 @@ form.add input { flex: 1; width: 0; height: 34px; font-size: 14px; }
 #keys label { display: flex; align-items: center; gap: 8px; min-height: 30px; cursor: pointer; }
 #keys label input { width: 15px; height: 15px; }
 #keys button { width: 100%; min-height: 36px; margin-top: 8px; background: none; border: 1px solid var(--ink); border-radius: 3px; }
-@media (hover: none) and (pointer: coarse) { #keys-open { display: none; } }
+@media (hover: none) and (pointer: coarse) { #settings > #keys-open { display: none; } }
 form.log { display: grid; grid-template-columns: 1fr 1fr; }
 form.log input { width: 100%; min-width: 0; }
 .summary form.log button { grid-column: 1 / -1; }
@@ -290,12 +297,12 @@ form.log input { width: 100%; min-width: 0; }
 #k-graphs i { width: 9px; height: 9px; }
 
 /* The way back to what is open, just above its panel. */
-#back { position: absolute; left: calc(2 * var(--edge) + 344px); bottom: calc(50px + var(--credits) + var(--panel, 0px)); display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px 0 10px; font-weight: 700; background: var(--paper); border: 1px solid var(--frame); border-radius: 19px; }
+#back { position: absolute; left: calc(var(--left) + var(--edge) + 344px); bottom: calc(50px + var(--credits) + var(--panel, 0px)); display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px 0 10px; font-weight: 700; background: var(--paper); border: 1px solid var(--frame); border-radius: 19px; }
 #back:hover { background: var(--field); }
 #back svg { width: 20px; height: 20px; fill: none; stroke: var(--magenta); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Laid out like the paper strip a controller keeps for each flight. */
-.strip { position: absolute; left: var(--edge); bottom: calc(40px + var(--credits)); max-height: calc(100dvh - 214px - var(--credits)); overflow-y: auto; display: grid; grid-template-columns: 168px minmax(236px, auto) auto; background: var(--paper); border: 1px solid var(--frame); border-left: 12px solid var(--magenta); border-radius: 2px; }
+.strip { position: absolute; left: var(--left); bottom: calc(40px + var(--credits)); max-height: calc(100dvh - 214px - var(--credits)); overflow-y: auto; display: grid; grid-template-columns: 168px minmax(236px, auto) auto; background: var(--paper); border: 1px solid var(--frame); border-left: 12px solid var(--magenta); border-radius: 2px; }
 
 .route { grid-area: 1 / 1 / auto / -1; display: grid; grid-template-columns: 1fr 1.4fr 1fr; align-items: center; gap: 16px; min-height: 54px; padding: 7px 56px 7px 16px; border-bottom: 1px solid var(--line); }
 .place { font-size: 13px; line-height: 1.25; color: var(--ink-soft); }
@@ -325,7 +332,7 @@ form.log input { width: 100%; min-width: 0; }
 .strip dt { font-size: 12px; color: var(--ink-soft); }
 .strip dd { font-size: 15px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .x { grid-area: 1 / 1 / auto / -1; place-self: start end; position: sticky; z-index: 2; top: 9px; margin: 9px 9px 0 0; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--paper); border: 0; border-radius: 3px; }
-.x::before { width: 22px; height: 22px; -webkit-mask-size: auto 22px; mask-size: auto 22px; -webkit-mask-position: calc(var(--tile) * -22px) 0; mask-position: calc(var(--tile) * -22px) 0; }
+.x::before { --size: 22px; }
 .x:hover { background: var(--field); }
 .fold { display: none; } /* small screens only */
 .actions { grid-column: 1 / -1; display: flex; border-top: 1px solid var(--line); }
@@ -385,7 +392,7 @@ body:not(.flying) .strip:not(.more) :is(#s-air, #s-sun, .earlier, #graphs, #a-ru
 .graph g path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .graph line { stroke: var(--ink); stroke-width: 1; visibility: hidden; }
 
-.airport { width: 760px; max-width: calc(100vw - 2 * var(--edge)); grid-template-columns: minmax(0, 1fr); border-left-color: var(--frame); }
+.airport { width: 760px; max-width: calc(100vw - var(--left) - var(--right)); grid-template-columns: minmax(0, 1fr); border-left-color: var(--frame); }
 .airport .ident { grid-area: 1 / 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; align-items: start; min-height: 0; padding-right: 56px; }
 .airport .ident h2 { font-size: 21px; }
 .airport .ident h2, #a-place { grid-column: 1; }
@@ -410,10 +417,10 @@ body:not(.flying) .strip:not(.more) :is(#s-air, #s-sun, .earlier, #graphs, #a-ru
 #c-view { position: absolute; inset: 0; cursor: grab; touch-action: none; user-select: none; }
 #c-view:active { cursor: grabbing; }
 .hud, #c-close { position: absolute; top: var(--edge); color: var(--ink); background: var(--paper); border: 1px solid var(--frame); border-radius: 4px; }
-.hud { left: var(--edge); max-width: calc(100% - 190px); padding: 10px 14px; border-left: 12px solid var(--magenta); font-variant-numeric: tabular-nums; }
+.hud { left: var(--left); max-width: calc(100% - 190px); padding: 10px 14px; border-left: 12px solid var(--magenta); font-variant-numeric: tabular-nums; }
 .hud h2 { font-size: 21px; line-height: 1.2; }
 .hud .hint { margin-top: 4px; font-size: 12px; color: var(--ink-soft); }
-#c-close { right: var(--edge); min-height: 44px; padding: 0 16px; }
+#c-close { right: var(--right); min-height: 44px; padding: 0 16px; }
 #c-close:hover { background: var(--field); }
 
 /* The small map for other websites: just the map, and the main facts of what is picked on it. */
@@ -485,7 +492,7 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
 }
 /* On wide screens the panel stands beside the search box, else below it. */
 @media (min-width: 1480px) {
-  .strip { left: calc(2 * var(--edge) + 344px); max-height: calc(100dvh - 56px - var(--credits)); }
+  .strip { left: calc(var(--left) + var(--edge) + 344px); max-height: calc(100dvh - 56px - var(--credits)); }
 }
 @media (min-width: 1061px) and (max-width: 1479px) {
   body:has(.strip:not([hidden])) .finder { max-height: max(150px, calc(100dvh - var(--edge) - 48px - var(--credits) - var(--panel, 0px))); }
@@ -504,7 +511,7 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   body:has(.strip:not([hidden])) .finder { padding-top: 8px; }
   #log.viewing :is(#l-form, #l-note, #l-list, #l-save, #l-open) { display: none; }
   /* The map keeps its share of the screen: a long panel scrolls, with its buttons always in reach. */
-  .strip { right: var(--edge); grid-template-columns: 132px 1fr; max-height: max(100dvh - 250px, 55dvh); overflow-y: auto; }
+  .strip { right: var(--right); grid-template-columns: 132px 1fr; max-height: max(100dvh - 250px, 55dvh); overflow-y: auto; }
   .strip img { height: 88px; }
   .strip figcaption { white-space: normal; line-height: 1.25; }
   .ident { min-height: 112px; padding: 9px 12px; }
@@ -533,8 +540,8 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .strip.folded .progress .line { margin-inline: 0; }
   .airport.folded .ident { display: block; grid-column: 1 / -1; padding-right: 54px; }
 }
-@media (max-width: 560px) {
-  .finder { right: 58px; width: auto; }
+/* Small screens, and phones on their side. */
+@media (max-width: 560px), (max-width: 1060px) and (max-height: 480px) {
   .finder h1 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   #search, body:has(.strip:not([hidden])) #search { padding: 10px; }
   body:has(.strip:not([hidden])) .finder { padding-top: 0; }
@@ -552,14 +559,13 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .tools.all > #all-tools:focus-visible { outline-offset: -3px; }
   .tools.all summary { min-height: 38px; }
   .tools.all ~ #status { padding-top: 6px; }
-  .legend { left: 10px; bottom: max(76px, var(--unfolded, 0px)); width: auto; max-height: calc(100dvh - 240px - max(76px, var(--unfolded, 0px))); } /* between the search box and the credits */
   .legend:not(:has(> [open])) { flex-direction: row; left: auto; }
   .legend:not(:has(> [open])) > details { border: 0; }
   .legend:not(:has(> [open])) > #settings { border-left: 1px solid var(--line); }
   .legend:not(:has(> [open])) .heights, .legend:has(> [open]) > details:not([open]), .legend summary > #layers-on:empty { display: none; }
   .legend > details > summary { min-height: 42px; }
+  #settings select { width: 176px; }
   .legend:has(> #key[open]) .heights { display: block; }
-  .heights ul { display: grid; grid-template-columns: 1fr 1fr; }
   .route { grid-template-columns: 1fr 1fr; gap: 0 8px; padding: 8px 10px; }
   .route .place { padding-right: 0; font-size: 12px; }
   #s-to { padding-right: 40px; }
@@ -569,7 +575,7 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .strip dd { font-size: 13px; white-space: normal; }
   :root:not([data-embed]) body:not(.flying) #strip:not(.more) dl div:nth-child(n + 4) { display: none; }
   .strip .actions button { flex: 1 0 23%; min-width: 0; padding: 0 4px; gap: 5px; font-size: 12px; }
-  .strip .actions button::before { width: 16px; height: 16px; -webkit-mask-size: auto 16px; mask-size: auto 16px; -webkit-mask-position: calc(var(--tile) * -16px) 0; mask-position: calc(var(--tile) * -16px) 0; }
+  .strip .actions button::before { --size: 16px; }
   #s-wall { display: none; } /* a board needs a larger screen */
   .graph { padding: 5px 8px 7px; }
   .air { font-size: 12px; }
@@ -586,6 +592,25 @@ body.still #b-close:not(:focus-visible) { opacity: 0; }
   .boards ul { min-height: 80px; }
   .boards span { white-space: normal; }
   .boards li:nth-child(n + 3) { display: none; }
+}
+@media (max-width: 560px) {
+  .finder { right: 58px; width: auto; }
+  .legend { left: 10px; bottom: max(76px, var(--unfolded, 0px)); width: auto; max-height: calc(100dvh - 240px - max(76px, var(--unfolded, 0px))); } /* between the search box and the credits */
+  .heights ul { display: grid; grid-template-columns: 1fr 1fr; }
+}
+/* A phone on its side is wide, but very low: the panel stands beside the map. */
+@media (min-width: 561px) and (max-width: 1060px) and (max-height: 480px) {
+  :root { --column: min(340px, 46vw); --buttons: calc(var(--right) + 48px); } /* the buttons for the zoom keep their place */
+  .finder { max-height: calc(100dvh - 2 * var(--edge) - var(--credits)); }
+  body:has(.strip:not([hidden])) .finder { width: min(344px, calc(100vw - var(--left) - var(--buttons) - var(--column) - 8px)); }
+  .legend { right: var(--buttons); bottom: max(40px, var(--unfolded, 0px)); width: 300px; max-height: calc(100dvh - var(--edge) - max(40px, var(--unfolded, 0px))); }
+  .legend:not(:has(> [open])) { width: auto; }
+  :root:not([data-embed]) .strip { left: auto; right: var(--buttons); bottom: max(var(--edge), var(--unfolded, 0px)); width: var(--column); max-height: calc(100dvh - var(--edge) - max(var(--edge), var(--unfolded, 0px))); }
+  .route { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .strip:not(.folded) .progress { grid-area: 1 / 2; }
+  .strip .actions { position: static; } /* the facts come first */
+  .strip .actions button { flex-basis: 30%; }
+  #back { left: calc((100vw + var(--left) - var(--buttons) - var(--column)) / 2); bottom: max(50px, var(--unfolded, 0px)); }
 }
 /* Fingers need more room, and iPhones zoom into boxes with smaller letters. */
 @media (pointer: coarse) {

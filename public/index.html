@@ -4,7 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#fff" />
-    <title>Flight radar</title>
+    <title>Planes Aloft</title>
+    <meta name="description" content="Live flights on a map, from free and open data. See where a plane is, where it goes and what flies above you." />
+    <!-- What chats and other websites show for a link to the app. They need whole addresses. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Planes Aloft" />
+    <meta property="og:description" content="Live flights on a map, from free and open data." />
+    <meta property="og:url" content="https://map.planesaloft.workers.dev/" />
+    <meta property="og:image" content="https://map.planesaloft.workers.dev/preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Nine planes of different types above the words Planes Aloft" />
+    <meta name="twitter:card" content="summary_large_image" />
     <script src="/look.js"></script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-full-180.png" />
@@ -15,7 +26,7 @@
   </head>
   <body>
     <main id="map" aria-label="Live flight map"></main>
-    <a id="full-map" target="_blank" rel="noopener" hidden>Open in Flight radar</a>
+    <a id="full-map" target="_blank" rel="noopener" hidden>Open in Planes Aloft</a>
 
     <div id="hint" aria-hidden="true" hidden>
       <b id="h-name"></b>
@@ -25,7 +36,7 @@
     </div>
 
     <section class="finder" aria-label="Find a flight">
-      <h1>Flight radar</h1>
+      <h1>Planes Aloft</h1>
       <form id="search" role="search">
         <label class="visually-hidden" for="query">Flight or airport</label>
         <input id="query" type="search" placeholder="Find a flight or airport" autocomplete="off" spellcheck="false" />
@@ -333,6 +344,7 @@
         </label>
         <button id="keys-open" type="button">Keyboard shortcuts</button>
         <button id="install" type="button" hidden>Install as an app</button>
+        <a class="button" href="/about.html" target="_blank" rel="noopener">About, privacy and problems</a>
       </details>
       <div class="heights">
         <p>Height of planes and paths <button id="bands-all" type="button" hidden>Show all</button></p>
