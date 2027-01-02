@@ -2,6 +2,7 @@
 @font-face { font-family: B612; font-weight: 700; font-display: swap; src: url(/vendor/b612/b612-latin-700-normal.woff2) format('woff2'); }
 
 :root {
+  color-scheme: only light; /* browsers that darken websites by themselves leave this one alone */
   --ink: #14264f;
   --ink-soft: #52607f;
   --line: #b9c6d6;
@@ -22,7 +23,7 @@
 }
 
 [data-theme='dark'] {
-  color-scheme: dark;
+  color-scheme: only dark;
   --ink: #e3eaf5;
   --ink-soft: #a3b1c9;
   --line: #3c4b69;
