@@ -346,6 +346,14 @@ test('a route listed backwards is turned round', () => {
   assert.equal(turnedRoute(route, kualaLumpur, nearKualaLumpur), route); // seen only as it lands
 });
 
+test('the stops of a flight are found by its number where the callsign does not tell it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(SEASON_END) - 1 });
+  t.mock.method(globalThis, 'fetch', async (url) => (url === '/flights/ETD.json' ? Response.json({ 'OMAA-EGCC': '21', 'OMAA-EGLL-CYYZ': '7MF' }) : new Response('', { status: 404 })));
+  const ports = [['AUH', 'OMAA'], ['MAN', 'EGCC'], ['LHR', 'EGLL'], ['YYZ', 'CYYZ']].map(([iata, icao]) => ({ iata, icao, city: iata, name: iata, lat: 0, lon: 0 }));
+  const { routes } = await routesOf('ETD7MF', ports);
+  assert.deepEqual(routes.flat().map(({ origin, destination }) => [origin.code, destination.code]), [['AUH', 'LHR'], ['LHR', 'YYZ']]);
+});
+
 test('a flight with stops shows the leg the plane is on', async (t) => {
   const ports = [['JFK', 'KJFK', 'New York', 40.64, -73.78], ['MXP', 'LIMC', 'Milan', 45.63, 8.73], ['DXB', 'OMDB', 'Dubai', 25.25, 55.36], ['LHR', 'EGLL', 'London', 51.47, -0.45]]
     .map(([iata, icao, city, lat, lon]) => ({ iata, icao, city, name: city, lat, lon }));
