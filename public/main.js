@@ -28,7 +28,7 @@ import { groundAt, groundBelow } from './ground.js';
 import {
   CHARTS, PHOTOS, PHOTO_SEA, chartHint, chartSource, chartTile, cloudTile, cloudTiles, latestClouds, latestRain, nightRing, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from './layers.js';
-import { flightCode, flightName, readFlight, sameFlight } from './flightnumbers.js';
+import { callsignsWith, flightCode, flightName, flightNumber, numberIn, readFlight, sameFlight } from './flightnumbers.js';
 import { addRecent, forgetRecent, isItem, isSaved, itemFrom, linkTo, readRecent, readSaved, toggleSaved } from './saved.js';
 import { onDome, planesInSky, whereText } from './sky.js';
 import { findAircraft, findPhoto, findRegistered, findRoute } from './details.js';
@@ -176,6 +176,7 @@ const map = new MapView({
       '<a href="/about.html#care" target="_blank" rel="noopener">Not for navigation</a>',
       'Flights: <a href="https://www.adsb.lol">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>), <a href="https://opensky-network.org">The OpenSky Network</a>',
       'Routes: <a href="https://www.adsbdb.com">adsbdb</a>',
+      '<a href="https://www.avinor.no/">Flight data from Avinor</a>',
       ...(embedded ? [] : ['Ground heights: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>']),
     ],
   },
@@ -3634,9 +3635,9 @@ function fillMine() {
 
 /** Where a flight goes: from the list of flights, or else from adsbdb. Codes of the airports it calls at, or null. */
 async function stopsOf(callsign) {
-  const [, letters, rest] = /^([A-Z]{3})(\d\w*)$/.exec(callsign ?? '') ?? [];
+  const [, letters] = /^([A-Z]{3})\d\w*$/.exec(callsign ?? '') ?? [];
   if (!letters) return null;
-  const stops = (await loadFlights(letters)).get(rest);
+  const stops = (await loadFlights(letters)).get(numberIn(callsign));
   if (stops) return stops;
   const found = await findRoute(callsign);
   const ends = found && [found.origin, found.destination].map(({ code }) => airports.find((place) => isCode(place, code))?.icao);
@@ -3646,6 +3647,8 @@ async function stopsOf(callsign) {
 /** Reads the boxes. Gives the flight, or null after saying what is missing. */
 async function readWish(wish) {
   const read = readFlight(wish.text);
+  const given = !read && flightNumber(wish.text);
+  if (given) return void mineSay(`The callsign of ${given} is not known. Enter the callsign instead if you have it, like WZZ1JH.`);
   if (!read) return void mineSay('That is not a flight number this app knows. Enter one like EK544, or a callsign like UAE544.');
   const lists = await Promise.all(read.airlines.map(loadFlights));
   const at = Math.max(0, lists.findIndex((list) => list.has(read.number)));
@@ -3654,7 +3657,7 @@ async function readWish(wish) {
   const name = flightName(airline + number);
   let ends = [wish.from, wish.to].map((text) => (text ? placesFor(airports, text) : []));
   const typed = ends.every((places) => places.length === 1) && ends[0][0] !== ends[1][0];
-  const stops = typed ? null : await stopsOf(airline + number);
+  const stops = typed ? null : await stopsOf(callsignsWith(airline, number)[0]);
   const legs = legsIn(stops ?? []).map((leg) => [leg.from, leg.to].map((code) => airports.find(({ icao }) => icao === code)));
   $('m-parts').hidden = legs.length < 2;
   $('m-part').replaceChildren(...legs.map(([from, to], i) => new Option(`${from.iata} to ${to.iata}`, i)));

@@ -3,7 +3,7 @@
 // by the callsigns planes send, and by what the plane did in the past day. It always says how sure that is.
 import { airportAt } from './airports.js';
 import { minutesLeft } from './flight.js';
-import { flightName } from './flightnumbers.js';
+import { callsignsWith, flightName, knownOf, numberIn, sameFlight } from './flightnumbers.js';
 import { distanceNm, routeProgress } from './geo.js';
 import { AT_ONCE, placeName } from './routes.js';
 import { lengthText, whenThere } from './clock.js';
@@ -68,9 +68,19 @@ export function flightsIn(file) {
   return flights;
 }
 
+/** The same with flight numbers in place of the callsigns that are known to have one: 21 for 7MF. What was under 21 is older. */
+export function numbered(flights, airline) {
+  const all = new Map(flights);
+  for (const { code, number, stops = flights.get(code) } of knownOf(airline)) {
+    all.delete(code);
+    if (stops) all.set(number, stops);
+  }
+  return all;
+}
+
 const networks = new Map();
 export async function loadFlights(airline) {
-  if (!networks.has(airline)) networks.set(airline, flightsIn(await load(airline)));
+  if (!networks.has(airline)) networks.set(airline, numbered(flightsIn(await load(airline)), airline));
   return networks.get(airline);
 }
 
@@ -126,7 +136,7 @@ export function callsignsFor(flights, { airline, number, from, to }) {
   const rank = (flight) => (flight.from === to.icao ? 0 : 1e6) + (Math.abs(Number(flight.number) - Number(number)) || 5e5);
   const into = flightsInto(flights, from.icao).sort((a, b) => rank(a) - rank(b)).map((flight) => flight.number);
   const lettered = same.filter((other) => /\D/.test(other)); // numbers are other flights, but any flight may have letters
-  return [...new Set([number, ...into.slice(0, AT_ONCE - 100), ...lettered, ...into])].slice(0, AT_ONCE).map((other) => airline + other);
+  return [...new Set([number, ...into.slice(0, AT_ONCE - 100), ...lettered, ...into].flatMap((other) => callsignsWith(airline, other)))].slice(0, AT_ONCE);
 }
 
 /** Whether a flight should have left so long ago that no plane is on its way to it any more. */
@@ -162,7 +172,7 @@ export function findPlane(planes, flights, flight, byCode, now, kept = null) {
   let another = false; // the same flight of another day
   for (const plane of planes) {
     if (!plane.callsign?.startsWith(airline)) continue;
-    const call = plane.callsign.slice(3);
+    const call = numberIn(plane.callsign);
     const out = onLeg(plane, from, to, now);
     const isOut = out && out.state !== 'landed';
     if (call === number && out) {
@@ -185,7 +195,7 @@ export function findPlane(planes, flights, flight, byCode, now, kept = null) {
   if (kept && !inbound.some(({ plane }) => plane.id === kept.id) && byCode.get(kept.from)) {
     const live = planes.find((plane) => plane.id === kept.id);
     const leg = { from: byCode.get(kept.from), to: from, state: 'landed', start: null, lands: kept.lands };
-    if (!live || (live.onGround && distanceNm(live, from) < 8)) inbound.push({ plane: live ?? kept, how: 'inbound', leg, number: kept.callsign.slice(3) });
+    if (!live || (live.onGround && distanceNm(live, from) < 8)) inbound.push({ plane: live ?? kept, how: 'inbound', leg, number: numberIn(kept.callsign) });
   }
   const habit = habitAt(flights, from.icao);
   const places = new Set(into.map((way) => way.from)).size;
@@ -283,8 +293,8 @@ export function flownOf(track, airports, flying, stopsOf = () => []) {
  */
 export function planFor({ flight, flights, live, leg, how, track, airports, now }) {
   const flying = Boolean(live && !live.onGround);
-  const flown = flownOf(track, airports, flying, (callsign) => callsign?.startsWith(flight.airline) && flights.get(callsign.slice(3)));
-  const asked = ({ callsign, left }) => callsign === flight.airline + flight.number && Math.abs(left - flight.leaves) < 5 * 60 * MINUTE;
+  const flown = flownOf(track, airports, flying, (callsign) => callsign?.startsWith(flight.airline) && flights.get(numberIn(callsign)));
+  const asked = ({ callsign, left }) => sameFlight(callsign, flight.airline + flight.number) && Math.abs(left - flight.leaves) < 5 * 60 * MINUTE;
   const over = flight.leaves !== null && flown.some(asked);
   const done = over ? flown.slice(0, flown.findLastIndex(asked) + 1) : flown;
   const last = track?.path?.at(-1) ?? null;
@@ -297,7 +307,7 @@ export function planFor({ flight, flights, live, leg, how, track, airports, now 
   const moved = !live && leg?.state === 'landed' && Boolean(last) && !last.onGround && last.time * 1000 > leg.lands + 30 * MINUTE;
   const parked = here ?? (leg?.state === 'landed' && !moved ? leg.to : null);
   const at = current?.to ?? parked;
-  const names = { after: live?.callsign?.slice(3), before: flight.number, home: flight.to.icao };
+  const names = { after: live?.callsign && numberIn(live.callsign), before: flight.number, home: flight.to.icao };
   const next = own || missed ? [] : at ? flightsTo(flights, at.icao, flight.from.icao, names) : null;
   const turn = turnOf(live?.type ?? track?.type);
   let ready = current ? current.lands + turn * MINUTE : parked ? Math.max(now, (done.at(-1)?.landed ?? now) + turn * MINUTE) : null;
