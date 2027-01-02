@@ -256,6 +256,8 @@ are all around the Earth, no side shows them all.
 | Wide views, backup | [OpenSky](https://openskynetwork.github.io/opensky-api/rest.html) | 400 credits a day, 4,000 with a free account | Research and non-commercial use |
 | Routes and models | [adsbdb](https://github.com/mrjackwills/adsbdb) | No limit stated | Route data may not be copied into other databases |
 | Flights between airports and of each airline | [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) | Kept in `public/routes/` and `public/flights/`. Refresh them with `node scripts/update-routes.js` | CC0 |
+| Flight numbers of callsigns that do not tell them | [Overhead route list](https://github.com/GumDropSoftware/overhead-routes) from adsb.lol data, [Flight data from Avinor](https://www.avinor.no/), [Ben Gurion airport](https://data.gov.il/) | Kept in `public/numbers.js`. Made once. `node scripts/update-numbers.js` makes it again for a new season | ODbL 1.0 for the list, credit required |
+| Which airline SkyWest and Republic fly for | [US Bureau of Transportation Statistics](https://www.transtats.bts.gov/) | Number ranges in `public/flightnumbers.js`, from September and October 2026 | Public domain |
 | Photos | [Planespotters](https://www.planespotters.net/photo/api) | No limit found | Shown with the photographer's name and a link |
 | Airports, runways and radio frequencies | [OurAirports](https://ourairports.com/data/) | Kept in `public/airports.json`, `public/runways.json` and `public/radio.json`. Refresh them with `node scripts/update-airports.js` | Public domain |
 | Time zones of airports | [tz-lookup](https://github.com/photostructure/tz-lookup) and the [IANA time zone database](https://www.iana.org/time-zones) | Kept in `public/airports.json` | Public domain |
@@ -291,7 +293,7 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `server/headers.js`: what browsers may do on the pages. Only the app's own files may run, and only the servers on its
   list can be reached, so a new map layer needs its server added there
 - `public/flightnumbers.js`: turns the callsigns that planes send into flight numbers, and back. `public/codes.js` has the
-  letters of the airlines
+  letters of the airlines, and `public/numbers.js` the numbers of callsigns that do not tell them
 - `public/myplane.js`: finds the plane for a flight and what it still has to fly
 - `public/legs.js`: finds which leg of its route a plane is on, for flights with stops
 - `public/goaround.js` and `public/circles.js`: find landings that were broken off and planes that circle
@@ -299,8 +301,9 @@ the tab is hidden, unless notifications are on. Copy `.env.example` to `.env` to
 - `public/`: the map, with `details.js` for routes, models and photos, and `sw.js` for opening without a connection
 
 Positions between updates are estimates, and routes are the usual ones for a callsign, so either can be
-wrong. Planes send only their callsign. Where that does not tell the flight number, like BAW4MJ, or the small airlines
-Republic and SkyWest that fly for several big ones, the app shows the callsign. The control areas come from a flight simulator and only roughly follow the real ones. Radio frequencies come
+wrong. Planes send only their callsign, and many callsigns do not tell the flight number. The app knows the numbers of
+about 490 of those, mostly flights from and to Norway and Israel, until airlines hand out new callsigns on 28 March 2027.
+For others, like BAW4MJ, it shows the callsign. The control areas come from a flight simulator and only roughly follow the real ones. Radio frequencies come
 from a list that volunteers keep, so some are out of date or missing, and in some countries it is not allowed to listen
 to them. The turbulence estimate is worked out from a wind forecast. In a small comparison with pilot reports it was higher where
 they reported bumps, but it misses some and warns of others that do not come. Storm forecasts can be hours old, so follow your local weather service for warnings. Do not use this app for

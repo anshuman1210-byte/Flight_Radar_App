@@ -39,7 +39,7 @@ import { graphOf, groundShape, heightOf, reportAt, speedOf, withSpeeds } from '.
 import { addFlown, flownFile, flownFrom, flownLegs, flownTexts, flownWays, readFlown, removeFlown, totals, totalsText, whichText } from '../public/logbook.js';
 import { KEYS, shortcutOf } from '../public/keys.js';
 import {
-  callsignsFor, countText, findPlane, flightMinutes, flightsIn, flightsTo, flownOf, habitAt, keepMine, legOf, noneText, planFor, readMine, readyText, returnOf,
+  callsignsFor, countText, findPlane, flightMinutes, flightsIn, flightsTo, flownOf, habitAt, keepMine, legOf, noneText, numbered, planFor, readMine, readyText, returnOf,
   spellings, sureText, turnOf, usualBringer, whereIsText,
 } from '../public/myplane.js';
 import { metresToLine, signLayers, spotText } from '../public/apron.js';
@@ -52,7 +52,8 @@ import {
   chartHint, CHARTS, chartSource, cloudTiles, nightRing, sunAt, toClouds, usAreaHeights, usAreaShapes, warningHeights, warningShapes, warningTitle,
 } from '../public/layers.js';
 import { embedCode, nameFor, readPlaces, removePlace, savePlace, viewFrom, viewLink } from '../public/places.js';
-import { airlinesOf, callsignsOf, flightCode, flightName, flightNumber, readFlight, sameFlight } from '../public/flightnumbers.js';
+import { airlinesOf, callsignsOf, callsignsWith, flightCode, flightName, flightNumber, knownOf, numberIn, readFlight, sameFlight } from '../public/flightnumbers.js';
+import { NUMBERS, SEASON_END, WAYS } from '../public/numbers.js';
 import { addRecent, forgetRecent, isSaved, itemFrom, linkTo, readRecent, readSaved, toggleSaved } from '../public/saved.js';
 import { areaAt, beaconIcon, beaconText, isInside, toArea, toBeacon, trackLine, trackText, trackWay } from '../public/airspace.js';
 import { bearing, boundsOf, circleFor, covers, distanceNm, facesReader, globeFit, globeRadius, greatCircle, needsLoad, placeFrom, reachNm, routeProgress, turnedRoute } from '../public/geo.js';
@@ -1810,7 +1811,8 @@ test('flights are read as tickets and callsigns write them', () => {
   assert.deepEqual(readFlight('UAE544'), { airlines: ['UAE'], number: '544' });
   assert.deepEqual(readFlight('BAW4MJ'), { airlines: ['BAW'], number: '4MJ' });
   assert.deepEqual(readFlight('6E 6417'), { airlines: ['IGO'], number: '6417' });
-  assert.deepEqual(readFlight('BA1432'), { airlines: ['BAW', 'SHT'], number: '1432' });
+  assert.deepEqual(readFlight('BA1432'), { airlines: ['BAW', 'SHT', 'CFE'], number: '1432' });
+  assert.deepEqual(['BA143', 'AC725', 'UA5678', 'DL5678'].map((text) => readFlight(text).airlines), [['BAW', 'SHT'], ['ACA', 'ROU'], ['UAL', 'ASH', 'GJS', 'UCA', 'SKW'], ['DAL', 'EDV', 'RPA']]);
   for (const text of ['', 'EK', '544', 'XX12', 'Emirates']) assert.equal(readFlight(text), null, text);
   assert.deepEqual(['ek 0544', 'UAE544', 'XX12'].map(flightNumber), ['EK544', null, null]);
 });
@@ -1819,12 +1821,46 @@ test('planes are called by their flight number where the callsign tells it', () 
   const names = { UAE544: 'EK544', BAW012: 'BA12', GEC8400: 'LH8400', SHT8A: 'SHT8A', N123AB: 'N123AB', XXX12: 'XXX12', '': '' };
   for (const [callsign, name] of Object.entries(names)) assert.equal(flightName(callsign), name);
   assert.equal(flightName(undefined), undefined);
-  // Small airlines fly with the flight numbers of a big one. SkyWest does so for several, so its callsign stays.
-  assert.deepEqual(['ENY3456', 'JZA8012', 'SKW5678'].map(flightName), ['AA3456', 'AC8012', 'SKW5678']);
+  // Small airlines fly with the flight numbers of a big one. SkyWest and Republic do so for several, which the number tells.
+  assert.deepEqual(['ENY3456', 'JZA8012', 'SKW5678', 'SKW3600', 'RPA4400'].map(flightName), ['AA3456', 'AC8012', 'UA5678', 'DL3600', 'AA4400']);
+  // Digits that are no flight number are not taken for one.
+  for (const callsign of ['SKW1002', 'JZA725', 'CFE309', 'WZZ9999']) assert.equal(flightName(callsign), callsign);
   assert.deepEqual(['AA', 'LH', 'XX'].map(airlinesOf), [['AAL', 'ENY', 'JIA', 'PDT'], ['DLH', 'GEC'], []]);
   assert.ok(sameFlight('LH573', 'DLH573') && sameFlight('DLH573', 'DLH0573') && !sameFlight('LH573', 'LH57') && !sameFlight('', undefined));
   assert.deepEqual(callsignsOf('EK5'), ['EK5', 'UAE5', 'UAE005', 'UAE0005']);
   assert.deepEqual([callsignsOf('BAW4MJ'), callsignsOf('N123AB')], [['BAW4MJ'], ['N123AB']]);
+});
+
+test('callsigns that do not tell their flight number show it where it is known, until airlines hand out new ones', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(SEASON_END) - 1 });
+  assert.equal(flightName('ETD7MF'), 'EY21');
+  assert.ok(sameFlight('EY21', 'ETD7MF') && !sameFlight('EY141', 'ETD7MF'));
+  for (const text of ['EY21', 'ey 021', 'ETD7MF']) assert.deepEqual(readFlight(text), { airlines: ['ETD'], number: '21' });
+  assert.deepEqual(callsignsOf('EY21'), ['EY21', 'ETD7MF', 'ETD21', 'ETD021', 'ETD0021']);
+  assert.ok(callsignsOf('ETD7MF').includes('ETD7MF'));
+  assert.deepEqual([callsignsWith('ETD', '21'), callsignsWith('UAE', '544')], [['ETD7MF', 'ETD21'], ['UAE544']]);
+  assert.deepEqual(['ETD7MF', 'UAE0544', 'BAW4MJ'].map(numberIn), ['21', '544', '4MJ']);
+  // Wizz Air puts other digits in its callsigns, so these never stand for the flight number.
+  const [wizz, name] = Object.entries(NUMBERS).find(([callsign]) => /^WZZ\d+$/.test(callsign));
+  assert.deepEqual(readFlight(name), { airlines: ['WZZ'], number: wizz.slice(3) });
+  assert.ok(callsignsOf(name).includes(wizz) && !callsignsOf(name).includes(`WZZ${name.slice(2)}`));
+  // The list of flights is older, and still has EY21 on its way to Manchester.
+  const flights = numbered(new Map([['21', ['OMAA', 'EGCC']], ['7MF', ['OMAA', 'CYYZ']], ['5', ['OMAA', 'LIRF']]]), 'ETD');
+  assert.deepEqual([...flights], [['21', ['OMAA', 'CYYZ']], ['5', ['OMAA', 'LIRF']]]);
+
+  t.mock.timers.setTime(Date.parse(SEASON_END));
+  assert.deepEqual([flightName('ETD7MF'), knownOf('ETD'), callsignsWith('ETD', '21')], ['ETD7MF', [], ['ETD21']]);
+});
+
+test('the list of known flight numbers has each flight once, with the letters of its airline', () => {
+  const all = Object.entries(NUMBERS);
+  assert.ok(all.length > 400);
+  assert.equal(new Set(Object.values(NUMBERS)).size, all.length);
+  for (const [callsign, name] of all) {
+    assert.match(callsign, /^[A-Z]{3}\d[A-Z0-9]{0,4}$/);
+    assert.ok(flightNumber(name) === name && airlinesOf(name.slice(0, 2)).includes(callsign.slice(0, 3)), name);
+  }
+  for (const [callsign, way] of Object.entries(WAYS)) assert.ok(NUMBERS[callsign] && /^[A-Z]{4}(-[A-Z]{4})+$/.test(way), callsign);
 });
 
 test('an airline flies back from its far ends, which tells the plane, but not from its home', () => {
